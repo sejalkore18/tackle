@@ -1,0 +1,19 @@
+name: Check macOS app
+on: [push, pull_request]
+jobs:
+  check:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked
+      - run: bash scripts/bundle-macos.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Tackle-macOS
+          path: dist/Tackle-macOS.zip

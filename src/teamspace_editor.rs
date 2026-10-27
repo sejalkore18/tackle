@@ -1,0 +1,126 @@
+use super::{
+    ACCENT, BG, BORDER, CARD, MUTED, TEXT,
+    design::{Icon, icon_button, mix, pill},
+    primary,
+};
+use eframe::egui::{
+    self, Align, Color32, FontId, Frame, Id, Layout, Margin, RichText, Stroke, Vec2,
+};
+
+#[derive(Default)]
+pub struct Actions {
+    pub close: bool,
+    pub save: bool,
+}
+
+pub fn show(ui: &mut egui::Ui, name: &mut String, focus_name: &mut bool, error: &str) -> Actions {
+    let mut actions = Actions::default();
+    ui.set_width(480.0);
+    ui.spacing_mut().item_spacing = Vec2::ZERO;
+    Frame::new()
+        .inner_margin(Margin::symmetric(22, 20))
+        .show(ui, |ui| {
+            ui.set_width(436.0);
+            ui.horizontal(|ui| {
+                let (rect, _) = ui.allocate_exact_size(Vec2::splat(36.0), egui::Sense::hover());
+                ui.painter().rect_filled(rect, 9, mix(CARD, ACCENT, 0.12));
+                ui.painter().rect_stroke(
+                    rect,
+                    9,
+                    Stroke::new(1.0_f32, mix(BORDER, ACCENT, 0.25)),
+                    egui::StrokeKind::Inside,
+                );
+                super::design::draw(ui.painter(), rect.shrink(9.0), Icon::Projects, ACCENT);
+                ui.add_space(12.0);
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 5.0;
+                    ui.label(RichText::new("Create a teamspace").size(18.0).strong());
+                    ui.label(
+                        RichText::new("A home for your projects and ideas.")
+                            .size(10.0)
+                            .color(MUTED),
+                    );
+                });
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if icon_button(ui, Icon::Close, "Close · Escape").clicked() {
+                        actions.close = true;
+                    }
+                });
+            });
+        });
+    rule(ui);
+    Frame::new().inner_margin(24).show(ui, |ui| {
+        ui.set_width(432.0);
+        ui.spacing_mut().item_spacing.y = 7.0;
+        ui.label(RichText::new("Teamspace name").size(11.0).color(TEXT));
+        let response = ui.add_sized(
+            [432.0, 40.0],
+            egui::TextEdit::singleline(name)
+                .id(Id::new("teamspace_name"))
+                .font(FontId::proportional(13.0))
+                .margin(Vec2::new(12.0, 11.0))
+                .hint_text("e.g. Acme Studio"),
+        );
+        if *focus_name {
+            response.request_focus();
+            *focus_name = false;
+        }
+        ui.add_space(2.0);
+        if error.is_empty() {
+            ui.label(
+                RichText::new("Use your team, company, or personal workspace name.")
+                    .size(10.0)
+                    .color(MUTED),
+            );
+        } else {
+            ui.label(RichText::new(error).size(10.5).color(Color32::LIGHT_RED));
+        }
+        ui.add_space(13.0);
+        Frame::new()
+            .fill(mix(BG, CARD, 0.5))
+            .corner_radius(7)
+            .inner_margin(12)
+            .show(ui, |ui| {
+                ui.set_width(408.0);
+                ui.horizontal(|ui| {
+                    super::design::icon(ui, Icon::Board, MUTED, 15.0);
+                    ui.add_space(8.0);
+                    ui.label(
+                        RichText::new("Add projects and issues once your teamspace is ready.")
+                            .size(10.0)
+                            .color(MUTED),
+                    );
+                });
+            });
+    });
+    rule(ui);
+    Frame::new()
+        .inner_margin(Margin::symmetric(22, 15))
+        .show(ui, |ui| {
+            ui.set_width(436.0);
+            ui.spacing_mut().item_spacing.x = 8.0;
+            ui.horizontal(|ui| {
+                pill(ui, "⌘ Enter", MUTED, mix(CARD, TEXT, 0.035));
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if primary(ui, "Create teamspace").clicked() {
+                        actions.save = true;
+                    }
+                    if ui
+                        .add(egui::Button::new("Cancel").min_size(Vec2::new(64.0, 30.0)))
+                        .clicked()
+                    {
+                        actions.close = true;
+                    }
+                });
+            });
+        });
+    actions
+}
+
+fn rule(ui: &mut egui::Ui) {
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(480.0, 1.0), egui::Sense::hover());
+    ui.painter().line_segment(
+        [rect.left_center(), rect.right_center()],
+        Stroke::new(1.0_f32, BORDER),
+    );
+}

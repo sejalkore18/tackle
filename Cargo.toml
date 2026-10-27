@@ -1,0 +1,24 @@
+[package]
+name = "tackle"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+description = "A focused, local-first issue tracker for macOS"
+license = "MIT"
+
+[features]
+snapshots = ["dep:image"]
+
+[dependencies]
+eframe = { version = "=0.33.3", default-features = false, features = ["default_fonts", "glow", "wayland", "x11"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+directories = "6"
+
+image = { version = "0.25", default-features = false, features = ["png"], optional = true }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+strip = true
+
