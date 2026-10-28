@@ -38,6 +38,7 @@ const COLORS: [Color32; 6] = [
 #[derive(Clone, Copy, PartialEq)]
 enum View {
     Board,
+    Today,
     List,
     Projects,
     Settings,
@@ -196,6 +197,19 @@ impl Tackle {
                     description: String::new(),
                     color: 0,
                 }),
+                Ok("today") => {
+                    if let Some(project) = app.state.projects.get(1)
+                        && let Some(id) = app
+                            .state
+                            .issues
+                            .iter()
+                            .find(|i| i.project_id == project.id)
+                            .map(|i| i.id)
+                    {
+                        app.state.move_issue(id, Status::InProgress, None).unwrap();
+                    }
+                    app.open_today();
+                }
                 Ok("settings") => app.view = View::Settings,
                 Ok("delete-project") => {
                     app.view = View::Settings;
@@ -265,6 +279,7 @@ impl Tackle {
                     number: 0,
                     title: String::new(),
                     created_at: None,
+                    completed_at: None,
                     description: String::new(),
                     pictures: vec![],
                     status,
@@ -286,6 +301,7 @@ impl Tackle {
     }
     fn filtered_issues(&self) -> Vec<Issue> {
         let query = self.search.to_lowercase();
+        let now = chrono::Local::now();
         self.state
             .issues
             .iter()
@@ -294,7 +310,8 @@ impl Tackle {
                     return false;
                 };
                 p.teamspace_id == self.teamspace
-                    && self.project.is_none_or(|id| p.id == id)
+                    && (self.view == View::Today || self.project.is_none_or(|id| p.id == id))
+                    && (self.view != View::Today || i.is_in_today(&now))
                     && self.priority.is_none_or(|priority| i.priority == priority)
                     && (!self.only_mine || i.assignee == "You")
                     && (query.is_empty()
@@ -314,8 +331,19 @@ impl Tackle {
         self.search.clear();
         self.priority = None;
         self.only_mine = false;
-        if matches!(self.view, View::Projects | View::Settings) {
+        if matches!(self.view, View::Projects | View::Settings | View::Today) {
             self.view = View::Board;
+        }
+    }
+    fn open_today(&mut self) {
+        self.select_project(None);
+        self.view = View::Today;
+    }
+    fn new_issue_status(&self) -> Status {
+        if self.view == View::Today {
+            Status::InProgress
+        } else {
+            Status::Backlog
         }
     }
     fn delete_workspace(&mut self, id: u64, confirmation: &str) -> Result<(), String> {
@@ -437,6 +465,7 @@ impl Tackle {
                 match workspace_switcher::show(ui, &self.state, self.teamspace) {
                     Some(workspace_switcher::Action::Select(id)) => {
                         let settings_open = self.view == View::Settings;
+                        let today_open = self.view == View::Today;
                         self.teamspace = id;
                         self.select_project(
                             self.state
@@ -447,6 +476,8 @@ impl Tackle {
                         );
                         if settings_open {
                             self.view = View::Settings;
+                        } else if today_open {
+                            self.open_today();
                         }
                     }
                     Some(workspace_switcher::Action::Create) => {
@@ -460,6 +491,9 @@ impl Tackle {
                 ui.add_space(20.0);
                 ui.label(RichText::new("  Workspace").size(10.0).color(MUTED));
                 ui.add_space(5.0);
+                if nav(ui, "today", "Today", self.view == View::Today, None) {
+                    self.open_today();
+                }
                 if nav(
                     ui,
                     "issues",
@@ -584,6 +618,8 @@ impl Tackle {
             ui.label(
                 RichText::new(if self.view == View::Projects {
                     "Projects"
+                } else if self.view == View::Today {
+                    "Today"
                 } else {
                     project.as_ref().map_or("All issues", |p| p.name.as_str())
                 })
@@ -615,7 +651,7 @@ impl Tackle {
                             });
                         }
                     } else {
-                        self.new_issue(Status::Backlog);
+                        self.new_issue(self.new_issue_status());
                     }
                 }
             });
@@ -634,11 +670,21 @@ impl Tackle {
             Layout::left_to_right(Align::Center),
             |ui| {
                 ui.spacing_mut().item_spacing.x = 3.0;
-                if design::tab(ui, Icon::Board, "Board", self.view == View::Board) {
-                    self.view = View::Board;
-                }
-                if design::tab(ui, Icon::List, "List", self.view == View::List) {
-                    self.view = View::List;
+                if self.view == View::Today {
+                    design::tab(ui, Icon::Calendar, "Today", true);
+                    ui.label(
+                        RichText::new(chrono::Local::now().format("%a, %d %b").to_string())
+                            .size(10.0)
+                            .color(MUTED),
+                    )
+                    .on_hover_text("Active issues across this workspace, plus items completed today in your Mac's local timezone.");
+                } else {
+                    if design::tab(ui, Icon::Board, "Board", self.view == View::Board) {
+                        self.view = View::Board;
+                    }
+                    if design::tab(ui, Icon::List, "List", self.view == View::List) {
+                        self.view = View::List;
+                    }
                 }
                 ui.add_space(8.0);
                 pill(ui, &format!("{count} issues"), MUTED, CARD);
@@ -704,7 +750,18 @@ impl Tackle {
         ui.add_space(8.0);
     }
     fn board(&mut self, ui: &mut egui::Ui, issues: &[Issue]) {
-        let actions = board::show(ui, &mut self.board_state, issues, &self.state.projects);
+        let statuses = if self.view == View::Today {
+            &Status::TODAY[..]
+        } else {
+            &Status::ALL[..]
+        };
+        let actions = board::show(
+            ui,
+            &mut self.board_state,
+            issues,
+            &self.state.projects,
+            statuses,
+        );
         for action in actions {
             match action {
                 board::Action::Open(draft) => self.show_dialog(Dialog::Issue {
@@ -825,7 +882,7 @@ impl Tackle {
             );
             ui.add_space(18.0);
             if primary(ui, "+  Create issue").clicked() {
-                self.new_issue(Status::Backlog);
+                self.new_issue(self.new_issue_status());
             }
         });
     }
@@ -1119,7 +1176,7 @@ impl Tackle {
                 || (!ctx.wants_keyboard_input()
                     && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::N)))
             {
-                self.new_issue(Status::Backlog);
+                self.new_issue(self.new_issue_status());
             }
             if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Comma)) {
                 self.view = View::Settings;
@@ -1139,7 +1196,7 @@ impl Tackle {
             }
         }
         self.sidebar(ctx);
-        if self.dialog.is_some() || self.view != View::Board {
+        if self.dialog.is_some() || !matches!(self.view, View::Board | View::Today) {
             self.board_state.cancel();
             egui::DragAndDrop::clear_payload(ctx);
         }
@@ -1173,7 +1230,7 @@ impl Tackle {
                 } else {
                     let issues = self.filtered_issues();
                     self.toolbar(ui, issues.len());
-                    if self.view == View::Board {
+                    if matches!(self.view, View::Board | View::Today) {
                         self.board(ui, &issues);
                     } else {
                         self.list(ui, &issues);
@@ -1181,6 +1238,19 @@ impl Tackle {
                 }
             });
         self.dialogs(ctx);
+        if self.view == View::Today {
+            let now = chrono::Local::now();
+            let refresh = now
+                .date_naive()
+                .succ_opt()
+                .and_then(|day| day.and_hms_opt(0, 0, 0))
+                .and_then(|midnight| {
+                    chrono::TimeZone::from_local_datetime(&chrono::Local, &midnight).earliest()
+                })
+                .and_then(|next| (next - now).to_std().ok())
+                .unwrap_or(std::time::Duration::from_secs(60));
+            ctx.request_repaint_after(refresh);
+        }
         #[cfg(feature = "snapshots")]
         if let Some(path) = std::env::var_os("TACKLE_SNAPSHOT_TO") {
             self.snapshot_frames += 1;
@@ -1342,6 +1412,9 @@ fn nav(
 ) -> bool {
     let (rect, response) =
         ui.allocate_exact_size(Vec2::new(ui.available_width(), 32.0), egui::Sense::click());
+    if kind == "today" {
+        ui.interact(rect, Id::new("today_nav"), egui::Sense::hover());
+    }
     if selected || response.hovered() {
         ui.painter().rect_filled(
             rect,
@@ -1375,7 +1448,9 @@ fn nav(
         design::draw(
             ui.painter(),
             icon_rect,
-            if kind == "issues" {
+            if kind == "today" {
+                Icon::Calendar
+            } else if kind == "issues" {
                 Icon::List
             } else {
                 Icon::Projects
@@ -2505,6 +2580,183 @@ mod ui_tests {
         click(&mut app, Id::new("workspace_switch"));
         click(&mut app, Id::new("workspace_create"));
         assert!(matches!(app.dialog, Some(Dialog::Teamspace { .. })));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn today_aggregates_workspace_projects_and_excludes_old_done_and_backlog() {
+        let (mut app, _ctx, dir) = fixture("today_filter");
+        let website = app.state.projects[1].id;
+        let id = app
+            .state
+            .issues
+            .iter()
+            .find(|i| i.project_id == website)
+            .unwrap()
+            .id;
+        app.state.move_issue(id, Status::InReview, None).unwrap();
+        let now = chrono::Utc::now().timestamp();
+        let old = app
+            .state
+            .issues
+            .iter_mut()
+            .find(|i| i.status == Status::Done)
+            .unwrap();
+        let old_id = old.id;
+        old.completed_at = Some(now - 3 * 86400);
+        let current = app
+            .state
+            .issues
+            .iter()
+            .find(|i| i.status == Status::Done && i.id != old_id)
+            .unwrap()
+            .id;
+        let other = app.state.add_teamspace("Another workspace").unwrap();
+        let other_project = app
+            .state
+            .add_project(other, "Other", "OTHER", "", 0)
+            .unwrap();
+        let mut issue = app.state.issues[0].clone();
+        issue.project_id = other_project;
+        issue.status = Status::InProgress;
+        let foreign = app.state.add_issue(issue).unwrap();
+        app.open_today();
+        app.project = Some(app.state.projects[0].id);
+        let today = app.filtered_issues();
+        assert!(today.iter().any(|i| i.id == id));
+        assert!(today.iter().any(|i| i.id == current));
+        assert!(
+            today
+                .iter()
+                .all(|i| i.id != old_id && i.id != foreign && i.status != Status::Backlog)
+        );
+        app.search = "WEB-1".into();
+        assert_eq!(app.filtered_issues().len(), 1);
+        app.search.clear();
+        app.state
+            .issues
+            .iter_mut()
+            .find(|i| i.id == current)
+            .unwrap()
+            .completed_at = None;
+        assert!(!app.filtered_issues().iter().any(|i| i.id == current));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn dragging_today_updates_real_project_and_project_moves_update_today() {
+        let (mut app, ctx, dir) = fixture("today_drag");
+        let project = app.state.projects[1].id;
+        let id = app
+            .state
+            .issues
+            .iter()
+            .find(|i| i.project_id == project)
+            .unwrap()
+            .id;
+        let number = app.state.issues.iter().find(|i| i.id == id).unwrap().number;
+        app.state.move_issue(id, Status::InProgress, None).unwrap();
+        app.repo.save(&app.state).unwrap();
+        for _ in 0..6 {
+            frame(&mut app, &ctx, vec![]);
+        }
+        let today = ctx
+            .read_response(Id::new("today_nav"))
+            .unwrap()
+            .rect
+            .center();
+        frame(
+            &mut app,
+            &ctx,
+            vec![egui::Event::PointerMoved(today), pointer(today, true)],
+        );
+        frame(&mut app, &ctx, vec![pointer(today, false)]);
+        for _ in 0..6 {
+            frame(&mut app, &ctx, vec![]);
+        }
+        assert!(app.view == View::Today);
+        assert!(
+            ctx.read_response(Id::new(("column_drop", Status::Backlog.label())))
+                .is_none()
+        );
+        for status in Status::TODAY {
+            assert!(
+                ctx.read_response(Id::new(("column_drop", status.label())))
+                    .is_some()
+            );
+        }
+        let target = ctx
+            .read_response(Id::new(("column_drop", Status::InReview.label())))
+            .unwrap()
+            .rect
+            .center();
+        begin_drag(&mut app, &ctx, id);
+        frame(&mut app, &ctx, vec![egui::Event::PointerMoved(target)]);
+        assert!(app.board_state.is_dragging());
+        frame(&mut app, &ctx, vec![pointer(target, false)]);
+        let saved = app.repo.load().unwrap().unwrap();
+        let issue = saved.issues.iter().find(|i| i.id == id).unwrap();
+        assert_eq!(issue.status, Status::InReview);
+        assert_eq!(issue.project_id, project);
+        assert_eq!(issue.number, number);
+        app.select_project(Some(project));
+        for _ in 0..6 {
+            frame(&mut app, &ctx, vec![]);
+        }
+        assert!(app.view == View::Board);
+        let review = ctx
+            .read_response(Id::new(("column_drop", Status::InReview.label())))
+            .unwrap()
+            .rect;
+        assert!(review.contains(card(&ctx, id).center()));
+        let done = ctx
+            .read_response(Id::new(("column_drop", Status::Done.label())))
+            .unwrap()
+            .rect
+            .center();
+        begin_drag(&mut app, &ctx, id);
+        frame(&mut app, &ctx, vec![egui::Event::PointerMoved(done)]);
+        frame(&mut app, &ctx, vec![pointer(done, false)]);
+        assert!(
+            app.repo
+                .load()
+                .unwrap()
+                .unwrap()
+                .issues
+                .iter()
+                .find(|i| i.id == id)
+                .unwrap()
+                .completed_at
+                .is_some()
+        );
+        app.open_today();
+        for _ in 0..6 {
+            frame(&mut app, &ctx, vec![]);
+        }
+        assert!(
+            app.filtered_issues()
+                .iter()
+                .any(|i| i.id == id && i.status == Status::Done)
+        );
+        assert!(
+            ctx.read_response(Id::new(("column_drop", Status::Done.label())))
+                .unwrap()
+                .rect
+                .contains(card(&ctx, id).center())
+        );
+        assert_eq!(app.state.issues.len(), 11);
+        app.new_issue(app.new_issue_status());
+        assert!(matches!(
+            app.dialog,
+            Some(Dialog::Issue {
+                draft: Issue {
+                    status: Status::InProgress,
+                    ..
+                },
+                is_new: true,
+                ..
+            })
+        ));
         std::fs::remove_dir_all(dir).unwrap();
     }
 

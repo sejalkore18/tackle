@@ -115,6 +115,7 @@ pub fn show(
     state: &mut State,
     issues: &[Issue],
     projects: &[Project],
+    statuses: &[Status],
 ) -> Vec<Action> {
     let ctx = ui.ctx().clone();
     // egui clears the payload on Escape and at the end of the release frame.
@@ -135,7 +136,7 @@ pub fn show(
         );
         ctx.request_repaint();
     }
-    let count = Status::ALL.len() as f32;
+    let count = statuses.len() as f32;
     let width = ((ui.available_width() - 14.0 * (count - 1.0) - 8.0) / count).max(180.0);
     let height = (ui.available_height() - 12.0).max(200.0);
     let card_width = width - 14.0;
@@ -152,7 +153,7 @@ pub fn show(
         .show(ui, |ui| {
             ui.horizontal_top(|ui| {
                 ui.spacing_mut().item_spacing.x = 14.0;
-                for (index, status) in Status::ALL.iter().copied().enumerate() {
+                for (index, status) in statuses.iter().copied().enumerate() {
                     ui.push_id(status.label(), |ui| {
                         ui.vertical(|ui| {
                             ui.set_width(width);
@@ -168,7 +169,15 @@ pub fn show(
                                     ui.set_min_height(height);
                                     ui.horizontal(|ui| {
                                         status_dot(ui, status);
-                                        ui.label(RichText::new(status.label()).size(11.0).strong());
+                                        let heading = ui.label(
+                                            RichText::new(status.label()).size(11.0).strong(),
+                                        );
+                                        if statuses == Status::TODAY.as_slice()
+                                            && status == Status::Done
+                                        {
+                                            heading.on_hover_text("Issues completed today in your Mac's local timezone. Older Done issues without a recorded completion time remain on their project boards.");
+                                        }
+
                                         pill(
                                             ui,
                                             &issues
@@ -225,6 +234,12 @@ pub fn show(
                                                         issue_card(ui, issue, key, card_width)
                                                     })
                                                     .inner;
+                                                if let Some(project) = projects
+                                                    .iter()
+                                                    .find(|p| p.id == issue.project_id)
+                                                {
+                                                    response.clone().on_hover_text(&project.name);
+                                                }
                                                 if response
                                                     .drag_started_by(egui::PointerButton::Primary)
                                                     && ctx.input(|i| i.focused)

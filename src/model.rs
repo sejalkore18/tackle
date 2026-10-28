@@ -12,6 +12,7 @@ pub enum Status {
 }
 
 impl Status {
+    pub const TODAY: [Self; 3] = [Self::InProgress, Self::InReview, Self::Done];
     pub const ALL: [Self; 4] = [Self::Backlog, Self::InProgress, Self::InReview, Self::Done];
     pub fn label(self) -> &'static str {
         match self {
@@ -83,6 +84,8 @@ pub struct Issue {
     pub title: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub created_at: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub completed_at: Option<i64>,
     pub description: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pictures: Vec<crate::pictures::Picture>,
@@ -90,6 +93,37 @@ pub struct Issue {
     pub priority: Priority,
     pub assignee: String,
     pub label: String,
+}
+
+impl Issue {
+    pub fn is_in_today<Tz: chrono::TimeZone>(&self, now: &chrono::DateTime<Tz>) -> bool {
+        match self.status {
+            Status::InProgress | Status::InReview => true,
+            Status::Done => self
+                .completed_at
+                .and_then(|time| chrono::DateTime::from_timestamp(time, 0))
+                .is_some_and(|time| {
+                    time.with_timezone(&now.timezone()).date_naive() == now.date_naive()
+                }),
+            Status::Backlog => false,
+        }
+    }
+    fn completion_after(&self, status: Status) -> Result<Option<i64>, String> {
+        if status != Status::Done {
+            Ok(None)
+        } else if self.status == Status::Done {
+            Ok(self.completed_at)
+        } else {
+            timestamp_now().map(Some)
+        }
+    }
+}
+fn timestamp_now() -> Result<i64, String> {
+    let seconds = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(|e| format!("Could not read the current time: {e}"))?
+        .as_secs();
+    i64::try_from(seconds).map_err(|_| "The current time is outside the supported range.".into())
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -183,12 +217,7 @@ impl Workspace {
             return Err("Give your issue a title.".into());
         }
         crate::pictures::validate(&issue.pictures)?;
-        let created_at = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_err(|e| format!("Could not read the creation time: {e}"))?
-            .as_secs();
-        let created_at = i64::try_from(created_at)
-            .map_err(|_| "Creation time is outside the supported range.")?;
+        let created_at = timestamp_now()?;
         let project = self
             .projects
             .iter_mut()
@@ -200,7 +229,12 @@ impl Workspace {
         issue.title = issue.title.trim().into();
         let id = issue.id;
         issue.created_at = Some(created_at);
-        self.version = self.version.max(3);
+        issue.completed_at = if issue.status == Status::Done {
+            Some(created_at)
+        } else {
+            None
+        };
+        self.version = self.version.max(4);
         self.issues.push(issue);
         Ok(id)
     }
@@ -219,8 +253,13 @@ impl Workspace {
         issue.project_id = existing.project_id;
         issue.number = existing.number;
         issue.created_at = existing.created_at;
+        issue.completed_at = existing.completion_after(issue.status)?;
+        let status_changed = existing.status != issue.status;
         issue.title = issue.title.trim().into();
         *existing = issue;
+        if status_changed {
+            self.version = self.version.max(4);
+        }
         if has_pictures {
             self.version = self.version.max(2);
         }
@@ -259,8 +298,14 @@ impl Workspace {
         if self.issues[index].status == status && next == before {
             return Ok(false);
         }
+        let completed_at = self.issues[index].completion_after(status)?;
+        let changed = self.issues[index].status != status;
         let mut issue = self.issues.remove(index);
+        issue.completed_at = completed_at;
         issue.status = status;
+        if changed {
+            self.version = self.version.max(4);
+        }
         let destination = match before {
             Some(anchor) => self.issues.iter().position(|i| i.id == anchor).unwrap(),
             None => self
@@ -302,7 +347,7 @@ impl Workspace {
     }
 
     pub fn validate(&self) -> Result<(), String> {
-        if !matches!(self.version, 1..=3) {
+        if !matches!(self.version, 1..=4) {
             return Err("This data file was created by an unsupported version of Tackle.".into());
         }
         let mut ids = HashSet::new();
@@ -330,6 +375,14 @@ impl Workspace {
                     || chrono::DateTime::from_timestamp(time, 0).is_none())
             {
                 return Err("Invalid issue creation date or workspace format.".into());
+            }
+            if let Some(time) = i.completed_at
+                && (self.version < 4
+                    || i.status != Status::Done
+                    || time < 0
+                    || chrono::DateTime::from_timestamp(time, 0).is_none())
+            {
+                return Err("Invalid issue completion date or workspace format.".into());
             }
             crate::pictures::validate(&i.pictures)?;
             if self.version == 1 && !i.pictures.is_empty() {
@@ -440,7 +493,7 @@ impl Workspace {
             ),
         ];
         for (title, status, priority, assignee, label) in cards {
-            s.add_issue(Issue { id: 0, project_id: p, number: 0, title: title.into(), created_at: None, pictures: vec![], description: "This is a sample issue. Edit it, move it across the board, or create something of your own.\n\nYour changes are saved automatically on this Mac.".into(), status, priority, assignee: assignee.into(), label: label.into() }).unwrap();
+            s.add_issue(Issue { id: 0, project_id: p, number: 0, title: title.into(), created_at: None, completed_at: None, pictures: vec![], description: "This is a sample issue. Edit it, move it across the board, or create something of your own.\n\nYour changes are saved automatically on this Mac.".into(), status, priority, assignee: assignee.into(), label: label.into() }).unwrap();
         }
         s.add_issue(Issue {
             id: 0,
@@ -448,6 +501,7 @@ impl Workspace {
             number: 0,
             title: "Sketch the new homepage".into(),
             created_at: None,
+            completed_at: None,
             description: "Find a clear story for our next launch.".into(),
             pictures: vec![],
             status: Status::Backlog,

@@ -10,6 +10,7 @@ fn issue(project_id: u64, title: &str) -> Issue {
         number: 0,
         title: title.into(),
         created_at: None,
+        completed_at: None,
         description: String::new(),
         pictures: vec![],
         status: Status::Backlog,
@@ -87,9 +88,9 @@ fn disk_roundtrip_and_invalid_state_does_not_replace_saved_data() {
 #[test]
 fn schema_and_duplicate_identifiers_are_rejected() {
     let mut state = Workspace::demo();
-    state.version = 4;
+    state.version = 5;
     assert!(state.validate().is_err());
-    state.version = 3;
+    state.version = 4;
     state.issues[0].id = state.projects[0].id;
     assert!(state.validate().is_err());
 }
@@ -213,7 +214,7 @@ fn pictures_roundtrip_with_workspace_and_upgrade_without_losing_existing_records
     let mut edited = state.issues[0].clone();
     edited.pictures.push(picture);
     state.update_issue(edited).unwrap();
-    assert_eq!(state.version, 3);
+    assert_eq!(state.version, 4);
     let dir = std::env::temp_dir().join(format!("tackle-pictures-{}", std::process::id()));
     let repo = Repository::new(dir.join("workspace.json"));
     repo.save(&state).unwrap();
@@ -285,7 +286,7 @@ fn creation_time_is_assigned_once_and_survives_edits_moves_and_reload() {
             .created_at,
         Some(created)
     );
-    assert_eq!(loaded.version, 3);
+    assert_eq!(loaded.version, 4);
     let saved = std::fs::read(&repo.path).unwrap();
     let mut broken = loaded.clone();
     broken.issues[0].created_at = Some(-1);
@@ -309,6 +310,7 @@ fn legacy_workspace_dates_remain_unknown_and_pictures_are_preserved() {
         legacy["version"] = version.into();
         for issue in legacy["issues"].as_array_mut().unwrap() {
             issue.as_object_mut().unwrap().remove("created_at");
+            issue.as_object_mut().unwrap().remove("completed_at");
         }
         let mut state: Workspace = serde_json::from_value(legacy.clone()).unwrap();
         state.validate().unwrap();
@@ -319,7 +321,7 @@ fn legacy_workspace_dates_remain_unknown_and_pictures_are_preserved() {
         assert_eq!(serde_json::to_value(&state).unwrap(), legacy);
         let project = state.projects[0].id;
         let id = state.add_issue(issue(project, "A new issue")).unwrap();
-        assert_eq!(state.version, 3);
+        assert_eq!(state.version, 4);
         assert!(
             state
                 .issues
@@ -445,4 +447,157 @@ fn deleting_project_preserves_its_workspace_other_projects_and_issue_data() {
     }
     assert!(state.teamspaces.iter().any(|t| t.id == team));
     state.validate().unwrap();
+}
+
+#[test]
+fn today_uses_local_calendar_boundaries_and_carries_active_work_forward() {
+    use chrono::{FixedOffset, TimeZone};
+    let zone = FixedOffset::east_opt(5 * 3600 + 30 * 60).unwrap();
+    let now = zone.with_ymd_and_hms(2026, 10, 28, 0, 15, 0).unwrap();
+    let midnight = zone
+        .with_ymd_and_hms(2026, 10, 28, 0, 0, 0)
+        .unwrap()
+        .timestamp();
+    let mut issue = Workspace::demo().issues[0].clone();
+    issue.created_at = Some(midnight - 20 * 86400);
+    issue.status = Status::InProgress;
+    assert!(issue.is_in_today(&now));
+    issue.status = Status::InReview;
+    assert!(issue.is_in_today(&now));
+    issue.status = Status::Backlog;
+    assert!(!issue.is_in_today(&now));
+    issue.status = Status::Done;
+    for (completed, expected) in [
+        (None, false),
+        (Some(midnight - 1), false),
+        (Some(midnight), true),
+        (Some(midnight + 86399), true),
+        (Some(midnight + 86400), false),
+    ] {
+        issue.completed_at = completed;
+        assert_eq!(issue.is_in_today(&now), expected, "{completed:?}");
+    }
+    let west = FixedOffset::west_opt(7 * 3600).unwrap();
+    let now = west.with_ymd_and_hms(2026, 10, 27, 23, 30, 0).unwrap();
+    issue.completed_at = Some(now.timestamp());
+    assert!(issue.is_in_today(&now));
+}
+
+#[test]
+fn completion_times_follow_status_changes_without_being_reset_by_reorders_or_edits() {
+    let mut state = Workspace::demo();
+    let id = state.issues[0].id;
+    assert!(state.issues[0].completed_at.is_none());
+    state.move_issue(id, Status::Done, None).unwrap();
+    let completion = state
+        .issues
+        .iter()
+        .find(|i| i.id == id)
+        .unwrap()
+        .completed_at
+        .unwrap();
+    let mut edit = state.issues.iter().find(|i| i.id == id).unwrap().clone();
+    edit.title = "Edited after completion".into();
+    edit.completed_at = Some(0);
+    state.update_issue(edit).unwrap();
+    assert_eq!(
+        state
+            .issues
+            .iter()
+            .find(|i| i.id == id)
+            .unwrap()
+            .completed_at,
+        Some(completion)
+    );
+    let before = state
+        .issues
+        .iter()
+        .find(|i| i.status == Status::Done && i.id != id)
+        .unwrap()
+        .id;
+    state.move_issue(id, Status::Done, Some(before)).unwrap();
+    assert_eq!(
+        state
+            .issues
+            .iter()
+            .find(|i| i.id == id)
+            .unwrap()
+            .completed_at,
+        Some(completion)
+    );
+    state.move_issue(id, Status::InReview, None).unwrap();
+    assert!(
+        state
+            .issues
+            .iter()
+            .find(|i| i.id == id)
+            .unwrap()
+            .completed_at
+            .is_none()
+    );
+    let mut edit = state.issues.iter().find(|i| i.id == id).unwrap().clone();
+    edit.status = Status::Done;
+    state.update_issue(edit).unwrap();
+    assert!(
+        state
+            .issues
+            .iter()
+            .find(|i| i.id == id)
+            .unwrap()
+            .completed_at
+            .unwrap()
+            >= completion
+    );
+    let dir = std::env::temp_dir().join(format!("tackle-today-{}", std::process::id()));
+    let repo = Repository::new(dir.join("workspace.json"));
+    repo.save(&state).unwrap();
+    assert_eq!(
+        serde_json::to_value(repo.load().unwrap().unwrap()).unwrap(),
+        serde_json::to_value(&state).unwrap()
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn legacy_done_issues_do_not_get_invented_completion_dates() {
+    let mut value = serde_json::to_value(Workspace::demo()).unwrap();
+    value["version"] = 3.into();
+    for issue in value["issues"].as_array_mut().unwrap() {
+        issue.as_object_mut().unwrap().remove("completed_at");
+    }
+    let mut loaded: Workspace = serde_json::from_value(value.clone()).unwrap();
+    loaded.validate().unwrap();
+    assert_eq!(serde_json::to_value(&loaded).unwrap(), value);
+    let mut done = loaded
+        .issues
+        .iter()
+        .find(|i| i.status == Status::Done)
+        .unwrap()
+        .clone();
+    assert!(!done.is_in_today(&chrono::Local::now()));
+    done.description = "More context".into();
+    loaded.update_issue(done.clone()).unwrap();
+    assert!(
+        loaded
+            .issues
+            .iter()
+            .find(|i| i.id == done.id)
+            .unwrap()
+            .completed_at
+            .is_none()
+    );
+    loaded
+        .move_issue(done.id, Status::InProgress, None)
+        .unwrap();
+    loaded.move_issue(done.id, Status::Done, None).unwrap();
+    assert!(
+        loaded
+            .issues
+            .iter()
+            .find(|i| i.id == done.id)
+            .unwrap()
+            .is_in_today(&chrono::Local::now())
+    );
+    assert_eq!(loaded.version, 4);
+    loaded.validate().unwrap();
 }

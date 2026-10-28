@@ -11,6 +11,7 @@ A native Rust issue tracker for macOS, inspired by Linear. Teamspaces contain pr
 - Open Settings with the gear beside Personal workspace or `⌘,`. Delete the selected workspace after typing its name; its projects and issues are removed together. A complete backup is saved first in the `backups/` folder beside `workspace.json`.
 - Create, edit, and delete issues with stable project identifiers (PLT-1, PLT-2…).
 - Track Backlog → In progress → In review → Done.
+- Open Today for a workspace-wide board with In progress, In review, and issues completed today. Dragging updates the same issues on their project boards. The date follows your Mac’s timezone and rolls over at local midnight. Older Done issues without recorded completion times remain on their project boards.
 - Drag cards between columns or reorder them within a column. Full-card previews, insertion markers, and edge scrolling help place cards precisely; ordering is saved locally.
 - Switch between the Kanban board and a grouped issue list.
 - Add descriptions, priorities, free-form assignees, and labels.
@@ -43,7 +44,7 @@ The bundle builds for the current Mac's architecture (Apple Silicon or Intel). I
 
 On macOS the data file is `~/Library/Application Support/app.Tackle.Tackle/workspace.json`. Quit Tackle before backing up or restoring this file. Use only one running instance against a given file. To start with isolated data, set `TACKLE_DATA_DIR=/path/to/folder` before launching the binary.
 
-Pictures are embedded as PNG data in the same workspace file, so a backup includes the images. Creating an issue records its creation timestamp and upgrades the workspace to format 3. Existing formats 1 and 2 still load, with missing dates left unknown. Older Tackle builds reject newer formats to preserve the file.
+Pictures are embedded as PNG data in the same workspace file, so a backup includes the images. New issues and status changes use workspace format 4, which records completion timestamps for Today. Formats 1–3 still load, with missing creation and completion dates left unknown. Older Tackle builds reject newer formats to preserve the file.
 
 Malformed or unsupported files are preserved and put the app into a read-only error state; repair or restore the file and restart. Keep regular backups of important work.
 
@@ -86,4 +87,4 @@ TACKLE_SNAPSHOT_TO="$PWD/board.png" \
 cargo run --locked --features snapshots
 ```
 
-Scenes: `settings`, `delete-project`, `delete-workspace`, `board`, `image`, `workspace`, `drag`, `list`, `projects`, `issue`, `new-issue`, `project`, and `teamspace`. The snapshot build exits after saving a settled frame. Checked examples are in `assets/previews/`.
+Scenes: `today`, `settings`, `delete-project`, `delete-workspace`, `board`, `image`, `workspace`, `drag`, `list`, `projects`, `issue`, `new-issue`, `project`, and `teamspace`. The snapshot build exits after saving a settled frame. Checked examples are in `assets/previews/`.
