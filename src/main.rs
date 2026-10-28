@@ -5,9 +5,11 @@ use eframe::egui::{
     Stroke, Vec2,
 };
 mod board;
+mod description_images;
 mod design;
 mod issue_editor;
 mod project_editor;
+mod settings;
 mod teamspace_editor;
 mod workspace_switcher;
 use design::{Icon, icon, icon_button, mix, pill};
@@ -38,8 +40,19 @@ enum View {
     Board,
     List,
     Projects,
+    Settings,
 }
 enum Dialog {
+    DeleteProject {
+        id: u64,
+        confirmation: String,
+        focus_name: bool,
+    },
+    DeleteWorkspace {
+        id: u64,
+        confirmation: String,
+        focus_name: bool,
+    },
     Teamspace {
         name: String,
         focus_name: bool,
@@ -72,6 +85,8 @@ struct Tackle {
     error: String,
     focus_search: bool,
     board_state: board::State,
+    picture_editor: description_images::Editor,
+    settings_message: String,
     #[cfg(feature = "snapshots")]
     snapshot_frames: usize,
 }
@@ -120,6 +135,8 @@ impl Tackle {
             error,
             focus_search: false,
             board_state: board::State::default(),
+            picture_editor: description_images::Editor::new(&cc.egui_ctx),
+            settings_message: String::new(),
             #[cfg(feature = "snapshots")]
             snapshot_frames: 0,
         };
@@ -132,6 +149,42 @@ impl Tackle {
                     is_new: false,
                     confirm_delete: false,
                 }),
+                Ok("image") => {
+                    let mut draft = app.state.issues[0].clone();
+                    let image = image::load_from_memory(include_bytes!("../assets/Tackle.png"))
+                        .unwrap()
+                        .into_rgba8();
+                    draft.pictures.push(
+                        tackle::pictures::Picture::from_rgba(
+                            image.width() as usize,
+                            image.height() as usize,
+                            image.as_raw(),
+                        )
+                        .unwrap(),
+                    );
+                    for (width, height) in [(300, 180), (120, 200), (200, 120), (240, 160)] {
+                        let resized = image::imageops::resize(
+                            &image,
+                            width,
+                            height,
+                            image::imageops::FilterType::Triangle,
+                        );
+                        draft.pictures.push(
+                            tackle::pictures::Picture::from_rgba(
+                                width as usize,
+                                height as usize,
+                                resized.as_raw(),
+                            )
+                            .unwrap(),
+                        );
+                    }
+                    draft.description = "A reference image for this issue.".into();
+                    app.show_dialog(Dialog::Issue {
+                        draft,
+                        is_new: false,
+                        confirm_delete: false,
+                    });
+                }
                 Ok("new-issue") => app.new_issue(Status::Backlog),
                 Ok("teamspace") => app.show_dialog(Dialog::Teamspace {
                     name: String::new(),
@@ -143,6 +196,26 @@ impl Tackle {
                     description: String::new(),
                     color: 0,
                 }),
+                Ok("settings") => app.view = View::Settings,
+                Ok("delete-project") => {
+                    app.view = View::Settings;
+                    if let Some(id) = app.project {
+                        app.show_dialog(Dialog::DeleteProject {
+                            id,
+                            confirmation: String::new(),
+                            focus_name: true,
+                        });
+                    }
+                }
+
+                Ok("delete-workspace") => {
+                    app.view = View::Settings;
+                    app.show_dialog(Dialog::DeleteWorkspace {
+                        id: app.teamspace,
+                        confirmation: String::new(),
+                        focus_name: true,
+                    });
+                }
                 Ok("projects") => app.view = View::Projects,
                 Ok("list") => app.view = View::List,
                 _ => {}
@@ -166,9 +239,17 @@ impl Tackle {
     }
     fn show_dialog(&mut self, dialog: Dialog) {
         self.dialog_error.clear();
+        self.picture_editor.reset();
         self.dialog = Some(dialog);
     }
     fn new_issue(&mut self, status: Status) {
+        if self.teamspace == 0 {
+            self.show_dialog(Dialog::Teamspace {
+                name: String::new(),
+                focus_name: true,
+            });
+            return;
+        }
         let project_id = self.project.or_else(|| {
             self.state
                 .projects
@@ -183,7 +264,9 @@ impl Tackle {
                     project_id,
                     number: 0,
                     title: String::new(),
+                    created_at: None,
                     description: String::new(),
+                    pictures: vec![],
                     status,
                     priority: Priority::Medium,
                     assignee: String::new(),
@@ -231,8 +314,106 @@ impl Tackle {
         self.search.clear();
         self.priority = None;
         self.only_mine = false;
-        if self.view == View::Projects {
+        if matches!(self.view, View::Projects | View::Settings) {
             self.view = View::Board;
+        }
+    }
+    fn delete_workspace(&mut self, id: u64, confirmation: &str) -> Result<(), String> {
+        if self.storage_blocked {
+            return Err("Storage is unavailable. The workspace has not been deleted.".into());
+        }
+        let name = self
+            .state
+            .teamspaces
+            .iter()
+            .find(|t| t.id == id)
+            .ok_or("This workspace no longer exists.")?
+            .name
+            .clone();
+        if confirmation.trim() != name {
+            return Err("Type the workspace name exactly to confirm deletion.".into());
+        }
+        self.commit_with_backup(|state| state.delete_teamspace(id))?;
+        self.teamspace = self.state.teamspaces.first().map_or(0, |t| t.id);
+        self.select_project(
+            self.state
+                .projects
+                .iter()
+                .find(|p| p.teamspace_id == self.teamspace)
+                .map(|p| p.id),
+        );
+        self.view = View::Settings;
+        self.settings_message = format!("Deleted “{name}”. A local backup was saved.");
+        Ok(())
+    }
+    fn commit_with_backup(
+        &mut self,
+        change: impl FnOnce(&mut Workspace) -> Result<(), String>,
+    ) -> Result<(), String> {
+        if self.storage_blocked {
+            return Err("Storage is unavailable. Nothing has been deleted.".into());
+        }
+        if let Some(saved) = self.repo.load()?
+            && serde_json::to_value(&saved).map_err(|e| e.to_string())?
+                != serde_json::to_value(&self.state).map_err(|e| e.to_string())?
+        {
+            return Err("The saved workspace changed in another app instance. Reopen Tackle before deleting it.".into());
+        }
+        let mut next = self.state.clone();
+        change(&mut next)?;
+        self.repo.save_with_backup(&next)?;
+        self.state = next;
+        Ok(())
+    }
+    fn delete_project(&mut self, id: u64, confirmation: &str) -> Result<(), String> {
+        let project = self
+            .state
+            .projects
+            .iter()
+            .find(|p| p.id == id && p.teamspace_id == self.teamspace)
+            .ok_or("This project no longer exists in the selected workspace.")?;
+        let name = project.name.clone();
+        if confirmation.trim() != name {
+            return Err("Type the project name exactly to confirm deletion.".into());
+        }
+        self.commit_with_backup(|state| state.delete_project(id))?;
+        if self.project == Some(id) {
+            let view = self.view;
+            self.select_project(
+                self.state
+                    .projects
+                    .iter()
+                    .find(|p| p.teamspace_id == self.teamspace)
+                    .map(|p| p.id),
+            );
+            self.view = view;
+        }
+        self.settings_message = format!("Deleted project “{name}”. A local backup was saved.");
+        Ok(())
+    }
+    fn settings(&mut self, ui: &mut egui::Ui) {
+        match settings::show(
+            ui,
+            &self.state,
+            self.teamspace,
+            !self.storage_blocked,
+            &self.settings_message,
+        ) {
+            Some(settings::Action::Delete(id)) => self.show_dialog(Dialog::DeleteWorkspace {
+                id,
+                confirmation: String::new(),
+                focus_name: true,
+            }),
+            Some(settings::Action::DeleteProject(id)) => self.show_dialog(Dialog::DeleteProject {
+                id,
+                confirmation: String::new(),
+                focus_name: true,
+            }),
+            Some(settings::Action::Create) => self.show_dialog(Dialog::Teamspace {
+                name: String::new(),
+                focus_name: true,
+            }),
+            None => {}
         }
     }
     fn sidebar(&mut self, ctx: &egui::Context) {
@@ -255,6 +436,7 @@ impl Tackle {
                 ui.add_space(21.0);
                 match workspace_switcher::show(ui, &self.state, self.teamspace) {
                     Some(workspace_switcher::Action::Select(id)) => {
+                        let settings_open = self.view == View::Settings;
                         self.teamspace = id;
                         self.select_project(
                             self.state
@@ -263,6 +445,9 @@ impl Tackle {
                                 .find(|p| p.teamspace_id == id)
                                 .map(|p| p.id),
                         );
+                        if settings_open {
+                            self.view = View::Settings;
+                        }
                     }
                     Some(workspace_switcher::Action::Create) => {
                         self.show_dialog(Dialog::Teamspace {
@@ -279,7 +464,7 @@ impl Tackle {
                     ui,
                     "issues",
                     "All issues",
-                    self.project.is_none() && self.view != View::Projects,
+                    self.project.is_none() && matches!(self.view, View::Board | View::List),
                     None,
                 ) {
                     self.select_project(None);
@@ -299,12 +484,19 @@ impl Tackle {
                     ui.label(RichText::new("Projects").size(10.0).color(MUTED));
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if icon_button(ui, Icon::Plus, "Create project").clicked() {
-                            self.show_dialog(Dialog::Project {
-                                name: String::new(),
-                                key: String::new(),
-                                description: String::new(),
-                                color: 0,
-                            });
+                            if self.teamspace == 0 {
+                                self.show_dialog(Dialog::Teamspace {
+                                    name: String::new(),
+                                    focus_name: true,
+                                });
+                            } else {
+                                self.show_dialog(Dialog::Project {
+                                    name: String::new(),
+                                    key: String::new(),
+                                    description: String::new(),
+                                    color: 0,
+                                });
+                            }
                         }
                     });
                 });
@@ -330,7 +522,8 @@ impl Tackle {
                                 ui,
                                 "project",
                                 &p.name,
-                                self.project == Some(p.id) && self.view != View::Projects,
+                                self.project == Some(p.id)
+                                    && matches!(self.view, View::Board | View::List),
                                 Some((COLORS[p.color % 6], count)),
                             ) {
                                 self.select_project(Some(p.id));
@@ -344,6 +537,12 @@ impl Tackle {
                             ui.spacing_mut().item_spacing.y = 3.0;
                             ui.label(RichText::new("Personal workspace").size(10.5));
                             ui.label(RichText::new("Saved on this Mac").size(9.0).color(MUTED));
+                        });
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            if settings::button(ui, self.view == View::Settings) {
+                                self.view = View::Settings;
+                                self.settings_message.clear();
+                            }
                         });
                     });
                     ui.add_space(12.0);
@@ -366,7 +565,8 @@ impl Tackle {
             .teamspaces
             .iter()
             .find(|t| t.id == self.teamspace)
-            .map_or("Teamspace", |t| t.name.as_str());
+            .map_or("Teamspace", |t| t.name.as_str())
+            .to_owned();
         let project = self
             .state
             .projects
@@ -389,34 +589,6 @@ impl Tackle {
                 })
                 .size(10.5),
             );
-        });
-        ui.add_space(10.0);
-        ui.separator();
-        ui.add_space(19.0);
-        ui.horizontal(|ui| {
-            if self.view != View::Projects {
-                project_mark(
-                    ui,
-                    project.as_ref().map_or(ACCENT, |p| COLORS[p.color % 6]),
-                    29.0,
-                );
-                ui.add_space(4.0);
-            }
-            ui.label(
-                RichText::new(if self.view == View::Projects {
-                    "Projects"
-                } else {
-                    project.as_ref().map_or("All issues", |p| p.name.as_str())
-                })
-                .size(23.0)
-                .strong(),
-            );
-            if self.view != View::Projects
-                && let Some(p) = &project
-            {
-                ui.add_space(4.0);
-                pill(ui, &p.key, MUTED, CARD);
-            }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if primary(
                     ui,
@@ -448,115 +620,88 @@ impl Tackle {
                 }
             });
         });
-        ui.add_space(5.0);
-        ui.horizontal(|ui| {
-            ui.label(
-                RichText::new(if self.view == View::Projects {
-                    "Every idea, with a place to move forward."
-                } else {
-                    project
-                        .as_ref()
-                        .map_or("Everything your workspace is moving forward.", |p| {
-                            p.description.as_str()
-                        })
-                })
-                .size(11.0)
-                .color(MUTED),
-            );
-            if self.view != View::Projects {
-                let all = self.filtered_issues();
-                let done = all.iter().filter(|i| i.status == Status::Done).count();
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    ui.label(
-                        RichText::new(format!("{done}/{} complete", all.len()))
-                            .size(9.0)
-                            .color(MUTED),
-                    );
-                    ui.add(
-                        egui::ProgressBar::new(if all.is_empty() {
-                            0.0
-                        } else {
-                            done as f32 / all.len() as f32
-                        })
-                        .fill(COLORS[1])
-                        .desired_width(55.0)
-                        .desired_height(3.0),
-                    );
-                });
-            }
-        });
-        ui.add_space(16.0);
+        ui.add_space(6.0);
+        ui.separator();
+        if self.view == View::Projects {
+            ui.add_space(10.0);
+            ui.label(RichText::new("Projects").size(23.0).strong());
+            ui.add_space(8.0);
+        }
     }
     fn toolbar(&mut self, ui: &mut egui::Ui, count: usize) {
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 3.0;
-            if design::tab(ui, Icon::Board, "Board", self.view == View::Board) {
-                self.view = View::Board;
-            }
-            if design::tab(ui, Icon::List, "List", self.view == View::List) {
-                self.view = View::List;
-            }
-            ui.add_space(8.0);
-            pill(ui, &format!("{count} issues"), MUTED, CARD);
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let (search_rect, _) =
-                    ui.allocate_exact_size(Vec2::new(180.0, 27.0), egui::Sense::hover());
-                ui.painter().rect_filled(search_rect, 5, SIDEBAR);
-                ui.painter().rect_stroke(
-                    search_rect,
-                    5,
-                    Stroke::new(1.0_f32, BORDER),
-                    egui::StrokeKind::Inside,
-                );
-                ui.scope_builder(
-                    egui::UiBuilder::new()
-                        .max_rect(search_rect.shrink2(Vec2::new(8.0, 4.0)))
-                        .layout(Layout::left_to_right(Align::Center)),
-                    |ui| {
-                        icon(ui, Icon::Search, MUTED, 12.0);
-                        let response = ui.add(
-                            egui::TextEdit::singleline(&mut self.search)
-                                .id(Id::new("search"))
-                                .font(FontId::proportional(10.5))
-                                .hint_text("Search issues…")
-                                .desired_width(142.0)
-                                .frame(false)
-                                .margin(Vec2::ZERO),
-                        );
-                        if self.focus_search {
-                            response.request_focus();
-                            self.focus_search = false;
-                        }
-                    },
-                );
-                ui.add_space(9.0);
-                ui.menu_button(
-                    if self.priority.is_some() || self.only_mine {
-                        "Filter · Active"
-                    } else {
-                        "Filter"
-                    },
-                    |ui| {
-                        ui.set_min_width(170.0);
-                        ui.label(RichText::new("PRIORITY").size(9.0).color(MUTED));
-                        ui.selectable_value(&mut self.priority, None, "All priorities");
-                        for p in Priority::ALL {
-                            ui.selectable_value(&mut self.priority, Some(p), p.label());
-                        }
-                        ui.separator();
-                        ui.checkbox(&mut self.only_mine, "Assigned to me");
-                        if ui.button("Clear filters").clicked() {
-                            self.priority = None;
-                            self.only_mine = false;
-                            self.search.clear();
-                            ui.close();
-                        }
-                    },
-                );
-            });
-        });
+        ui.allocate_ui_with_layout(
+            Vec2::new(ui.available_width(), 34.0),
+            Layout::left_to_right(Align::Center),
+            |ui| {
+                ui.spacing_mut().item_spacing.x = 3.0;
+                if design::tab(ui, Icon::Board, "Board", self.view == View::Board) {
+                    self.view = View::Board;
+                }
+                if design::tab(ui, Icon::List, "List", self.view == View::List) {
+                    self.view = View::List;
+                }
+                ui.add_space(8.0);
+                pill(ui, &format!("{count} issues"), MUTED, CARD);
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    let (search_rect, _) =
+                        ui.allocate_exact_size(Vec2::new(180.0, 27.0), egui::Sense::hover());
+                    ui.painter().rect_filled(search_rect, 5, SIDEBAR);
+                    ui.painter().rect_stroke(
+                        search_rect,
+                        5,
+                        Stroke::new(1.0_f32, BORDER),
+                        egui::StrokeKind::Inside,
+                    );
+                    ui.scope_builder(
+                        egui::UiBuilder::new()
+                            .max_rect(search_rect.shrink2(Vec2::new(8.0, 4.0)))
+                            .layout(Layout::left_to_right(Align::Center)),
+                        |ui| {
+                            icon(ui, Icon::Search, MUTED, 12.0);
+                            let response = ui.add(
+                                egui::TextEdit::singleline(&mut self.search)
+                                    .id(Id::new("search"))
+                                    .font(FontId::proportional(10.5))
+                                    .hint_text("Search issues…")
+                                    .desired_width(142.0)
+                                    .frame(false)
+                                    .margin(Vec2::ZERO),
+                            );
+                            if self.focus_search {
+                                response.request_focus();
+                                self.focus_search = false;
+                            }
+                        },
+                    );
+                    ui.add_space(9.0);
+                    ui.menu_button(
+                        if self.priority.is_some() || self.only_mine {
+                            "Filter · Active"
+                        } else {
+                            "Filter"
+                        },
+                        |ui| {
+                            ui.set_min_width(170.0);
+                            ui.label(RichText::new("PRIORITY").size(9.0).color(MUTED));
+                            ui.selectable_value(&mut self.priority, None, "All priorities");
+                            for p in Priority::ALL {
+                                ui.selectable_value(&mut self.priority, Some(p), p.label());
+                            }
+                            ui.separator();
+                            ui.checkbox(&mut self.only_mine, "Assigned to me");
+                            if ui.button("Clear filters").clicked() {
+                                self.priority = None;
+                                self.only_mine = false;
+                                self.search.clear();
+                                ui.close();
+                            }
+                        },
+                    );
+                });
+            },
+        );
         ui.separator();
-        ui.add_space(17.0);
+        ui.add_space(8.0);
     }
     fn board(&mut self, ui: &mut egui::Ui, issues: &[Issue]) {
         let actions = board::show(ui, &mut self.board_state, issues, &self.state.projects);
@@ -782,7 +927,9 @@ impl Tackle {
         let modal_width = match &dialog {
             Dialog::Issue { .. } => 760.0,
             Dialog::Project { .. } => 660.0,
-            Dialog::Teamspace { .. } => 480.0,
+            Dialog::Teamspace { .. }
+            | Dialog::DeleteWorkspace { .. }
+            | Dialog::DeleteProject { .. } => 480.0,
         };
         let response = egui::Modal::new(Id::new("editor"))
             .backdrop_color(Color32::from_black_alpha(150))
@@ -803,6 +950,38 @@ impl Tackle {
                 ui.set_width(modal_width);
                 ui.spacing_mut().button_padding = Vec2::new(11.0, 7.0);
                 match &mut dialog {
+                    Dialog::DeleteProject {
+                        id,
+                        confirmation,
+                        focus_name,
+                    } => {
+                        let actions = settings::project_confirmation(
+                            ui,
+                            &self.state,
+                            *id,
+                            confirmation,
+                            focus_name,
+                            &self.dialog_error,
+                        );
+                        close |= actions.close;
+                        save |= actions.delete;
+                    }
+                    Dialog::DeleteWorkspace {
+                        id,
+                        confirmation,
+                        focus_name,
+                    } => {
+                        let actions = settings::confirmation(
+                            ui,
+                            &self.state,
+                            *id,
+                            confirmation,
+                            focus_name,
+                            &self.dialog_error,
+                        );
+                        close |= actions.close;
+                        save |= actions.delete;
+                    }
                     Dialog::Teamspace { name, focus_name } => {
                         let actions =
                             teamspace_editor::show(ui, name, focus_name, &self.dialog_error);
@@ -845,6 +1024,7 @@ impl Tackle {
                             is_new: *is_new,
                             confirm_delete,
                             error: &self.dialog_error,
+                            images: &mut self.picture_editor,
                         }
                         .show(ui);
                         close |= actions.close;
@@ -853,10 +1033,13 @@ impl Tackle {
                     }
                 }
             });
-        if response.should_close() {
+        let picture_open = self.picture_editor.show_preview(ctx);
+        if !picture_open && response.should_close() {
             close = true;
         }
-        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Enter)) {
+        if !picture_open
+            && ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Enter))
+        {
             save = true;
         }
         if delete {
@@ -871,6 +1054,12 @@ impl Tackle {
             }
         } else if save {
             let result = match &dialog {
+                Dialog::DeleteProject {
+                    id, confirmation, ..
+                } => self.delete_project(*id, confirmation),
+                Dialog::DeleteWorkspace {
+                    id, confirmation, ..
+                } => self.delete_workspace(*id, confirmation),
                 Dialog::Teamspace { name, .. } => {
                     let mut id = 0;
                     let result = self.commit(|s| {
@@ -917,6 +1106,8 @@ impl Tackle {
         }
         if !close {
             self.dialog = Some(dialog);
+        } else {
+            self.picture_editor.reset();
         }
     }
 }
@@ -930,7 +1121,14 @@ impl Tackle {
             {
                 self.new_issue(Status::Backlog);
             }
+            if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Comma)) {
+                self.view = View::Settings;
+                self.settings_message.clear();
+            }
             if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::K)) {
+                if matches!(self.view, View::Settings | View::Projects) {
+                    self.view = View::Board;
+                }
                 self.focus_search = true;
             }
             if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Num1)) {
@@ -964,6 +1162,10 @@ impl Tackle {
                             }
                         });
                     ui.add_space(10.0);
+                }
+                if self.view == View::Settings {
+                    self.settings(ui);
+                    return;
                 }
                 self.header(ui);
                 if self.view == View::Projects {
@@ -1005,53 +1207,62 @@ impl Tackle {
 }
 
 impl eframe::App for Tackle {
-    #[cfg(feature = "snapshots")]
     fn raw_input_hook(&mut self, ctx: &egui::Context, input: &mut egui::RawInput) {
-        if std::env::var("TACKLE_SNAPSHOT_SCENE").as_deref() == Ok("workspace") {
-            if let Some(row) = ctx.read_response(Id::new("workspace_switch")) {
-                let pos = row.rect.center();
-                if self.snapshot_frames == 3 || self.snapshot_frames == 4 {
-                    input.events.push(egui::Event::PointerMoved(pos));
+        self.picture_editor.capture_input(
+            ctx,
+            input,
+            matches!(self.dialog, Some(Dialog::Issue { .. }))
+                && !self.picture_editor.preview_is_open(),
+        );
+        #[cfg(feature = "snapshots")]
+        {
+            if std::env::var("TACKLE_SNAPSHOT_SCENE").as_deref() == Ok("workspace") {
+                if let Some(row) = ctx.read_response(Id::new("workspace_switch")) {
+                    let pos = row.rect.center();
+                    if self.snapshot_frames == 3 || self.snapshot_frames == 4 {
+                        input.events.push(egui::Event::PointerMoved(pos));
+                        input.events.push(egui::Event::PointerButton {
+                            pos,
+                            button: egui::PointerButton::Primary,
+                            pressed: self.snapshot_frames == 3,
+                            modifiers: egui::Modifiers::NONE,
+                        });
+                    }
+                }
+                return;
+            }
+            if std::env::var("TACKLE_SNAPSHOT_SCENE").as_deref() != Ok("drag") {
+                return;
+            }
+            let id = self.state.issues[0].id;
+            let Some(card) = ctx.read_response(Id::new(("issue_click", id))) else {
+                return;
+            };
+            let Some(column) =
+                ctx.read_response(Id::new(("column_drop", Status::InProgress.label())))
+            else {
+                return;
+            };
+            let start = card.rect.center();
+            input.focused = true;
+            match self.snapshot_frames {
+                3 => {
+                    input.events.push(egui::Event::PointerMoved(start));
                     input.events.push(egui::Event::PointerButton {
-                        pos,
+                        pos: start,
                         button: egui::PointerButton::Primary,
-                        pressed: self.snapshot_frames == 3,
+                        pressed: true,
                         modifiers: egui::Modifiers::NONE,
                     });
                 }
+                4 => input
+                    .events
+                    .push(egui::Event::PointerMoved(start + Vec2::new(18.0, 0.0))),
+                5 => input.events.push(egui::Event::PointerMoved(
+                    column.rect.min + Vec2::new(column.rect.width() * 0.55, 180.0),
+                )),
+                _ => {}
             }
-            return;
-        }
-        if std::env::var("TACKLE_SNAPSHOT_SCENE").as_deref() != Ok("drag") {
-            return;
-        }
-        let id = self.state.issues[0].id;
-        let Some(card) = ctx.read_response(Id::new(("issue_click", id))) else {
-            return;
-        };
-        let Some(column) = ctx.read_response(Id::new(("column_drop", Status::InProgress.label())))
-        else {
-            return;
-        };
-        let start = card.rect.center();
-        input.focused = true;
-        match self.snapshot_frames {
-            3 => {
-                input.events.push(egui::Event::PointerMoved(start));
-                input.events.push(egui::Event::PointerButton {
-                    pos: start,
-                    button: egui::PointerButton::Primary,
-                    pressed: true,
-                    modifiers: egui::Modifiers::NONE,
-                });
-            }
-            4 => input
-                .events
-                .push(egui::Event::PointerMoved(start + Vec2::new(18.0, 0.0))),
-            5 => input.events.push(egui::Event::PointerMoved(
-                column.rect.min + Vec2::new(column.rect.width() * 0.55, 180.0),
-            )),
-            _ => {}
         }
     }
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
@@ -1434,6 +1645,8 @@ mod ui_tests {
             error: String::new(),
             focus_search: false,
             board_state: board::State::default(),
+            picture_editor: description_images::Editor::default(),
+            settings_message: String::new(),
             #[cfg(feature = "snapshots")]
             snapshot_frames: 0,
         };
@@ -1840,6 +2053,12 @@ mod ui_tests {
                     .rect;
                 let assignee = ctx.read_response(Id::new("issue_assignee")).unwrap().rect;
                 let label = ctx.read_response(Id::new("issue_label")).unwrap().rect;
+                if !is_new {
+                    let created = ctx.read_response(Id::new("issue_created_at")).unwrap().rect;
+                    assert!(created.top() > label.bottom(), "{created:?} vs {label:?}");
+                    assert!(created.bottom() < size.y - 50.0, "{created:?} in {size:?}");
+                }
+
                 assert!(title.left() >= 0.0 && title.top() >= 0.0, "{title:?}");
                 assert!(
                     description.right() < assignee.left(),
@@ -1853,6 +2072,367 @@ mod ui_tests {
                 );
             }
         }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn pictures_are_draft_only_until_saved_and_reopen_in_the_editor() {
+        let (mut app, ctx, dir) = fixture("image_draft");
+        let original = app.state.issues[0].clone();
+        let pic =
+            tackle::pictures::Picture::from_rgba(2, 1, &[255, 0, 0, 255, 0, 255, 0, 255]).unwrap();
+        app.show_dialog(Dialog::Issue {
+            draft: original.clone(),
+            is_new: false,
+            confirm_delete: false,
+        });
+        if let Some(Dialog::Issue { draft, .. }) = &mut app.dialog {
+            draft.pictures.push(pic.clone());
+        }
+        frame(&mut app, &ctx, vec![]);
+        frame(&mut app, &ctx, vec![]);
+        assert!(
+            app.repo.load().unwrap().unwrap().issues[0]
+                .pictures
+                .is_empty()
+        );
+        frame(
+            &mut app,
+            &ctx,
+            vec![egui::Event::Key {
+                key: egui::Key::Escape,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+        );
+        assert!(app.dialog.is_none());
+        assert!(app.state.issues[0].pictures.is_empty());
+        frame(
+            &mut app,
+            &ctx,
+            vec![egui::Event::Key {
+                key: egui::Key::Escape,
+                physical_key: None,
+                pressed: false,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+        );
+        app.show_dialog(Dialog::Issue {
+            draft: original,
+            is_new: false,
+            confirm_delete: false,
+        });
+        if let Some(Dialog::Issue { draft, .. }) = &mut app.dialog {
+            draft.pictures.push(pic);
+        }
+        save_dialog(&mut app, &ctx);
+        assert!(app.dialog.is_none(), "{}", app.dialog_error);
+        let restored = app.repo.load().unwrap().unwrap().issues[0].clone();
+        assert_eq!(restored.pictures.len(), 1);
+        app.show_dialog(Dialog::Issue {
+            draft: restored,
+            is_new: false,
+            confirm_delete: false,
+        });
+        frame(&mut app, &ctx, vec![]);
+        assert!(ctx.read_response(Id::new("issue_description")).is_some());
+        frame(&mut app, &ctx, vec![]);
+        let picture_id = app.state.issues[0].pictures[0].id.clone();
+        let pos = ctx
+            .read_response(Id::new(("issue_picture", &picture_id)))
+            .unwrap()
+            .rect
+            .center();
+        frame(
+            &mut app,
+            &ctx,
+            vec![egui::Event::PointerMoved(pos), pointer(pos, true)],
+        );
+        frame(&mut app, &ctx, vec![pointer(pos, false)]);
+        assert!(app.picture_editor.preview_is_open());
+        frame(
+            &mut app,
+            &ctx,
+            vec![egui::Event::Key {
+                key: egui::Key::Escape,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+        );
+        assert!(!app.picture_editor.preview_is_open());
+        assert!(
+            app.dialog.is_some(),
+            "Closing a picture must keep the issue editor open"
+        );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn description_pictures_wrap_and_close_button_removes_only_the_draft_picture() {
+        let (mut app, ctx, dir) = fixture("picture_wrap");
+        let mut draft = app.state.issues[0].clone();
+        draft.description.clear();
+        for _ in 0..4 {
+            draft.pictures.push(
+                tackle::pictures::Picture::from_rgba(2, 1, &[255, 0, 0, 255, 0, 255, 0, 255])
+                    .unwrap(),
+            );
+        }
+        let ids: Vec<_> = draft.pictures.iter().map(|p| p.id.clone()).collect();
+        app.show_dialog(Dialog::Issue {
+            draft,
+            is_new: false,
+            confirm_delete: false,
+        });
+        for _ in 0..6 {
+            frame(&mut app, &ctx, vec![]);
+        }
+        let rects: Vec<_> = ids
+            .iter()
+            .map(|id| {
+                ctx.read_response(Id::new(("issue_picture", id)))
+                    .unwrap()
+                    .rect
+            })
+            .collect();
+        assert!((rects[0].top() - rects[1].top()).abs() < 1.0);
+        assert!(rects[1].left() > rects[0].right());
+        assert!(rects[3].top() > rects[0].bottom());
+        assert!((rects[3].left() - rects[0].left()).abs() < 1.0);
+        let remove = ctx
+            .read_response(Id::new(("remove_issue_picture", &ids[0])))
+            .unwrap()
+            .rect;
+        assert!(rects[0].contains_rect(remove));
+        let pos = remove.center();
+        frame(
+            &mut app,
+            &ctx,
+            vec![egui::Event::PointerMoved(pos), pointer(pos, true)],
+        );
+        frame(&mut app, &ctx, vec![pointer(pos, false)]);
+        assert!(
+            !app.picture_editor.preview_is_open(),
+            "The remove button must not also open the picture"
+        );
+        if let Some(Dialog::Issue { draft, .. }) = &app.dialog {
+            assert_eq!(
+                draft.pictures.iter().map(|p| &p.id).collect::<Vec<_>>(),
+                ids[1..].iter().collect::<Vec<_>>()
+            );
+        } else {
+            panic!("The issue editor must stay open");
+        }
+        assert!(
+            app.repo.load().unwrap().unwrap().issues[0]
+                .pictures
+                .is_empty()
+        );
+        save_dialog(&mut app, &ctx);
+        assert!(app.dialog.is_none(), "{}", app.dialog_error);
+        assert_eq!(
+            app.repo.load().unwrap().unwrap().issues[0].pictures.len(),
+            3
+        );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn settings_delete_requires_confirmation_keeps_backup_and_selects_remaining_workspace() {
+        let (mut app, ctx, dir) = fixture("settings_delete");
+        let deleting = app.teamspace;
+        let name = app.state.teamspaces[0].name.clone();
+        let keep = app.state.add_teamspace("Keep this workspace").unwrap();
+        let project = app.state.add_project(keep, "Keep", "KEEP", "", 0).unwrap();
+        app.repo.save(&app.state).unwrap();
+        let before = std::fs::read(&app.repo.path).unwrap();
+        let click = |app: &mut Tackle, id: &str| {
+            let pos = ctx.read_response(Id::new(id)).unwrap().rect.center();
+            frame(
+                app,
+                &ctx,
+                vec![egui::Event::PointerMoved(pos), pointer(pos, true)],
+            );
+            frame(app, &ctx, vec![pointer(pos, false)]);
+            for _ in 0..6 {
+                frame(app, &ctx, vec![]);
+            }
+        };
+        for _ in 0..6 {
+            frame(&mut app, &ctx, vec![]);
+        }
+        click(&mut app, "open_settings");
+        assert!(app.view == View::Settings);
+        click(&mut app, "settings_delete");
+        assert!(matches!(app.dialog, Some(Dialog::DeleteWorkspace { .. })));
+        click(&mut app, "cancel_delete_workspace");
+        assert!(app.dialog.is_none());
+        assert_eq!(std::fs::read(&app.repo.path).unwrap(), before);
+        click(&mut app, "settings_delete");
+        if let Some(Dialog::DeleteWorkspace { confirmation, .. }) = &mut app.dialog {
+            *confirmation = "wrong name".into();
+        }
+        save_dialog(&mut app, &ctx);
+        assert!(app.dialog.is_some());
+        assert!(!app.dialog_error.is_empty());
+        assert_eq!(std::fs::read(&app.repo.path).unwrap(), before);
+        if let Some(Dialog::DeleteWorkspace { confirmation, .. }) = &mut app.dialog {
+            *confirmation = name;
+        }
+        save_dialog(&mut app, &ctx);
+        assert!(app.dialog.is_none(), "{}", app.dialog_error);
+        assert!(app.view == View::Settings);
+        assert_eq!(app.teamspace, keep);
+        assert_eq!(app.project, Some(project));
+        assert!(app.state.teamspaces.iter().all(|t| t.id != deleting));
+        let backups: Vec<_> = std::fs::read_dir(dir.join("backups"))
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .collect();
+        assert_eq!(backups.len(), 1);
+        assert_eq!(std::fs::read(&backups[0]).unwrap(), before);
+        assert_eq!(app.repo.load().unwrap().unwrap().teamspaces.len(), 1);
+        assert!(app.delete_workspace(keep, "Keep this workspace").is_ok());
+        assert!(app.state.teamspaces.is_empty());
+        assert_eq!(app.teamspace, 0);
+        assert!(app.project.is_none());
+        for _ in 0..6 {
+            frame(&mut app, &ctx, vec![]);
+        }
+        click(&mut app, "settings_create");
+        assert!(matches!(app.dialog, Some(Dialog::Teamspace { .. })));
+        assert!(app.repo.load().unwrap().unwrap().teamspaces.is_empty());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn settings_deletes_one_project_with_confirmation_backup_and_empty_project_handling() {
+        let (mut app, ctx, dir) = fixture("delete_project");
+        let team = app.teamspace;
+        let deleting = app.project.unwrap();
+        let name = app
+            .state
+            .projects
+            .iter()
+            .find(|p| p.id == deleting)
+            .unwrap()
+            .name
+            .clone();
+        let before = std::fs::read(&app.repo.path).unwrap();
+        let kept: Vec<_> = app
+            .state
+            .issues
+            .iter()
+            .filter(|i| i.project_id != deleting)
+            .map(|i| serde_json::to_value(i).unwrap())
+            .collect();
+        app.view = View::Settings;
+        let click = |app: &mut Tackle, id: Id| {
+            let pos = ctx.read_response(id).unwrap().rect.center();
+            frame(
+                app,
+                &ctx,
+                vec![egui::Event::PointerMoved(pos), pointer(pos, true)],
+            );
+            frame(app, &ctx, vec![pointer(pos, false)]);
+            for _ in 0..6 {
+                frame(app, &ctx, vec![]);
+            }
+        };
+        for _ in 0..6 {
+            frame(&mut app, &ctx, vec![]);
+        }
+        click(&mut app, Id::new(("settings_delete_project", deleting)));
+        assert!(matches!(app.dialog, Some(Dialog::DeleteProject { .. })));
+        click(&mut app, Id::new("cancel_delete_project"));
+        assert!(app.dialog.is_none());
+        assert_eq!(std::fs::read(&app.repo.path).unwrap(), before);
+        click(&mut app, Id::new(("settings_delete_project", deleting)));
+        if let Some(Dialog::DeleteProject { confirmation, .. }) = &mut app.dialog {
+            *confirmation = "wrong name".into();
+        }
+        save_dialog(&mut app, &ctx);
+        assert!(app.dialog.is_some());
+        assert!(!app.dialog_error.is_empty());
+        assert_eq!(std::fs::read(&app.repo.path).unwrap(), before);
+        std::fs::write(dir.join("backups"), b"occupied").unwrap();
+        assert!(app.delete_project(deleting, &name).is_err());
+        assert_eq!(std::fs::read(&app.repo.path).unwrap(), before);
+        assert!(app.state.projects.iter().any(|p| p.id == deleting));
+        std::fs::remove_file(dir.join("backups")).unwrap();
+        if let Some(Dialog::DeleteProject { confirmation, .. }) = &mut app.dialog {
+            *confirmation = name;
+        }
+        save_dialog(&mut app, &ctx);
+        assert!(app.dialog.is_none(), "{}", app.dialog_error);
+        assert!(app.view == View::Settings);
+        assert_eq!(app.teamspace, team);
+        assert_ne!(app.project, Some(deleting));
+        assert!(!app.state.projects.iter().any(|p| p.id == deleting));
+        assert_eq!(
+            app.state
+                .issues
+                .iter()
+                .map(|i| serde_json::to_value(i).unwrap())
+                .collect::<Vec<_>>(),
+            kept
+        );
+        let backups: Vec<_> = std::fs::read_dir(dir.join("backups"))
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .collect();
+        assert_eq!(backups.len(), 1);
+        assert_eq!(std::fs::read(&backups[0]).unwrap(), before);
+        let remaining: Vec<_> = app
+            .state
+            .projects
+            .iter()
+            .map(|p| (p.id, p.name.clone()))
+            .collect();
+        for (id, name) in remaining {
+            app.delete_project(id, &name).unwrap();
+        }
+        assert_eq!(app.teamspace, team);
+        assert!(app.project.is_none());
+        assert_eq!(app.state.teamspaces.len(), 1);
+        assert!(app.repo.load().unwrap().unwrap().projects.is_empty());
+        app.new_issue(Status::Backlog);
+        assert!(matches!(app.dialog, Some(Dialog::Project { .. })));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn workspace_delete_failure_or_external_changes_preserve_app_state() {
+        let (mut app, _ctx, dir) = fixture("settings_failure");
+        let before = serde_json::to_value(&app.state).unwrap();
+        let bytes = std::fs::read(&app.repo.path).unwrap();
+        let id = app.teamspace;
+        let name = app.state.teamspaces[0].name.clone();
+        std::fs::write(dir.join("backups"), b"occupied").unwrap();
+        assert!(app.delete_workspace(id, &name).is_err());
+        assert_eq!(serde_json::to_value(&app.state).unwrap(), before);
+        assert_eq!(std::fs::read(&app.repo.path).unwrap(), bytes);
+        std::fs::remove_file(dir.join("backups")).unwrap();
+        std::fs::create_dir(app.repo.path.with_extension("json.tmp")).unwrap();
+        assert!(app.delete_workspace(id, &name).is_err());
+        assert_eq!(serde_json::to_value(&app.state).unwrap(), before);
+        assert_eq!(std::fs::read(&app.repo.path).unwrap(), bytes);
+        std::fs::remove_dir(app.repo.path.with_extension("json.tmp")).unwrap();
+        let mut changed = app.state.clone();
+        changed.add_teamspace("Changed elsewhere").unwrap();
+        app.repo.save(&changed).unwrap();
+        assert!(
+            app.delete_workspace(id, &name)
+                .unwrap_err()
+                .contains("another app instance")
+        );
+        assert_eq!(serde_json::to_value(&app.state).unwrap(), before);
+        assert_eq!(app.repo.load().unwrap().unwrap().teamspaces.len(), 2);
         std::fs::remove_dir_all(dir).unwrap();
     }
 

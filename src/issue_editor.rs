@@ -19,6 +19,7 @@ pub struct IssueEditor<'a> {
     pub is_new: bool,
     pub confirm_delete: &'a mut bool,
     pub error: &'a str,
+    pub images: &'a mut super::description_images::Editor,
 }
 
 impl IssueEditor<'_> {
@@ -95,33 +96,12 @@ impl IssueEditor<'_> {
                     ui.horizontal(|ui| {
                         icon(ui, Icon::Document, MUTED, 13.0);
                         ui.label(RichText::new("Description").size(10.0).color(MUTED));
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            self.images.paste_button(ui)
+                        });
                     });
                     ui.add_space(4.0);
-                    Frame::new()
-                        .fill(mix(CARD, BG, 0.6))
-                        .stroke(Stroke::new(1.0_f32, BORDER))
-                        .corner_radius(7)
-                        .inner_margin(12)
-                        .show(ui, |ui| {
-                            ui.set_width(426.0);
-                            egui::ScrollArea::vertical()
-                                .id_salt("issue_description_scroll")
-                                .max_height(131.0)
-                                .show(ui, |ui| {
-                                    ui.add(
-                                        egui::TextEdit::multiline(&mut self.draft.description)
-                                            .id(egui::Id::new("issue_description"))
-                                            .font(FontId::proportional(12.0))
-                                            .desired_width(426.0)
-                                            .desired_rows(7)
-                                            .hint_text(
-                                                "Add context, details, or what success looks like…",
-                                            )
-                                            .frame(false)
-                                            .margin(Vec2::ZERO),
-                                    );
-                                });
-                        });
+                    self.images.description(ui, self.draft);
                 });
             });
             Frame::new()
@@ -214,6 +194,23 @@ impl IssueEditor<'_> {
                         ui.add_space(10.0);
                         property_heading(ui, Icon::Tag, "Label");
                         property_input(ui, &mut self.draft.label, "issue_label", "Add a label…");
+                        if !self.is_new {
+                            ui.add_space(10.0);
+                            ui.separator();
+                            ui.add_space(3.0);
+                            ui.horizontal(|ui| {
+                                icon(ui, Icon::Calendar, MUTED, 13.0);
+                                ui.label(RichText::new("Created at").size(10.0).color(MUTED));
+                                let date=self.draft.created_at.and_then(|seconds|chrono::DateTime::from_timestamp(seconds,0)).map(|utc|utc.with_timezone(&chrono::Local));
+                                let label=date.map_or_else(||"Not recorded".into(),|date|date.format("%d %b %Y").to_string());
+                                let tooltip=date.map_or_else(||"This issue was created before Tackle recorded creation dates.".into(),|date|date.format("%d %b %Y at %H:%M:%S %:z").to_string());
+                                ui.with_layout(Layout::right_to_left(Align::Center),|ui| {
+                                    let response=ui.label(RichText::new(label).size(10.0).color(TEXT));
+                                    ui.interact(response.rect,egui::Id::new("issue_created_at"),egui::Sense::hover()).on_hover_text(tooltip);
+                                });
+                            });
+                        }
+
                     });
                 });
         });

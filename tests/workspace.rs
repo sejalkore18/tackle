@@ -9,7 +9,9 @@ fn issue(project_id: u64, title: &str) -> Issue {
         project_id,
         number: 0,
         title: title.into(),
+        created_at: None,
         description: String::new(),
+        pictures: vec![],
         status: Status::Backlog,
         priority: Priority::High,
         assignee: "You".into(),
@@ -85,9 +87,9 @@ fn disk_roundtrip_and_invalid_state_does_not_replace_saved_data() {
 #[test]
 fn schema_and_duplicate_identifiers_are_rejected() {
     let mut state = Workspace::demo();
-    state.version = 2;
+    state.version = 4;
     assert!(state.validate().is_err());
-    state.version = 1;
+    state.version = 3;
     state.issues[0].id = state.projects[0].id;
     assert!(state.validate().is_err());
 }
@@ -198,4 +200,249 @@ fn card_order_moves_persist_without_changing_issue_identity_or_hidden_cards() {
         before
     );
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn pictures_roundtrip_with_workspace_and_upgrade_without_losing_existing_records() {
+    use tackle::pictures::Picture;
+    let mut state = Workspace::demo();
+    let original = state.clone();
+    let rgba = [255, 0, 0, 255, 0, 255, 0, 128];
+    let picture = Picture::from_rgba(2, 1, &rgba).unwrap();
+    assert_eq!(picture.rgba().unwrap(), rgba);
+    let mut edited = state.issues[0].clone();
+    edited.pictures.push(picture);
+    state.update_issue(edited).unwrap();
+    assert_eq!(state.version, 3);
+    let dir = std::env::temp_dir().join(format!("tackle-pictures-{}", std::process::id()));
+    let repo = Repository::new(dir.join("workspace.json"));
+    repo.save(&state).unwrap();
+    let mut loaded = repo.load().unwrap().unwrap();
+    assert_eq!(loaded.issues[0].pictures[0].rgba().unwrap(), rgba);
+    for i in 0..original.issues.len() {
+        let mut actual = loaded.issues[i].clone();
+        actual.pictures.clear();
+        assert_eq!(
+            serde_json::to_value(actual).unwrap(),
+            serde_json::to_value(&original.issues[i]).unwrap()
+        );
+    }
+    let saved = std::fs::read(&repo.path).unwrap();
+    let mut invalid = loaded.clone();
+    invalid.issues[0].pictures[0].width = 99999;
+    assert!(repo.save(&invalid).is_err());
+    assert_eq!(std::fs::read(&repo.path).unwrap(), saved);
+    invalid.issues[0].pictures[0].width = 2;
+    invalid.issues[0].pictures[0].png_base64 = "broken".into();
+    assert!(repo.save(&invalid).is_err());
+    assert_eq!(std::fs::read(&repo.path).unwrap(), saved);
+    loaded.issues[0].pictures.clear();
+    repo.save(&loaded).unwrap();
+    assert!(repo.load().unwrap().unwrap().issues[0].pictures.is_empty());
+    assert!(Picture::from_rgba(0, 1, &[]).is_err());
+    assert!(Picture::from_rgba(8193, 1, &[]).is_err());
+    assert!(Picture::from_rgba(2, 1, &[0; 3]).is_err());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn creation_time_is_assigned_once_and_survives_edits_moves_and_reload() {
+    use std::time::{SystemTime, UNIX_EPOCH};
+    let mut state = Workspace::demo();
+    let project = state.projects[0].id;
+    let begin = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64;
+    let mut draft = issue(project, "Timestamped issue");
+    draft.created_at = Some(1);
+    let id = state.add_issue(draft).unwrap();
+    let mut edited = state.issues.iter().find(|i| i.id == id).unwrap().clone();
+    let created = edited.created_at.unwrap();
+    let end = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64;
+    assert!(created >= begin && created <= end);
+    edited.title = "Edited title".into();
+    edited.created_at = Some(99);
+    state.update_issue(edited).unwrap();
+    state.move_issue(id, Status::Done, None).unwrap();
+    assert_eq!(
+        state.issues.iter().find(|i| i.id == id).unwrap().created_at,
+        Some(created)
+    );
+    let dir = std::env::temp_dir().join(format!("tackle-created-{}", std::process::id()));
+    let repo = Repository::new(dir.join("workspace.json"));
+    repo.save(&state).unwrap();
+    let loaded = repo.load().unwrap().unwrap();
+    assert_eq!(
+        loaded
+            .issues
+            .iter()
+            .find(|i| i.id == id)
+            .unwrap()
+            .created_at,
+        Some(created)
+    );
+    assert_eq!(loaded.version, 3);
+    let saved = std::fs::read(&repo.path).unwrap();
+    let mut broken = loaded.clone();
+    broken.issues[0].created_at = Some(-1);
+    assert!(repo.save(&broken).is_err());
+    broken.issues[0].created_at = Some(i64::MAX);
+    assert!(repo.save(&broken).is_err());
+    assert_eq!(std::fs::read(&repo.path).unwrap(), saved);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn legacy_workspace_dates_remain_unknown_and_pictures_are_preserved() {
+    for version in [1, 2] {
+        let mut original = Workspace::demo();
+        if version == 2 {
+            original.issues[0]
+                .pictures
+                .push(tackle::pictures::Picture::from_rgba(1, 1, &[255, 0, 0, 255]).unwrap());
+        }
+        let mut legacy = serde_json::to_value(&original).unwrap();
+        legacy["version"] = version.into();
+        for issue in legacy["issues"].as_array_mut().unwrap() {
+            issue.as_object_mut().unwrap().remove("created_at");
+        }
+        let mut state: Workspace = serde_json::from_value(legacy.clone()).unwrap();
+        state.validate().unwrap();
+        assert!(state.issues.iter().all(|i| i.created_at.is_none()));
+        let mut draft = state.issues[0].clone();
+        draft.created_at = Some(0);
+        state.update_issue(draft).unwrap();
+        assert_eq!(serde_json::to_value(&state).unwrap(), legacy);
+        let project = state.projects[0].id;
+        let id = state.add_issue(issue(project, "A new issue")).unwrap();
+        assert_eq!(state.version, 3);
+        assert!(
+            state
+                .issues
+                .iter()
+                .find(|i| i.id == id)
+                .unwrap()
+                .created_at
+                .is_some()
+        );
+        assert!(
+            state
+                .issues
+                .iter()
+                .filter(|i| i.id != id)
+                .all(|i| i.created_at.is_none())
+        );
+        state.validate().unwrap();
+        assert_eq!(
+            state.issues[0].pictures.len(),
+            if version == 2 { 1 } else { 0 }
+        );
+    }
+}
+
+#[test]
+fn deleting_workspace_cascades_only_its_own_projects_issues_and_pictures() {
+    let mut state = Workspace::demo();
+    let deleting = state.teamspaces[0].id;
+    let keep = state.add_teamspace("Keep workspace").unwrap();
+    let project = state
+        .add_project(keep, "Keep project", "KEEP", "", 0)
+        .unwrap();
+    let mut draft = issue(project, "Keep issue");
+    draft
+        .pictures
+        .push(tackle::pictures::Picture::from_rgba(1, 1, &[255, 0, 0, 255]).unwrap());
+    let id = state.add_issue(draft).unwrap();
+    let preserved =
+        serde_json::to_value(state.issues.iter().find(|i| i.id == id).unwrap()).unwrap();
+    let next = state.next_id;
+    let before = serde_json::to_value(&state).unwrap();
+    assert!(state.delete_teamspace(999999).is_err());
+    assert_eq!(serde_json::to_value(&state).unwrap(), before);
+    state.delete_teamspace(deleting).unwrap();
+    state.validate().unwrap();
+    assert_eq!(state.teamspaces.len(), 1);
+    assert_eq!(state.teamspaces[0].id, keep);
+    assert_eq!(state.projects.len(), 1);
+    assert_eq!(state.projects[0].id, project);
+    assert_eq!(state.issues.len(), 1);
+    assert_eq!(serde_json::to_value(&state.issues[0]).unwrap(), preserved);
+    assert_eq!(state.next_id, next);
+    state.delete_teamspace(keep).unwrap();
+    state.validate().unwrap();
+    assert!(state.teamspaces.is_empty() && state.projects.is_empty() && state.issues.is_empty());
+    assert_eq!(state.next_id, next);
+}
+
+#[test]
+fn deleting_project_preserves_its_workspace_other_projects_and_issue_data() {
+    let mut state = Workspace::demo();
+    let deleting = state.projects[0].id;
+    let team = state.teamspaces[0].id;
+    let keep = state.projects[1].id;
+    state
+        .issues
+        .iter_mut()
+        .find(|i| i.project_id == keep)
+        .unwrap()
+        .pictures
+        .push(tackle::pictures::Picture::from_rgba(1, 1, &[255, 0, 0, 255]).unwrap());
+    let other = state.add_teamspace("Other team").unwrap();
+    let project = state
+        .add_project(other, "Other project", "OTH", "", 0)
+        .unwrap();
+    state
+        .add_issue(issue(project, "Keep other workspace issue"))
+        .unwrap();
+    let expected_projects: Vec<_> = state
+        .projects
+        .iter()
+        .filter(|p| p.id != deleting)
+        .map(|p| serde_json::to_value(p).unwrap())
+        .collect();
+    let expected_issues: Vec<_> = state
+        .issues
+        .iter()
+        .filter(|i| i.project_id != deleting)
+        .map(|i| serde_json::to_value(i).unwrap())
+        .collect();
+    let before = serde_json::to_value(&state).unwrap();
+    assert!(state.delete_project(999999).is_err());
+    assert_eq!(serde_json::to_value(&state).unwrap(), before);
+    let next = state.next_id;
+    state.delete_project(deleting).unwrap();
+    state.validate().unwrap();
+    assert_eq!(
+        state
+            .projects
+            .iter()
+            .map(|p| serde_json::to_value(p).unwrap())
+            .collect::<Vec<_>>(),
+        expected_projects
+    );
+    assert_eq!(
+        state
+            .issues
+            .iter()
+            .map(|i| serde_json::to_value(i).unwrap())
+            .collect::<Vec<_>>(),
+        expected_issues
+    );
+    assert!(state.teamspaces.iter().any(|t| t.id == team));
+    assert_eq!(state.next_id, next);
+    let remaining: Vec<_> = state
+        .projects
+        .iter()
+        .filter(|p| p.teamspace_id == team)
+        .map(|p| p.id)
+        .collect();
+    for id in remaining {
+        state.delete_project(id).unwrap();
+    }
+    assert!(state.teamspaces.iter().any(|t| t.id == team));
+    state.validate().unwrap();
 }

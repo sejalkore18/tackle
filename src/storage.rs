@@ -32,6 +32,37 @@ impl Repository {
             Err(e) => Err(format!("Could not open {}: {e}", self.path.display())),
         }
     }
+    /// Keep a durable copy of the current workspace before a destructive change.
+    pub fn save_with_backup(&self, state: &Workspace) -> Result<PathBuf, String> {
+        state.validate()?;
+        let original = fs::read(&self.path)
+            .map_err(|e| format!("Could not back up the saved workspace: {e}"))?;
+        let saved: Workspace = serde_json::from_slice(&original)
+            .map_err(|e| format!("Could not back up the saved workspace: {e}"))?;
+        saved.validate()?;
+        let folder = self.path.parent().unwrap_or(Path::new(".")).join("backups");
+        fs::create_dir_all(&folder).map_err(|e| format!("Could not create backup folder: {e}"))?;
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_err(|e| e.to_string())?
+            .as_nanos();
+        let backup = folder.join(format!(
+            "workspace-before-delete-{stamp}-{}.json",
+            std::process::id()
+        ));
+        let mut file = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&backup)
+            .map_err(|e| format!("Could not create workspace backup: {e}"))?;
+        if let Err(error) = file.write_all(&original).and_then(|_| file.sync_all()) {
+            drop(file);
+            let _ = fs::remove_file(&backup);
+            return Err(format!("Could not write workspace backup: {error}"));
+        }
+        self.save(state)?;
+        Ok(backup)
+    }
     pub fn save(&self, state: &Workspace) -> Result<(), String> {
         state.validate()?;
         let parent = self.path.parent().unwrap_or(Path::new("."));

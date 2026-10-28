@@ -197,6 +197,9 @@ pub fn show(
                                     ui.add_space(9.0);
                                     let scrolling = egui::ScrollArea::vertical()
                                         .id_salt(("column", status.label()))
+                                        .scroll_bar_visibility(
+                                            egui::scroll_area::ScrollBarVisibility::AlwaysHidden,
+                                        )
                                         .max_height(height - 43.0)
                                         .auto_shrink([false, false])
                                         .vertical_scroll_offset(state.scroll_y[index])

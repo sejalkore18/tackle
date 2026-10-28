@@ -13,6 +13,9 @@ pub enum Icon {
     Trash,
     Tag,
     Document,
+    Calendar,
+    Settings,
+    Copy,
 }
 
 pub fn mix(a: Color32, b: Color32, weight: f32) -> Color32 {
@@ -98,6 +101,31 @@ pub fn draw(p: &egui::Painter, rect: Rect, icon: Icon, color: Color32) {
             line([0.0, 6.0], [-6.0, 0.0]);
             line([-6.0, 0.0], [-6.0, -5.0]);
             p.circle_filled(point(-2.5, -1.5), s, color);
+        }
+        Icon::Copy => {
+            box_at(-2.0, -2.0, 8.0, 8.0);
+            line([-5.0, 3.0], [-5.0, -5.0]);
+            line([-5.0, -5.0], [3.0, -5.0]);
+            line([3.0, -5.0], [3.0, -3.5]);
+        }
+        Icon::Settings => {
+            p.circle_stroke(c, 4.6 * s, stroke);
+            p.circle_stroke(c, 1.7 * s, stroke);
+            for index in 0..8 {
+                let angle = index as f32 * std::f32::consts::TAU / 8.0;
+                let direction = Vec2::new(angle.cos(), angle.sin());
+                p.line_segment(
+                    [c + direction * (4.6 * s), c + direction * (6.5 * s)],
+                    stroke,
+                );
+            }
+        }
+        Icon::Calendar => {
+            box_at(-6.0, -4.0, 12.0, 10.0);
+            line([-6.0, -1.0], [6.0, -1.0]);
+            line([-3.0, -6.0], [-3.0, -2.0]);
+            line([3.0, -6.0], [3.0, -2.0]);
+            p.circle_filled(point(-2.0, 2.5), s, color);
         }
         Icon::Document => {
             box_at(-5.0, -6.0, 10.0, 12.0);

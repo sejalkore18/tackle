@@ -81,7 +81,11 @@ pub struct Issue {
     pub project_id: u64,
     pub number: u64,
     pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created_at: Option<i64>,
     pub description: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pictures: Vec<crate::pictures::Picture>,
     pub status: Status,
     pub priority: Priority,
     pub assignee: String,
@@ -178,6 +182,13 @@ impl Workspace {
         if issue.title.trim().is_empty() {
             return Err("Give your issue a title.".into());
         }
+        crate::pictures::validate(&issue.pictures)?;
+        let created_at = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_err(|e| format!("Could not read the creation time: {e}"))?
+            .as_secs();
+        let created_at = i64::try_from(created_at)
+            .map_err(|_| "Creation time is outside the supported range.")?;
         let project = self
             .projects
             .iter_mut()
@@ -188,6 +199,8 @@ impl Workspace {
         issue.id = self.id();
         issue.title = issue.title.trim().into();
         let id = issue.id;
+        issue.created_at = Some(created_at);
+        self.version = self.version.max(3);
         self.issues.push(issue);
         Ok(id)
     }
@@ -195,6 +208,8 @@ impl Workspace {
         if issue.title.trim().is_empty() {
             return Err("Give your issue a title.".into());
         }
+        crate::pictures::validate(&issue.pictures)?;
+        let has_pictures = !issue.pictures.is_empty();
         let existing = self
             .issues
             .iter_mut()
@@ -203,8 +218,12 @@ impl Workspace {
         // Project and number are stable identifiers; editing cannot silently renumber an issue.
         issue.project_id = existing.project_id;
         issue.number = existing.number;
+        issue.created_at = existing.created_at;
         issue.title = issue.title.trim().into();
         *existing = issue;
+        if has_pictures {
+            self.version = self.version.max(2);
+        }
         Ok(())
     }
     /// Move a card before another card, or to the end of a status column.
@@ -254,8 +273,36 @@ impl Workspace {
         Ok(true)
     }
 
+    /// Delete a project and its issues, leaving its workspace and other projects intact.
+    pub fn delete_project(&mut self, id: u64) -> Result<(), String> {
+        if !self.projects.iter().any(|project| project.id == id) {
+            return Err("This project no longer exists.".into());
+        }
+        self.issues.retain(|issue| issue.project_id != id);
+        self.projects.retain(|project| project.id != id);
+        Ok(())
+    }
+
+    /// Remove one teamspace and the projects and issues that belong to it.
+    pub fn delete_teamspace(&mut self, id: u64) -> Result<(), String> {
+        if !self.teamspaces.iter().any(|team| team.id == id) {
+            return Err("This workspace no longer exists.".into());
+        }
+        let projects: HashSet<_> = self
+            .projects
+            .iter()
+            .filter(|p| p.teamspace_id == id)
+            .map(|p| p.id)
+            .collect();
+        self.issues
+            .retain(|issue| !projects.contains(&issue.project_id));
+        self.projects.retain(|project| project.teamspace_id != id);
+        self.teamspaces.retain(|team| team.id != id);
+        Ok(())
+    }
+
     pub fn validate(&self) -> Result<(), String> {
-        if self.version != 1 {
+        if !matches!(self.version, 1..=3) {
             return Err("This data file was created by an unsupported version of Tackle.".into());
         }
         let mut ids = HashSet::new();
@@ -277,6 +324,17 @@ impl Workspace {
         }
         let mut numbers = HashSet::new();
         for i in &self.issues {
+            if let Some(time) = i.created_at
+                && (self.version < 3
+                    || time < 0
+                    || chrono::DateTime::from_timestamp(time, 0).is_none())
+            {
+                return Err("Invalid issue creation date or workspace format.".into());
+            }
+            crate::pictures::validate(&i.pictures)?;
+            if self.version == 1 && !i.pictures.is_empty() {
+                return Err("Pictures require workspace format 2.".into());
+            }
             let p = self
                 .projects
                 .iter()
@@ -382,14 +440,16 @@ impl Workspace {
             ),
         ];
         for (title, status, priority, assignee, label) in cards {
-            s.add_issue(Issue { id: 0, project_id: p, number: 0, title: title.into(), description: "This is a sample issue. Edit it, move it across the board, or create something of your own.\n\nYour changes are saved automatically on this Mac.".into(), status, priority, assignee: assignee.into(), label: label.into() }).unwrap();
+            s.add_issue(Issue { id: 0, project_id: p, number: 0, title: title.into(), created_at: None, pictures: vec![], description: "This is a sample issue. Edit it, move it across the board, or create something of your own.\n\nYour changes are saved automatically on this Mac.".into(), status, priority, assignee: assignee.into(), label: label.into() }).unwrap();
         }
         s.add_issue(Issue {
             id: 0,
             project_id: q,
             number: 0,
             title: "Sketch the new homepage".into(),
+            created_at: None,
             description: "Find a clear story for our next launch.".into(),
+            pictures: vec![],
             status: Status::Backlog,
             priority: Priority::Medium,
             assignee: "You".into(),

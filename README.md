@@ -7,11 +7,15 @@ A native Rust issue tracker for macOS, inspired by Linear. Teamspaces contain pr
 ## Features
 
 - Create and switch between teamspaces, each with multiple projects.
+- In Settings → Projects, delete an individual project after typing its name. Its issues and pictures are removed together, with a complete backup saved first.
+- Open Settings with the gear beside Personal workspace or `⌘,`. Delete the selected workspace after typing its name; its projects and issues are removed together. A complete backup is saved first in the `backups/` folder beside `workspace.json`.
 - Create, edit, and delete issues with stable project identifiers (PLT-1, PLT-2…).
 - Track Backlog → In progress → In review → Done.
 - Drag cards between columns or reorder them within a column. Full-card previews, insertion markers, and edge scrolling help place cards precisely; ordering is saved locally.
 - Switch between the Kanban board and a grouped issue list.
 - Add descriptions, priorities, free-form assignees, and labels.
+- See when an issue was created in its properties. Dates display in your Mac’s local timezone; older issues without a recorded date show “Not recorded”.
+- Paste pictures into an issue description with `⌘V` or **Paste image**. Pictures stay in the draft until you save, and can be removed before saving. Use the copy icon on a thumbnail, **Copy image** in its preview, or `⌘C` while viewing a picture to copy the full-resolution image.
 - Search titles, IDs, descriptions, labels, and assignees; filter by priority or “assigned to me”.
 - View project progress and all issues within the selected teamspace.
 - Save every change locally, using atomic file replacement. Failed saves do not change the in-memory workspace.
@@ -39,11 +43,14 @@ The bundle builds for the current Mac's architecture (Apple Silicon or Intel). I
 
 On macOS the data file is `~/Library/Application Support/app.Tackle.Tackle/workspace.json`. Quit Tackle before backing up or restoring this file. Use only one running instance against a given file. To start with isolated data, set `TACKLE_DATA_DIR=/path/to/folder` before launching the binary.
 
+Pictures are embedded as PNG data in the same workspace file, so a backup includes the images. Creating an issue records its creation timestamp and upgrades the workspace to format 3. Existing formats 1 and 2 still load, with missing dates left unknown. Older Tackle builds reject newer formats to preserve the file.
+
 Malformed or unsupported files are preserved and put the app into a read-only error state; repair or restore the file and restart. Keep regular backups of important work.
 
 ## Shortcuts
 
 - `N` or `⌘N`: new issue (`N` only outside text fields)
+- `⌘,`: settings
 - `⌘K`: search
 - `⌘1` / `⌘2`: board / list
 - `⌘Return`: save a dialog
@@ -79,4 +86,4 @@ TACKLE_SNAPSHOT_TO="$PWD/board.png" \
 cargo run --locked --features snapshots
 ```
 
-Scenes: `board`, `workspace`, `drag`, `list`, `projects`, `issue`, `new-issue`, `project`, and `teamspace`. The snapshot build exits after saving a settled frame. Checked examples are in `assets/previews/`.
+Scenes: `settings`, `delete-project`, `delete-workspace`, `board`, `image`, `workspace`, `drag`, `list`, `projects`, `issue`, `new-issue`, `project`, and `teamspace`. The snapshot build exits after saving a settled frame. Checked examples are in `assets/previews/`.
