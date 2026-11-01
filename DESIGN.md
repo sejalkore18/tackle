@@ -317,6 +317,34 @@ primary text. Inactive navigation uses muted text/icons. A hover is lighter than
 resting chrome but does not look like a primary action. Reuse `nav`, `design::tab`,
 and `design::filter_tab`; retain their padding, icon alignment, and selected states.
 
+Issue filters use a 520-point panel with a 12-point radius, the shared charcoal
+dropdown surface, a framed identity header, and a fixed action footer. The body
+uses 16-point insets, compact semantic status/priority chips, and paired fields
+with captions above recessed, outlined controls. Group fields into Workflow,
+Dates, People & organization, and Details; keep date windows easy to reach in
+column filters. Secondary sections scroll while Apply, Cancel, and Clear/Show all
+remain visible. Estimate bounds use optional numeric inputs; invalid input keeps
+the draft open. Use shared status symbols, priority bars, and a vector filter icon.
+Column panels identify the affected status in their header. Fields form a draft
+until Apply; close/Cancel/Escape/outside click discards the draft.
+
+A 40-point row beneath the toolbar shows every active page and column rule as a
+compact badge. Page values use violet; column values use the status color, with an
+explicit column-name prefix. Clicking a badge opens its filter editor; its separate
+× action removes only that rule. Column removals save through the app's preference
+commit helper. Long values truncate with full-text tooltips; additional badges
+scroll horizontally without wrapping or changing the row height. With no rules,
+show a quiet “No additional filters” caption.
+
+Board column controls occupy a compact row below the status heading so minimum-width
+columns retain their heading, count, and add action. List groups place the same
+control in their heading. A control shows its active window/count and the number
+hidden after page filters. Keep filtered-empty groups reachable for recovery.
+Done defaults to the last seven local calendar dates; Show all then Apply reveals
+history. Date filters use local dates, Monday-based calendar weeks, inclusive
+custom endpoints, and explicit unknown-date handling. Column preferences are scoped
+to the current project or workspace-wide view and shared by Board and List.
+
 ### Buttons and menus
 
 Use `primary()` for the established flat violet primary action, `icon_button()`

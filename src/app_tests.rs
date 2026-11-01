@@ -17,9 +17,9 @@ fn fixture(name: &str) -> (Tackle, egui::Context, std::path::PathBuf) {
         project,
         view: View::Board,
         search: String::new(),
-        priority: None,
-        only_mine: false,
-        label_filter: None,
+        filters: IssueFilter::default(),
+        column_preferences: filter_preferences::Preferences::default(),
+        preferences_blocked: false,
         sidebar_open: true,
         dialog: None,
         dialog_error: String::new(),
@@ -1440,8 +1440,8 @@ fn filters_respect_teamspace_project_priority_and_search() {
         "Make search feel instantaneous"
     );
     app.search.clear();
-    app.only_mine = true;
-    app.priority = Some(Priority::High);
+    app.filters.assignee = Some("You".into());
+    app.filters.priorities = vec![Priority::High];
     assert_eq!(app.filtered_issues().len(), 1);
     app.select_project(None);
     assert_eq!(app.filtered_issues().len(), 11);
@@ -1649,9 +1649,9 @@ fn searching_matches_all_text_fields_and_keeps_workspace_order() {
         .collect();
     let actual: Vec<_> = app.filtered_issues().iter().map(|issue| issue.id).collect();
     assert_eq!(actual, expected);
-    app.label_filter = Some("Label needle".into());
+    app.filters.label = Some("Label needle".into());
     assert_eq!(app.filtered_issues().len(), 1);
-    app.only_mine = true;
+    app.filters.assignee = Some("You".into());
     assert!(app.filtered_issues().is_empty());
     std::fs::remove_dir_all(dir).unwrap();
 }
@@ -1680,7 +1680,7 @@ fn rendered_text_center(app: &mut Tackle, ctx: &egui::Context, label: &str) -> e
         .shapes
         .iter()
         .find_map(|shape| find(&shape.shape, label))
-        .expect("text rendered")
+        .unwrap_or_else(|| panic!("text not rendered: {label}"))
 }
 
 #[test]
@@ -2027,5 +2027,447 @@ fn project_overview_opens_selected_project_without_changing_saved_data() {
     assert_eq!(app.project, Some(selected));
     assert!(app.view == View::Board);
     assert_eq!(std::fs::read(&app.repo.path).unwrap(), before);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+fn click_filter_text(app: &mut Tackle, ctx: &egui::Context, text: &str) {
+    for _ in 0..3 {
+        frame(app, ctx, vec![]);
+    }
+    let pos = rendered_text_center(app, ctx, text);
+    frame(
+        app,
+        ctx,
+        vec![egui::Event::PointerMoved(pos), pointer(pos, true)],
+    );
+    frame(app, ctx, vec![pointer(pos, false)]);
+    frame(app, ctx, vec![]);
+}
+
+#[test]
+fn column_history_is_recoverable_from_board_and_list_and_remembered_without_writing_issues() {
+    for list in [false, true] {
+        let (mut app, ctx, dir) = fixture(if list {
+            "history_list"
+        } else {
+            "history_board"
+        });
+        if list {
+            app.view = View::List;
+        }
+        let done_ids: Vec<_> = app
+            .state
+            .issues
+            .iter_mut()
+            .filter(|i| i.status == Status::Done)
+            .enumerate()
+            .map(|(index, i)| {
+                i.completed_at = if index == 0 {
+                    None
+                } else {
+                    Some(chrono::Utc::now().timestamp() - 40 * 86400)
+                };
+                i.id
+            })
+            .collect();
+        app.repo.save(&app.state).unwrap();
+        let saved = std::fs::read(&app.repo.path).unwrap();
+        assert!(
+            app.filtered_issues()
+                .iter()
+                .all(|i| i.status != Status::Done)
+        );
+        let scope = filter_preferences::scope(app.teamspace, app.project);
+        let control = Id::new(("column_filter", scope.as_str(), Status::Done.label()));
+        click_control(&mut app, &ctx, control);
+        click_filter_text(&mut app, &ctx, "Show all");
+        assert!(
+            app.filtered_issues()
+                .iter()
+                .all(|i| i.status != Status::Done),
+            "draft only"
+        );
+        click_control(&mut app, &ctx, control.with("apply"));
+        assert!(
+            done_ids
+                .iter()
+                .all(|id| app.filtered_issues().iter().any(|i| i.id == *id))
+        );
+        let preferences: filter_preferences::Preferences =
+            app.repo.load_view_preferences().unwrap().unwrap();
+        preferences.validate().unwrap();
+        assert_eq!(preferences.columns(&scope)[3], IssueFilter::default());
+        let project = app.project;
+        app.select_project(None);
+        assert_eq!(
+            app.column_preferences
+                .columns(&filter_preferences::scope(app.teamspace, None))[3],
+            IssueFilter::for_column(Status::Done)
+        );
+        app.select_project(project);
+        app.column_preferences = preferences;
+        assert!(
+            done_ids
+                .iter()
+                .all(|id| app.filtered_issues().iter().any(|i| i.id == *id))
+        );
+        assert_eq!(std::fs::read(&app.repo.path).unwrap(), saved);
+        // Opening recovered history must edit the original issue, including unknown dates.
+        app.view = View::Board;
+        for _ in 0..4 {
+            frame(&mut app, &ctx, vec![]);
+        }
+        let pos = card(&ctx, done_ids[0]).center();
+        frame(
+            &mut app,
+            &ctx,
+            vec![egui::Event::PointerMoved(pos), pointer(pos, true)],
+        );
+        frame(&mut app, &ctx, vec![pointer(pos, false)]);
+        assert!(
+            matches!(&app.dialog, Some(Dialog::Issue { draft, .. }) if draft.id == done_ids[0] && draft.completed_at.is_none())
+        );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+}
+
+#[test]
+fn page_filter_drafts_apply_combine_and_escape_discards() {
+    let (mut app, ctx, dir) = fixture("advanced_filter_ui");
+    click_control(&mut app, &ctx, Id::new("issue_filter"));
+    click_filter_text(&mut app, &ctx, "Priority");
+    click_filter_text(&mut app, &ctx, "High");
+    assert!(app.filters.priorities.is_empty());
+    click_control(&mut app, &ctx, Id::new("issue_filter").with("apply"));
+    assert_eq!(app.filters.priorities, vec![Priority::High]);
+    assert!(
+        app.filtered_issues()
+            .iter()
+            .all(|issue| issue.priority == Priority::High)
+    );
+    click_control(&mut app, &ctx, Id::new("issue_filter"));
+    click_filter_text(&mut app, &ctx, "Clear");
+    frame(
+        &mut app,
+        &ctx,
+        vec![egui::Event::Key {
+            key: egui::Key::Escape,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }],
+    );
+    assert_eq!(app.filters.priorities, vec![Priority::High]);
+    click_control(&mut app, &ctx, Id::new("issue_filter"));
+    click_control(&mut app, &ctx, Id::new("issue_filter").with("apply"));
+    assert_eq!(
+        app.filters.priorities,
+        vec![Priority::High],
+        "reopening discards cancelled draft"
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn failed_column_preference_save_preserves_live_filters_and_both_files() {
+    let (mut app, _ctx, dir) = fixture("filter_save_failure");
+    app.set_column_filter(Status::Done, IssueFilter::default())
+        .unwrap();
+    let path = app.repo.path.with_file_name("view-filters.json");
+    let saved_preferences = std::fs::read(&path).unwrap();
+    let saved_workspace = std::fs::read(&app.repo.path).unwrap();
+    std::fs::create_dir(path.with_extension("json.tmp")).unwrap();
+    let scope = filter_preferences::scope(app.teamspace, app.project);
+    assert!(
+        app.set_column_filter(Status::Done, IssueFilter::for_column(Status::Done))
+            .is_err()
+    );
+    assert_eq!(
+        app.column_preferences.columns(&scope)[3],
+        IssueFilter::default()
+    );
+    assert_eq!(std::fs::read(path).unwrap(), saved_preferences);
+    assert_eq!(std::fs::read(&app.repo.path).unwrap(), saved_workspace);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn malformed_or_unsupported_preferences_are_preserved() {
+    let (mut app, _ctx, dir) = fixture("filter_load_failure");
+    let path = app.repo.path.with_file_name("view-filters.json");
+    for bytes in [
+        b"invalid".as_slice(),
+        br#"{"version":99,"scopes":{}}"#.as_slice(),
+    ] {
+        std::fs::write(&path, bytes).unwrap();
+        let loaded = app
+            .repo
+            .load_view_preferences::<filter_preferences::Preferences>()
+            .and_then(|value| value.unwrap().validate());
+        assert!(loaded.is_err());
+        app.preferences_blocked = true;
+        assert!(
+            app.set_column_filter(Status::Done, IssueFilter::default())
+                .is_err()
+        );
+        assert_eq!(std::fs::read(&path).unwrap(), bytes);
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn nested_filter_choices_keep_the_draft_open_and_apply_together() {
+    let (mut app, ctx, dir) = fixture("nested_filter_ui");
+    click_control(&mut app, &ctx, Id::new("issue_filter"));
+    let click_picker = |app: &mut Tackle, label: &str| {
+        click_control(app, &ctx, Id::new(("filter_choice", label)));
+    };
+    click_picker(&mut app, "Assignee");
+    click_filter_text(&mut app, &ctx, "You");
+    assert_eq!(app.filters.assignee, None);
+    click_picker(&mut app, "Completed");
+    click_filter_text(&mut app, &ctx, "Unknown date");
+    click_control(&mut app, &ctx, Id::new("issue_filter").with("apply"));
+    assert_eq!(app.filters.assignee.as_deref(), Some("You"));
+    assert_eq!(
+        app.filters.completed.window,
+        tackle::model::DateWindow::Unknown
+    );
+    assert!(
+        app.filtered_issues()
+            .iter()
+            .all(|i| i.assignee == "You" && i.completed_at.is_none())
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn filter_fields_and_actions_fit_minimum_window_with_long_selected_values() {
+    let (mut app, ctx, dir) = fixture("filter_minimum_ui");
+    app.filters.priorities = Priority::ALL.to_vec();
+    app.filters.statuses = Status::ALL.to_vec();
+    app.filters.label = Some("A long custom label".repeat(20));
+    app.filters.cycle = Some("A long custom cycle".repeat(20));
+    app.filters.starred = Some(true);
+    app.filters.pictures = Some(true);
+    app.filters.assignee =
+        Some("A very long assignee name with enough text to exceed a dropdown".repeat(4));
+    let render = |app: &mut Tackle, events: Vec<egui::Event>| {
+        let _ = ctx.run(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    Vec2::new(1000.0, 600.0),
+                )),
+                events,
+                ..Default::default()
+            },
+            |ctx| app.render(ctx),
+        );
+    };
+    for _ in 0..4 {
+        render(&mut app, vec![]);
+    }
+    let row = ctx.read_response(Id::new("filter_badge_row")).unwrap().rect;
+    assert!(
+        row.right() <= 1000.0 && row.height() <= 42.0,
+        "overflowing badges changed layout: {row:?}"
+    );
+    let pos = ctx
+        .read_response(Id::new("issue_filter"))
+        .unwrap()
+        .rect
+        .center();
+    render(
+        &mut app,
+        vec![egui::Event::PointerMoved(pos), pointer(pos, true)],
+    );
+    render(&mut app, vec![pointer(pos, false)]);
+    for _ in 0..5 {
+        render(&mut app, vec![]);
+    }
+    let popup = ctx
+        .read_response(Id::new("issue_filter").with("bounds"))
+        .unwrap()
+        .rect;
+    let apply = ctx
+        .read_response(Id::new("issue_filter").with("apply"))
+        .unwrap()
+        .rect;
+    assert!(
+        popup.left() >= 0.0 && popup.right() <= 1000.0 && popup.bottom() <= 600.0,
+        "{popup:?}"
+    );
+    assert!(
+        popup.width() <= 524.0,
+        "long values expanded the menu: {popup:?}"
+    );
+    assert!(popup.contains_rect(apply));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn active_filter_badges_edit_and_remove_their_own_page_or_column_rule() {
+    let (mut app, ctx, dir) = fixture("filter_badge_actions");
+    app.filters.priorities = vec![Priority::High];
+    app.filters.assignee = Some("You".into());
+    let saved = std::fs::read(&app.repo.path).unwrap();
+    for _ in 0..4 {
+        frame(&mut app, &ctx, vec![]);
+    }
+    let toolbar = ctx.read_response(Id::new("toolbar_bounds")).unwrap().rect;
+    let row = ctx.read_response(Id::new("filter_badge_row")).unwrap().rect;
+    assert!((row.top() - toolbar.bottom()).abs() < 1.0);
+    assert!(row.height() <= 42.0);
+    click_control(
+        &mut app,
+        &ctx,
+        Id::new(("filter_badge", "Page", "Priority")),
+    );
+    click_control(
+        &mut app,
+        &ctx,
+        Id::new(("filter_option", "Priority", "Urgent")),
+    );
+    assert_eq!(
+        app.filters.priorities,
+        vec![Priority::High],
+        "badge editor is draft-only"
+    );
+    click_control(&mut app, &ctx, Id::new("issue_filter").with("apply"));
+    assert_eq!(
+        app.filters.priorities,
+        vec![Priority::High, Priority::Urgent]
+    );
+    click_control(
+        &mut app,
+        &ctx,
+        Id::new(("filter_badge_remove", "Page", "Priority")),
+    );
+    assert!(app.filters.priorities.is_empty());
+    assert_eq!(app.filters.assignee.as_deref(), Some("You"));
+    let scope = filter_preferences::scope(app.teamspace, app.project);
+    assert_eq!(
+        app.column_preferences.columns(&scope)[3],
+        IssueFilter::for_column(Status::Done)
+    );
+    click_control(
+        &mut app,
+        &ctx,
+        Id::new(("filter_badge", "Done", "Completed")),
+    );
+    let column = Id::new(("column_filter", scope.as_str(), Status::Done.label()));
+    assert!(ctx.read_response(column.with("bounds")).is_some());
+    click_control(&mut app, &ctx, column.with("cancel"));
+    click_control(
+        &mut app,
+        &ctx,
+        Id::new(("filter_badge_remove", "Done", "Completed")),
+    );
+    assert_eq!(
+        app.column_preferences.columns(&scope)[3],
+        IssueFilter::default()
+    );
+    let preferences: filter_preferences::Preferences =
+        app.repo.load_view_preferences().unwrap().unwrap();
+    assert_eq!(preferences.columns(&scope)[3], IssueFilter::default());
+    assert_eq!(app.filters.assignee.as_deref(), Some("You"));
+    assert_eq!(std::fs::read(&app.repo.path).unwrap(), saved);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn invalid_estimate_input_cannot_be_applied_and_cancel_discards_it() {
+    let (mut app, ctx, dir) = fixture("filter_estimate_draft");
+    click_control(&mut app, &ctx, Id::new("issue_filter"));
+    let bounds = ctx
+        .read_response(Id::new("issue_filter").with("bounds"))
+        .unwrap()
+        .rect;
+    let pos = bounds.center();
+    frame(
+        &mut app,
+        &ctx,
+        vec![
+            egui::Event::PointerMoved(pos),
+            egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: Vec2::new(0.0, -1000.0),
+                modifiers: egui::Modifiers::NONE,
+            },
+        ],
+    );
+    click_control(&mut app, &ctx, Id::new(("filter_estimate", "Min")));
+    frame(&mut app, &ctx, vec![egui::Event::Text("oops".into())]);
+    click_control(&mut app, &ctx, Id::new("issue_filter").with("apply"));
+    assert!(
+        ctx.read_response(Id::new("issue_filter").with("bounds"))
+            .is_some(),
+        "invalid input keeps the draft open"
+    );
+    assert_eq!(app.filters.estimate_min, None);
+    click_control(&mut app, &ctx, Id::new("issue_filter").with("cancel"));
+    click_control(&mut app, &ctx, Id::new("issue_filter"));
+    click_control(&mut app, &ctx, Id::new("issue_filter").with("apply"));
+    assert_eq!(app.filters, IssueFilter::default());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn filter_selection_chips_support_keyboard_selection_before_apply() {
+    let (mut app, ctx, dir) = fixture("filter_chip_keyboard");
+    click_control(&mut app, &ctx, Id::new("issue_filter"));
+    let id = Id::new(("filter_option", "Status", "Done"));
+    ctx.memory_mut(|memory| memory.request_focus(id));
+    for pressed in [true, false] {
+        frame(
+            &mut app,
+            &ctx,
+            vec![egui::Event::Key {
+                key: egui::Key::Space,
+                physical_key: None,
+                pressed,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+        );
+    }
+    assert!(app.filters.statuses.is_empty());
+    click_control(&mut app, &ctx, Id::new("issue_filter").with("apply"));
+    assert_eq!(app.filters.statuses, vec![Status::Done]);
+    assert!(!app.filtered_issues().is_empty());
+    assert!(
+        app.filtered_issues()
+            .iter()
+            .all(|issue| issue.status == Status::Done)
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn column_badge_opens_a_visible_editor_when_its_list_group_is_below_the_viewport() {
+    let (mut app, ctx, dir) = fixture("filter_badge_offscreen_group");
+    app.view = View::List;
+    for _ in 0..40 {
+        app.state.add_issue(app.state.issues[0].clone()).unwrap();
+    }
+    click_control(
+        &mut app,
+        &ctx,
+        Id::new(("filter_badge", "Done", "Completed")),
+    );
+    let scope = filter_preferences::scope(app.teamspace, app.project);
+    let id = Id::new(("column_filter", scope.as_str(), Status::Done.label()));
+    let bounds = ctx.read_response(id.with("bounds")).unwrap().rect;
+    assert!(
+        bounds.top() >= 0.0 && bounds.bottom() <= 940.0 && bounds.right() <= 1480.0,
+        "offscreen editor: {bounds:?}"
+    );
+    click_control(&mut app, &ctx, id.with("cancel"));
+    assert_eq!(
+        app.column_preferences.columns(&scope)[3],
+        IssueFilter::for_column(Status::Done)
+    );
     std::fs::remove_dir_all(dir).unwrap();
 }

@@ -211,6 +211,7 @@ pub fn show(
     issues: &[&Issue],
     projects: &[Project],
     statuses: &[Status],
+    filters: Option<&crate::issue_filters::Columns<'_>>,
 ) -> Vec<Action> {
     let ctx = ui.ctx().clone();
     state.now = ctx.input(|input| input.time);
@@ -264,6 +265,7 @@ pub fn show(
                                     height,
                                     scroll_source,
                                     statuses == Status::TODAY.as_slice(),
+                                    filters,
                                     &mut actions,
                                 )
                             })
@@ -426,6 +428,7 @@ fn column(
     height: f32,
     scroll_source: egui::scroll_area::ScrollSource,
     today: bool,
+    filters: Option<&crate::issue_filters::Columns<'_>>,
     actions: &mut Vec<Action>,
 ) -> Column {
     let ctx = ui.ctx().clone();
@@ -490,11 +493,21 @@ fn column(
                     });
                 },
             );
+            if let Some(filters) = filters {
+                let visible = issues.iter().filter(|issue| issue.status == status).count();
+                if let Some(filter) = filters.control(ui, status, visible) {
+                    actions.push(Action::ColumnFilter {
+                        status,
+                        filter: Box::new(filter),
+                    });
+                }
+                ui.add_space(4.0);
+            }
             ui.add_space(8.0);
             let scrolling = egui::ScrollArea::vertical()
                 .id_salt(("column", status.label()))
                 .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded)
-                .max_height(height - 64.0)
+                .max_height(height - if filters.is_some() { 96.0 } else { 64.0 })
                 .auto_shrink([false, false])
                 .vertical_scroll_offset(state.scroll_y[index])
                 .scroll_source(scroll_source)

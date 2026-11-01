@@ -8,7 +8,9 @@ mod board;
 mod description_images;
 mod description_toolbar;
 mod design;
+mod filter_preferences;
 mod issue_editor;
+mod issue_filters;
 mod issue_list;
 mod issue_prompt;
 mod markdown_preview;
@@ -23,7 +25,7 @@ mod workspace_switcher;
 use design::{Icon, icon, icon_button, mix, pill};
 
 use tackle::{
-    model::{Issue, Priority, Status, Workspace},
+    model::{Issue, IssueFilter, Priority, Status, Workspace},
     storage::Repository,
 };
 
@@ -58,6 +60,10 @@ enum View {
 enum IssueAction {
     Open(Box<Issue>),
     New(Status),
+    ColumnFilter {
+        status: Status,
+        filter: Box<IssueFilter>,
+    },
     Move {
         id: u64,
         status: Status,
@@ -101,9 +107,9 @@ struct Tackle {
     project: Option<u64>,
     view: View,
     search: String,
-    priority: Option<Priority>,
-    only_mine: bool,
-    label_filter: Option<String>,
+    filters: IssueFilter,
+    column_preferences: filter_preferences::Preferences,
+    preferences_blocked: bool,
     sidebar_open: bool,
     dialog: Option<Dialog>,
     dialog_error: String,
@@ -126,7 +132,7 @@ impl Tackle {
                 .cloned()
                 .unwrap_or_else(|_| "workspace.json".into()),
         );
-        let (state, error, storage_blocked) = match path {
+        let (state, mut error, storage_blocked) = match path {
             Err(e) => (Workspace::empty(), e, true),
             Ok(_) => match repo.load() {
                 Ok(Some(s)) => (s, String::new(), false),
@@ -139,6 +145,22 @@ impl Tackle {
                 }
                 Err(e) => (Workspace::empty(), e, true),
             },
+        };
+        let (column_preferences, preferences_blocked) = match repo
+            .load_view_preferences::<filter_preferences::Preferences>()
+            .and_then(|preferences| {
+                let preferences = preferences.unwrap_or_default();
+                preferences.validate()?;
+                Ok(preferences)
+            }) {
+            Ok(preferences) => (preferences, false),
+            Err(message) => {
+                if !error.is_empty() {
+                    error.push('\n');
+                }
+                error.push_str(&message);
+                (filter_preferences::Preferences::default(), true)
+            }
         };
         let teamspace = state.teamspaces.first().map_or(0, |t| t.id);
         let project = state
@@ -154,9 +176,9 @@ impl Tackle {
             project,
             view: View::Board,
             search: String::new(),
-            priority: None,
-            only_mine: false,
-            label_filter: None,
+            filters: IssueFilter::default(),
+            column_preferences,
+            preferences_blocked,
             sidebar_open: true,
             dialog: None,
             dialog_error: String::new(),
@@ -283,7 +305,21 @@ impl Tackle {
                     }
                     app.open_today();
                 }
-                Ok("filter-dropdown-checked") => app.only_mine = true,
+                Ok("filter-dropdown-checked") | Ok("filter-badges") => {
+                    app.filters.assignee = Some("You".into());
+                    app.filters.priorities = vec![Priority::High];
+                    app.filters.statuses = vec![Status::InProgress, Status::InReview];
+                }
+                Ok("filtered-history") | Ok("column-filter") => {
+                    for issue in app
+                        .state
+                        .issues
+                        .iter_mut()
+                        .filter(|issue| issue.status == Status::Done)
+                    {
+                        issue.completed_at = Some(chrono::Utc::now().timestamp() - 40 * 86400);
+                    }
+                }
                 Ok("settings") => app.view = View::Settings,
                 Ok("delete-project") => {
                     app.view = View::Settings;
@@ -388,7 +424,12 @@ impl Tackle {
     }
     // Keep only indices across toolbar interactions; picture data stays in the workspace.
     fn filtered_issue_indices(&self) -> Vec<usize> {
+        self.issue_indices(true)
+    }
+    fn issue_indices(&self, apply_columns: bool) -> Vec<usize> {
         let query = self.search.to_lowercase();
+        let scope = filter_preferences::scope(self.teamspace, self.project);
+        let columns = self.column_preferences.columns(&scope);
         let now = chrono::Local::now();
         let projects: std::collections::HashMap<_, _> = self
             .state
@@ -409,12 +450,10 @@ impl Tackle {
                     return false;
                 };
                 (self.view != View::Today || i.is_in_today(&now))
-                    && self.priority.is_none_or(|priority| i.priority == priority)
-                    && self
-                        .label_filter
-                        .as_ref()
-                        .is_none_or(|label| &i.label == label)
-                    && (!self.only_mine || i.assignee == "You")
+                    && self.filters.matches(i, &now)
+                    && (!apply_columns
+                        || self.view == View::Today
+                        || columns[filter_preferences::status_index(i.status)].matches(i, &now))
                     && (query.is_empty()
                         || format!(
                             "{}-{} {} {} {} {}",
@@ -430,9 +469,7 @@ impl Tackle {
         self.board_state = board::State::default();
         self.project = id;
         self.search.clear();
-        self.priority = None;
-        self.only_mine = false;
-        self.label_filter = None;
+        self.filters = IssueFilter::default();
         if matches!(self.view, View::Projects | View::Settings | View::Today) {
             self.view = View::Board;
         }
@@ -983,17 +1020,17 @@ impl Tackle {
                 );
                 if rect.width() > 1000.0 {
                     ui.add_space(6.0);
-                    if design::filter_tab(ui, "All", None, self.label_filter.is_none()) {
-                        self.label_filter = None;
+                    if design::filter_tab(ui, "All", None, self.filters.label.is_none()) {
+                        self.filters.label = None;
                     }
                     for label in ["Design", "Feature", "Improvement", "Docs"] {
                         if design::filter_tab(
                             ui,
                             label,
                             Some(label_color(label)),
-                            self.label_filter.as_deref() == Some(label),
+                            self.filters.label.as_deref() == Some(label),
                         ) {
-                            self.label_filter = Some(label.into());
+                            self.filters.label = Some(label.into());
                         }
                     }
                 }
@@ -1031,108 +1068,93 @@ impl Tackle {
                         },
                     );
                     ui.add_space(8.0);
-                    let filter = if self.only_mine {
-                        "Assigned to me".into()
+                    let active = self.filters.active_count();
+                    let label = if active == 0 {
+                        "Filters".into()
                     } else {
-                        format!(
-                            "Filter: {}",
-                            self.priority.map_or("All Priorities", |p| p.label())
-                        )
+                        format!("Filters · {active}")
                     };
-                    let filter_button = ui
-                        .scope(|ui| {
-                            ui.spacing_mut().button_padding = Vec2::new(10.0, 6.0);
-                            ui.add(egui::Button::new(
-                                RichText::new(format!("{filter}    "))
-                                    .size(11.5)
-                                    .color(TEXT),
-                            ))
-                        })
-                        .inner;
-                    design::draw(
-                        ui.painter(),
-                        egui::Rect::from_center_size(
-                            filter_button.rect.right_center() - Vec2::new(11.0, 0.0),
-                            Vec2::splat(11.0),
-                        ),
-                        Icon::ChevronDown,
-                        MUTED,
-                    );
-                    ui.interact(
-                        filter_button.rect,
+                    if let Some(filters) = issue_filters::popup(
+                        ui,
                         Id::new("issue_filter"),
-                        egui::Sense::hover(),
-                    );
-                    egui::Popup::menu(&filter_button)
-                        .frame(design::dropdown_frame())
-                        .style(design::dropdown_style)
-                        .show(|ui| {
-                            ui.set_min_width(170.0);
-                            ui.label(
-                                RichText::new("PRIORITY")
-                                    .monospace()
-                                    .size(10.0)
-                                    .color(SUBTLE),
-                            );
-                            ui.selectable_value(&mut self.priority, None, "All priorities");
-                            for p in Priority::ALL {
-                                ui.selectable_value(&mut self.priority, Some(p), p.label());
-                            }
-                            ui.separator();
-                            ui.scope(|ui| {
-                                // Menu styling hides inactive borders; retain the checkbox outline.
-                                ui.spacing_mut().icon_width = 14.0;
-                                ui.spacing_mut().icon_width_inner = 8.0;
-                                ui.spacing_mut().icon_spacing = 8.0;
-                                let checked = self.only_mine;
-                                let widgets = &mut ui.visuals_mut().widgets;
-                                for state in [
-                                    &mut widgets.inactive,
-                                    &mut widgets.hovered,
-                                    &mut widgets.active,
-                                ] {
-                                    state.corner_radius = CornerRadius::same(3);
-                                    state.bg_fill = if checked { ACCENT } else { BG };
-                                    state.bg_stroke =
-                                        Stroke::new(1.0_f32, if checked { ACCENT } else { MUTED });
-                                    state.fg_stroke = Stroke::new(1.4_f32, TEXT);
-                                    state.expansion = 0.0;
-                                }
-                                ui.horizontal(|ui| {
-                                    ui.add_space(9.0);
-                                    ui.checkbox(
-                                        &mut self.only_mine,
-                                        RichText::new("Assigned to me").size(12.0),
-                                    );
-                                });
-                            });
-                            if rect.width() <= 1000.0 {
-                                ui.separator();
-                                ui.selectable_value(&mut self.label_filter, None, "All labels");
-                                for label in ["Design", "Feature", "Improvement", "Docs"] {
-                                    ui.selectable_value(
-                                        &mut self.label_filter,
-                                        Some(label.into()),
-                                        label,
-                                    );
-                                }
-                            }
-                            if ui.button("Clear filters").clicked() {
-                                self.priority = None;
-                                self.only_mine = false;
-                                self.label_filter = None;
-                                self.search.clear();
-                                ui.close();
-                            }
-                        });
+                        &label,
+                        &self.filters,
+                        &self.state,
+                        self.teamspace,
+                        None,
+                    ) {
+                        self.filters = filters;
+                        self.board_state.cancel();
+                    }
                 });
             },
         );
         design::hairline(ui.painter(), rect.left_bottom(), rect.right_bottom());
     }
+    fn filter_badges(&mut self, ui: &mut egui::Ui) {
+        let scope = filter_preferences::scope(self.teamspace, self.project);
+        let columns = self.column_preferences.columns(&scope);
+        let action = issue_filters::badge_row(
+            ui,
+            &self.filters,
+            (self.view != View::Today).then_some(&columns),
+            &self.state,
+        );
+        match action {
+            Some(issue_filters::BadgeAction::Edit(target, anchor)) => {
+                let id = match target {
+                    issue_filters::Scope::Page => Id::new("issue_filter"),
+                    issue_filters::Scope::Column(status) => {
+                        Id::new(("column_filter", scope.as_str(), status.label()))
+                    }
+                };
+                ui.ctx().data_mut(|data| {
+                    data.insert_temp(id.with("request_open"), true);
+                    data.insert_temp(id.with("request_anchor"), Some(anchor));
+                });
+                ui.ctx().request_repaint();
+            }
+            Some(issue_filters::BadgeAction::Remove(target, field)) => match target {
+                issue_filters::Scope::Page => {
+                    field.clear(&mut self.filters);
+                    self.board_state.cancel();
+                }
+                issue_filters::Scope::Column(status) => {
+                    let mut filter = columns[filter_preferences::status_index(status)].clone();
+                    field.clear(&mut filter);
+                    if let Err(error) = self.set_column_filter(status, filter) {
+                        self.error = error;
+                    }
+                }
+            },
+            None => {}
+        }
+    }
+    fn set_column_filter(&mut self, status: Status, filter: IssueFilter) -> Result<(), String> {
+        if self.storage_blocked || self.preferences_blocked {
+            return Err("View filters could not be saved because storage is unavailable. Existing files have been preserved.".into());
+        }
+        filter.validate()?;
+        let mut next = self.column_preferences.clone();
+        next.set(
+            filter_preferences::scope(self.teamspace, self.project),
+            status,
+            filter,
+        );
+        next.validate()?;
+        self.repo.save_view_preferences(&next)?;
+        self.column_preferences = next;
+        self.board_state.cancel();
+        Ok(())
+    }
     fn apply_issue_actions(&mut self, actions: Vec<IssueAction>) {
         for action in actions {
             match action {
+                IssueAction::ColumnFilter { status, filter } => {
+                    if let Err(error) = self.set_column_filter(status, *filter) {
+                        self.error = error;
+                    }
+                }
                 IssueAction::Open(draft) => self.show_dialog(Dialog::Issue {
                     draft: *draft,
                     is_new: false,
@@ -1441,8 +1463,25 @@ impl Tackle {
                         .inner_margin(Margin::symmetric(24, 28))
                         .show(ui, |ui| self.projects(ui));
                 } else {
+                    self.toolbar(ui, self.filtered_issue_indices().len());
+                    self.filter_badges(ui);
+                    // Toolbar changes take effect in this frame, before borrowing issue records.
                     let indices = self.filtered_issue_indices();
-                    self.toolbar(ui, indices.len());
+                    let scope = filter_preferences::scope(self.teamspace, self.project);
+                    let filters = self.column_preferences.columns(&scope);
+                    let mut totals = [0; 4];
+                    for index in self.issue_indices(false) {
+                        totals
+                            [filter_preferences::status_index(self.state.issues[index].status)] +=
+                            1;
+                    }
+                    let columns = issue_filters::Columns {
+                        filters: &filters,
+                        totals,
+                        workspace: &self.state,
+                        teamspace: self.teamspace,
+                        scope: &scope,
+                    };
                     let issues: Vec<_> = indices
                         .into_iter()
                         .map(|index| &self.state.issues[index])
@@ -1462,13 +1501,16 @@ impl Tackle {
                                     &issues,
                                     &self.state.projects,
                                     statuses,
+                                    (self.view != View::Today).then_some(&columns),
                                 )
                             })
                             .inner
                     } else {
                         Frame::new()
                             .inner_margin(Margin::symmetric(24, 16))
-                            .show(ui, |ui| issue_list::show(ui, &issues, &self.state.projects))
+                            .show(ui, |ui| {
+                                issue_list::show(ui, &issues, &self.state.projects, &columns)
+                            })
                             .inner
                     };
                     self.apply_issue_actions(actions);
@@ -1560,7 +1602,7 @@ impl Tackle {
                         });
                 });
         }
-        if self.view == View::Today {
+        if matches!(self.view, View::Today | View::Board | View::List) {
             let now = chrono::Local::now();
             let refresh = now
                 .date_naive()
@@ -1646,6 +1688,27 @@ impl eframe::App for Tackle {
                 });
             }
             if [
+                "filter-dropdown",
+                "filter-dropdown-checked",
+                "column-filter",
+            ]
+            .contains(&dropdown_scene.as_str())
+            {
+                if self.snapshot_frames == 3 {
+                    let id = if dropdown_scene == "column-filter" {
+                        Id::new((
+                            "column_filter",
+                            filter_preferences::scope(self.teamspace, self.project).as_str(),
+                            Status::Done.label(),
+                        ))
+                    } else {
+                        Id::new("issue_filter")
+                    };
+                    ctx.data_mut(|data| data.insert_temp(id.with("request_open"), true));
+                }
+                return;
+            }
+            if [
                 "workspace",
                 "label-dropdown",
                 "assignee-dropdown",
@@ -1656,6 +1719,7 @@ impl eframe::App for Tackle {
                 "estimate-dropdown",
                 "filter-dropdown",
                 "filter-dropdown-checked",
+                "column-filter",
             ]
             .contains(&dropdown_scene.as_str())
             {
@@ -1670,7 +1734,16 @@ impl eframe::App for Tackle {
                     "estimate-dropdown" => "issue_estimate",
                     _ => "issue_filter",
                 };
-                if let Some(row) = ctx.read_response(Id::new(control)) {
+                let control_id = if dropdown_scene == "column-filter" {
+                    Id::new((
+                        "column_filter",
+                        filter_preferences::scope(self.teamspace, self.project).as_str(),
+                        Status::Done.label(),
+                    ))
+                } else {
+                    Id::new(control)
+                };
+                if let Some(row) = ctx.read_response(control_id) {
                     let pos = if dropdown_scene == "status-dropdown" {
                         row.rect.left_center() + Vec2::new(8.0, 0.0)
                     } else {
@@ -2337,6 +2410,14 @@ fn main() -> eframe::Result {
             .with_min_inner_size([1000.0, 600.0])
             .with_app_id("app.tackle.desktop"),
         ..Default::default()
+    };
+    #[cfg(feature = "snapshots")]
+    let options = {
+        let mut options = options;
+        if std::env::var_os("TACKLE_SNAPSHOT_SMALL").is_some() {
+            options.viewport = options.viewport.with_inner_size([1000.0, 600.0]);
+        }
+        options
     };
     eframe::run_native(
         "Tackle",
