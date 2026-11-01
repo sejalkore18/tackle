@@ -1,0 +1,2031 @@
+use super::*;
+
+fn fixture(name: &str) -> (Tackle, egui::Context, std::path::PathBuf) {
+    let dir = std::env::temp_dir().join(format!("tackle-ui-{}-{name}", std::process::id()));
+    let state = Workspace::demo();
+    let repo = Repository::new(dir.join("workspace.json"));
+    repo.save(&state).unwrap();
+    let teamspace = state.teamspaces[0].id;
+    let project = Some(state.projects[0].id);
+    let ctx = egui::Context::default();
+    configure(&ctx);
+    let app = Tackle {
+        state,
+        repo,
+        storage_blocked: false,
+        teamspace,
+        project,
+        view: View::Board,
+        search: String::new(),
+        priority: None,
+        only_mine: false,
+        label_filter: None,
+        sidebar_open: true,
+        dialog: None,
+        dialog_error: String::new(),
+        error: String::new(),
+        focus_search: false,
+        board_state: board::State::default(),
+        picture_editor: description_images::Editor::default(),
+        settings_message: String::new(),
+        splash_until: None,
+        #[cfg(feature = "snapshots")]
+        snapshot_frames: 0,
+    };
+    (app, ctx, dir)
+}
+fn frame(app: &mut Tackle, ctx: &egui::Context, events: Vec<egui::Event>) {
+    let input = egui::RawInput {
+        screen_rect: Some(egui::Rect::from_min_size(
+            egui::Pos2::ZERO,
+            Vec2::new(1480.0, 940.0),
+        )),
+        events,
+        ..Default::default()
+    };
+    let _ = ctx.run(input, |ctx| app.render(ctx));
+}
+fn pointer(pos: egui::Pos2, pressed: bool) -> egui::Event {
+    egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    }
+}
+fn card(ctx: &egui::Context, id: u64) -> egui::Rect {
+    ctx.read_response(Id::new(("issue_click", id)))
+        .expect("card rendered")
+        .rect
+}
+
+#[test]
+fn header_borders_align_and_native_controls_have_space_in_windowed_mode() {
+    let (mut app, ctx, dir) = fixture("header_modes");
+    for fullscreen in [false, true, false] {
+        for _ in 0..4 {
+            let mut input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    Vec2::new(1280.0, 800.0),
+                )),
+                ..Default::default()
+            };
+            input
+                .viewports
+                .get_mut(&egui::ViewportId::ROOT)
+                .unwrap()
+                .fullscreen = Some(fullscreen);
+            let _ = ctx.run(input, |ctx| app.render(ctx));
+        }
+        let left = ctx
+            .read_response(Id::new("sidebar_header_bounds"))
+            .unwrap()
+            .rect;
+        let right = ctx
+            .read_response(Id::new("main_header_bounds"))
+            .unwrap()
+            .rect;
+        let logo = ctx.read_response(Id::new("sidebar_logo")).unwrap().rect;
+        assert!(
+            (left.bottom() - right.bottom()).abs() < 0.1,
+            "{left:?} vs {right:?}"
+        );
+        let toolbar = ctx.read_response(Id::new("toolbar_bounds")).unwrap().rect;
+        assert!(
+            (toolbar.top() - right.bottom()).abs() < 0.5,
+            "{toolbar:?} vs {right:?}"
+        );
+        let workspace = ctx.read_response(Id::new("workspace_switch")).unwrap().rect;
+        assert!(
+            (workspace.top() - left.bottom() - 12.0).abs() < 0.5,
+            "{workspace:?} vs {left:?}"
+        );
+        let expected_center = if cfg!(target_os = "macos") && !fullscreen {
+            left.top() + NATIVE_CONTROL_CENTER_Y / ctx.zoom_factor()
+        } else {
+            left.center().y
+        };
+        assert!(
+            (logo.center().y - expected_center).abs() < 0.5,
+            "{logo:?} expected {expected_center}"
+        );
+        for id in ["header_project_title", "header_action", "header_engine"] {
+            let item = ctx.read_response(Id::new(id)).unwrap().rect;
+            assert!(
+                (item.center().y - expected_center).abs() < 0.5,
+                "{id}: {item:?} expected {expected_center}"
+            );
+            assert!(
+                item.top() >= left.top() && item.bottom() <= left.bottom(),
+                "{id} clipped: {item:?}"
+            );
+        }
+        let minimum = if cfg!(target_os = "macos") && !fullscreen {
+            98.0
+        } else {
+            14.0
+        };
+        assert!(
+            (logo.left() - left.left() - minimum).abs() < 0.5,
+            "{logo:?} in {left:?}"
+        );
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn kanban_cards_stack_vertically_in_distinct_columns_and_open_on_click() {
+    let (mut app, ctx, dir) = fixture("layout");
+    frame(&mut app, &ctx, vec![]);
+    frame(&mut app, &ctx, vec![]);
+    let search = ctx.read_response(Id::new("search")).unwrap().rect;
+    assert!(
+        search.width() <= 230.0 && search.right() > 1400.0,
+        "{search:?}"
+    );
+    let a = card(&ctx, app.state.issues[0].id);
+    let b = card(&ctx, app.state.issues[1].id);
+    let active = card(&ctx, app.state.issues[5].id);
+    assert!(a.width() >= 180.0 && a.width() < 300.0, "{a:?}");
+    assert!(a.height() >= 80.0 && a.height() < 180.0, "{a:?}");
+    assert!((a.left() - b.left()).abs() < 1.0);
+    assert!(b.top() > a.bottom());
+    assert!(active.left() > a.right());
+    let pos = a.center();
+    frame(
+        &mut app,
+        &ctx,
+        vec![egui::Event::PointerMoved(pos), pointer(pos, true)],
+    );
+    frame(&mut app, &ctx, vec![pointer(pos, false)]);
+    assert!(matches!(
+        app.dialog,
+        Some(Dialog::Issue { is_new: false, .. })
+    ));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn dragging_card_changes_status_and_persists_to_disk() {
+    let (mut app, ctx, dir) = fixture("drag");
+    frame(&mut app, &ctx, vec![]);
+    frame(&mut app, &ctx, vec![]);
+    let id = app.state.issues[0].id;
+    let start = card(&ctx, id).center();
+    let target = card(&ctx, app.state.issues[5].id).center();
+    frame(
+        &mut app,
+        &ctx,
+        vec![egui::Event::PointerMoved(start), pointer(start, true)],
+    );
+    frame(
+        &mut app,
+        &ctx,
+        vec![egui::Event::PointerMoved(start + Vec2::new(15.0, 0.0))],
+    );
+    frame(&mut app, &ctx, vec![egui::Event::PointerMoved(target)]);
+    frame(&mut app, &ctx, vec![pointer(target, false)]);
+    assert!(app.dialog.is_none(), "A drag must not open the editor");
+    assert_eq!(
+        app.state.issues.iter().find(|i| i.id == id).unwrap().status,
+        Status::InProgress
+    );
+    assert_eq!(
+        app.repo
+            .load()
+            .unwrap()
+            .unwrap()
+            .issues
+            .iter()
+            .find(|i| i.id == id)
+            .unwrap()
+            .status,
+        Status::InProgress
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+fn begin_drag(app: &mut Tackle, ctx: &egui::Context, id: u64) {
+    let start = card(ctx, id).center();
+    frame(
+        app,
+        ctx,
+        vec![egui::Event::PointerMoved(start), pointer(start, true)],
+    );
+    frame(
+        app,
+        ctx,
+        vec![egui::Event::PointerMoved(start + Vec2::new(18.0, 0.0))],
+    );
+    assert!(app.board_state.is_dragging());
+}
+
+#[test]
+fn drag_reorders_in_column_and_persists() {
+    let (mut app, ctx, dir) = fixture("reorder");
+    frame(&mut app, &ctx, vec![]);
+    frame(&mut app, &ctx, vec![]);
+    let id = app.state.issues[2].id;
+    let first = app.state.issues[0].id;
+    let target = card(&ctx, first).center_top() + Vec2::new(0.0, 15.0);
+    begin_drag(&mut app, &ctx, id);
+    frame(&mut app, &ctx, vec![egui::Event::PointerMoved(target)]);
+    frame(&mut app, &ctx, vec![pointer(target, false)]);
+    assert_eq!(app.filtered_issues()[0].id, id);
+    assert_eq!(app.repo.load().unwrap().unwrap().issues[0].id, id);
+    assert!(app.dialog.is_none());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn outside_drop_and_escape_leave_order_and_status_unchanged() {
+    for cancel in [false, true] {
+        let (mut app, ctx, dir) = fixture(if cancel { "escape" } else { "outside" });
+        let before = serde_json::to_value(&app.state).unwrap();
+        frame(&mut app, &ctx, vec![]);
+        frame(&mut app, &ctx, vec![]);
+        let id = app.state.issues[0].id;
+        let target = if cancel {
+            card(&ctx, app.state.issues[5].id).center()
+        } else {
+            egui::pos2(100.0, 500.0)
+        };
+        begin_drag(&mut app, &ctx, id);
+        frame(&mut app, &ctx, vec![egui::Event::PointerMoved(target)]);
+        if cancel {
+            frame(
+                &mut app,
+                &ctx,
+                vec![egui::Event::Key {
+                    key: egui::Key::Escape,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers: egui::Modifiers::NONE,
+                }],
+            );
+            assert!(!app.board_state.is_dragging());
+            frame(
+                &mut app,
+                &ctx,
+                vec![egui::Event::PointerMoved(target + Vec2::new(15.0, 0.0))],
+            );
+        }
+        frame(&mut app, &ctx, vec![pointer(target, false)]);
+        assert!(!app.board_state.is_dragging());
+        assert!(app.dialog.is_none());
+        assert_eq!(serde_json::to_value(&app.state).unwrap(), before);
+        assert_eq!(
+            serde_json::to_value(app.repo.load().unwrap().unwrap()).unwrap(),
+            before
+        );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+}
+
+#[test]
+fn empty_column_accepts_cards_and_crowded_column_scrolls_while_dragging() {
+    let (mut app, ctx, dir) = fixture("empty_scroll");
+    for issue in &mut app.state.issues {
+        if issue.status == Status::InReview {
+            issue.status = Status::Done;
+        }
+    }
+    for _ in 0..15 {
+        let mut draft = app.state.issues[0].clone();
+        draft.id = 0;
+        draft.number = 0;
+        app.state.add_issue(draft).unwrap();
+    }
+    app.repo.save(&app.state).unwrap();
+    frame(&mut app, &ctx, vec![]);
+    frame(&mut app, &ctx, vec![]);
+    let id = app.state.issues[0].id;
+    let initial = card(&ctx, id).top();
+    let column = ctx
+        .read_response(Id::new(("column_drop", Status::Backlog.label())))
+        .unwrap()
+        .rect;
+    begin_drag(&mut app, &ctx, id);
+    let edge = egui::pos2(column.center().x, column.bottom() - 22.0);
+    frame(&mut app, &ctx, vec![egui::Event::PointerMoved(edge)]);
+    for _ in 0..15 {
+        frame(&mut app, &ctx, vec![]);
+    }
+    assert!(
+        card(&ctx, id).top() < initial - 40.0,
+        "Edge scrolling must reveal more cards"
+    );
+    let empty = ctx
+        .read_response(Id::new(("column_drop", Status::InReview.label())))
+        .unwrap()
+        .rect
+        .center();
+    frame(&mut app, &ctx, vec![egui::Event::PointerMoved(empty)]);
+    frame(&mut app, &ctx, vec![pointer(empty, false)]);
+    assert_eq!(
+        app.state.issues.iter().find(|i| i.id == id).unwrap().status,
+        Status::InReview
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn losing_focus_cancels_drag_without_committing_on_return() {
+    let (mut app, ctx, dir) = fixture("focus_cancel");
+    frame(&mut app, &ctx, vec![]);
+    frame(&mut app, &ctx, vec![]);
+    let before = serde_json::to_value(&app.state).unwrap();
+    let id = app.state.issues[0].id;
+    let target = card(&ctx, app.state.issues[5].id).center();
+    begin_drag(&mut app, &ctx, id);
+    frame(&mut app, &ctx, vec![egui::Event::PointerMoved(target)]);
+    let _ = ctx.run(
+        egui::RawInput {
+            focused: false,
+            ..Default::default()
+        },
+        |ctx| app.render(ctx),
+    );
+    assert!(!app.board_state.is_dragging());
+    frame(&mut app, &ctx, vec![pointer(target, false)]);
+    assert_eq!(serde_json::to_value(&app.state).unwrap(), before);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn dragging_at_horizontal_edge_reveals_columns_at_minimum_window_width() {
+    let (mut app, ctx, dir) = fixture("horizontal_scroll");
+    let small = |app: &mut Tackle, events: Vec<egui::Event>| {
+        let _ = ctx.run(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    Vec2::new(1000.0, 600.0),
+                )),
+                events,
+                ..Default::default()
+            },
+            |ctx| app.render(ctx),
+        );
+    };
+    small(&mut app, vec![]);
+    small(&mut app, vec![]);
+    let id = app.state.issues[0].id;
+    let start = card(&ctx, id).center();
+    let initial = ctx
+        .read_response(Id::new(("column_drop", Status::Done.label())))
+        .unwrap()
+        .rect;
+    small(
+        &mut app,
+        vec![egui::Event::PointerMoved(start), pointer(start, true)],
+    );
+    small(
+        &mut app,
+        vec![egui::Event::PointerMoved(start + Vec2::new(18.0, 0.0))],
+    );
+    let edge = egui::pos2(972.0, 440.0);
+    small(&mut app, vec![egui::Event::PointerMoved(edge)]);
+    for _ in 0..15 {
+        small(&mut app, vec![]);
+    }
+    let revealed = ctx
+        .read_response(Id::new(("column_drop", Status::Done.label())))
+        .unwrap()
+        .rect;
+    assert!(
+        revealed.left() < initial.left() - 10.0,
+        "{initial:?} -> {revealed:?}"
+    );
+    small(&mut app, vec![pointer(edge, false)]);
+    assert_eq!(
+        app.state.issues.iter().find(|i| i.id == id).unwrap().status,
+        Status::Done
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn failed_drop_save_preserves_workspace() {
+    let (mut app, _ctx, dir) = fixture("drop_save_failure");
+    let before = serde_json::to_value(&app.state).unwrap();
+    let id = app.state.issues[0].id;
+    app.repo = Repository::new(dir.join("not-a-directory/workspace.json"));
+    std::fs::write(dir.join("not-a-directory"), b"occupied").unwrap();
+    assert!(app.move_card(id, Status::Done, None).is_err());
+    assert_eq!(serde_json::to_value(&app.state).unwrap(), before);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+fn save_dialog(app: &mut Tackle, ctx: &egui::Context) {
+    frame(app, ctx, vec![]);
+    frame(
+        app,
+        ctx,
+        vec![egui::Event::Key {
+            key: egui::Key::Enter,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::COMMAND,
+        }],
+    );
+    frame(
+        app,
+        ctx,
+        vec![egui::Event::Key {
+            key: egui::Key::Enter,
+            physical_key: None,
+            pressed: false,
+            repeat: false,
+            modifiers: egui::Modifiers::COMMAND,
+        }],
+    );
+}
+
+#[test]
+fn dialog_flow_creates_teamspace_project_and_issue() {
+    let (mut app, ctx, dir) = fixture("create_flow");
+    app.show_dialog(Dialog::Teamspace {
+        name: "Product team".into(),
+        focus_name: true,
+    });
+    save_dialog(&mut app, &ctx);
+    assert!(app.dialog.is_none(), "{}", app.dialog_error);
+    let team = app.teamspace;
+    assert_eq!(app.state.teamspaces.last().unwrap().name, "Product team");
+    app.show_dialog(Dialog::Project {
+        name: "Launch".into(),
+        key: "LCH".into(),
+        description: "A new beginning".into(),
+        color: 1,
+    });
+    save_dialog(&mut app, &ctx);
+    assert!(app.dialog.is_none(), "{}", app.dialog_error);
+    assert_eq!(app.state.projects.last().unwrap().teamspace_id, team);
+    app.new_issue(Status::InProgress);
+    if let Some(Dialog::Issue { draft, .. }) = &mut app.dialog {
+        draft.title = "Ship the first release".into();
+    }
+    save_dialog(&mut app, &ctx);
+    assert!(app.dialog.is_none(), "{}", app.dialog_error);
+    let saved = app.repo.load().unwrap().unwrap();
+    let issue = saved.issues.last().unwrap();
+    assert_eq!(issue.title, "Ship the first release");
+    assert_eq!(issue.status, Status::InProgress);
+    assert_eq!(issue.project_id, app.project.unwrap());
+    assert_eq!(issue.number, 1);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn issue_editor_keeps_content_and_properties_visible_at_small_window_sizes() {
+    let (mut app, ctx, dir) = fixture("editor_layout");
+    for size in [Vec2::new(1000.0, 600.0), Vec2::new(1480.0, 940.0)] {
+        for is_new in [false, true] {
+            if is_new {
+                app.new_issue(Status::Backlog);
+            } else {
+                app.show_dialog(Dialog::Issue {
+                    draft: app.state.issues[0].clone(),
+                    is_new: false,
+                    confirm_delete: false,
+                });
+            }
+            for _ in 0..3 {
+                let _ = ctx.run(
+                    egui::RawInput {
+                        screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+                        ..Default::default()
+                    },
+                    |ctx| app.render(ctx),
+                );
+            }
+            let title = ctx.read_response(Id::new("issue_title")).unwrap().rect;
+            let description = ctx
+                .read_response(Id::new("issue_description"))
+                .unwrap()
+                .rect;
+            let assignee = ctx
+                .read_response(Id::new("issue_assignee_picker"))
+                .unwrap()
+                .rect;
+            let label = ctx
+                .read_response(Id::new("issue_label_picker"))
+                .unwrap()
+                .rect;
+            if !is_new {
+                let created = ctx.read_response(Id::new("issue_created_at")).unwrap().rect;
+                assert!(created.top() > label.bottom(), "{created:?} vs {label:?}");
+                assert!(created.bottom() < size.y - 50.0, "{created:?} in {size:?}");
+            }
+
+            assert!(title.left() >= 0.0 && title.top() >= 0.0, "{title:?}");
+            assert!(
+                description.right() < assignee.left(),
+                "{description:?} vs {assignee:?}"
+            );
+            assert!(
+                (assignee.right() - label.right()).abs() < 1.0,
+                "{assignee:?} vs {label:?}"
+            );
+            assert!(assignee.height() >= 20.0 && label.height() >= 20.0);
+            assert!(assignee.width() <= 128.0 && assignee.width() > 40.0);
+            assert!(
+                label.right() <= size.x && label.bottom() < size.y - 50.0,
+                "{label:?} in {size:?}"
+            );
+        }
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn markdown_preview_switches_without_changing_or_saving_the_draft() {
+    let (mut app, ctx, dir) = fixture("markdown_preview");
+    let original = app.state.issues[0].clone();
+    let source = "## Heading\n**Bold** and *italic* with `code`.\n\n- [x] Done\n- [ ] Pending";
+    let mut draft = original.clone();
+    draft.description = source.into();
+    app.show_dialog(Dialog::Issue {
+        draft,
+        is_new: false,
+        confirm_delete: false,
+    });
+    for control in [
+        "issue_description_preview",
+        "issue_description_write",
+        "issue_description_preview",
+    ] {
+        for _ in 0..8 {
+            frame(&mut app, &ctx, vec![]);
+        }
+        let pos = ctx.read_response(Id::new(control)).unwrap().rect.center();
+        frame(
+            &mut app,
+            &ctx,
+            vec![egui::Event::PointerMoved(pos), pointer(pos, true)],
+        );
+        frame(&mut app, &ctx, vec![pointer(pos, false)]);
+        frame(&mut app, &ctx, vec![]);
+        assert_eq!(
+            app.picture_editor.markdown_preview,
+            control.ends_with("preview")
+        );
+        let visible = if app.picture_editor.markdown_preview {
+            "issue_markdown_preview"
+        } else {
+            "issue_description"
+        };
+        assert!(ctx.read_response(Id::new(visible)).is_some());
+        assert!(
+            matches!(&app.dialog, Some(Dialog::Issue {draft, ..}) if draft.description == source)
+        );
+        assert_eq!(
+            app.repo.load().unwrap().unwrap().issues[0].description,
+            original.description
+        );
+    }
+    save_dialog(&mut app, &ctx);
+    assert_eq!(
+        app.repo.load().unwrap().unwrap().issues[0].description,
+        source
+    );
+    app.new_issue(Status::Backlog);
+    assert!(!app.picture_editor.markdown_preview);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn modal_dropdowns_open_when_clicking_their_label_centers() {
+    let (mut app, ctx, dir) = fixture("modal_dropdown_clicks");
+    for is_new in [false, true] {
+        for control in [
+            "status",
+            "priority",
+            "issue_assignee_picker",
+            "issue_label_picker",
+            "issue_cycle",
+            "issue_estimate",
+            "issue_project",
+            "issue_header_project",
+        ] {
+            if !is_new && ["issue_project", "issue_header_project"].contains(&control) {
+                continue;
+            }
+            egui::Popup::close_all(&ctx);
+            if is_new {
+                app.new_issue(Status::Backlog);
+            } else {
+                app.show_dialog(Dialog::Issue {
+                    draft: app.state.issues[1].clone(),
+                    is_new: false,
+                    confirm_delete: false,
+                });
+            }
+            for _ in 0..8 {
+                frame(&mut app, &ctx, vec![]);
+            }
+            let pos = ctx.read_response(Id::new(control)).unwrap().rect.center();
+            frame(
+                &mut app,
+                &ctx,
+                vec![egui::Event::PointerMoved(pos), pointer(pos, true)],
+            );
+            frame(&mut app, &ctx, vec![pointer(pos, false)]);
+            frame(&mut app, &ctx, vec![]);
+            assert!(egui::Popup::is_any_open(&ctx), "{control} did not open");
+            for input in [
+                "issue_assignee",
+                "issue_label",
+                "issue_new_cycle",
+                "issue_custom_estimate",
+            ] {
+                assert!(
+                    ctx.read_response(Id::new(input)).is_none(),
+                    "unexpected text entry: {input}"
+                );
+            }
+        }
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+fn click_control(app: &mut Tackle, ctx: &egui::Context, id: Id) {
+    for _ in 0..8 {
+        frame(app, ctx, vec![]);
+    }
+    let pos = ctx
+        .read_response(id)
+        .expect("control rendered")
+        .rect
+        .center();
+    frame(
+        app,
+        ctx,
+        vec![egui::Event::PointerMoved(pos), pointer(pos, true)],
+    );
+    frame(app, ctx, vec![pointer(pos, false)]);
+    frame(app, ctx, vec![]);
+}
+
+#[test]
+fn cycle_and_estimate_dropdowns_save_selected_and_cleared_values() {
+    let (mut app, ctx, dir) = fixture("cycle_estimate_dropdowns");
+    let count = app.state.issues.len();
+    app.new_issue(Status::Backlog);
+    if let Some(Dialog::Issue { draft, .. }) = &mut app.dialog {
+        draft.title = "Plan the launch".into();
+    }
+    click_control(&mut app, &ctx, Id::new("issue_cycle"));
+    click_control(
+        &mut app,
+        &ctx,
+        Id::new(("issue_cycle_choice", "Cycle 14 · Active")),
+    );
+    click_control(&mut app, &ctx, Id::new("issue_estimate"));
+    for value in [0_u32, 1, 2, 3, 5, 8, 13] {
+        assert!(
+            ctx.read_response(Id::new(("issue_estimate_choice", value)))
+                .is_some()
+        );
+    }
+    assert!(
+        ctx.read_response(Id::new(("issue_estimate_choice", 21_u32)))
+            .is_none()
+    );
+    assert!(
+        ctx.read_response(Id::new("issue_custom_estimate"))
+            .is_none()
+    );
+    click_control(&mut app, &ctx, Id::new(("issue_estimate_choice", 8_u32)));
+    assert!(
+        matches!(&app.dialog, Some(Dialog::Issue { draft, .. }) if draft.cycle == "Cycle 14 · Active" && draft.estimate == 8)
+    );
+    assert_eq!(app.repo.load().unwrap().unwrap().issues.len(), count);
+    save_dialog(&mut app, &ctx);
+    let saved = app
+        .repo
+        .load()
+        .unwrap()
+        .unwrap()
+        .issues
+        .last()
+        .unwrap()
+        .clone();
+    assert_eq!(saved.cycle, "Cycle 14 · Active");
+    assert_eq!(saved.estimate, 8);
+    app.show_dialog(Dialog::Issue {
+        draft: saved,
+        is_new: false,
+        confirm_delete: false,
+    });
+    click_control(&mut app, &ctx, Id::new("issue_cycle"));
+    click_control(&mut app, &ctx, Id::new("issue_no_cycle"));
+    click_control(&mut app, &ctx, Id::new("issue_estimate"));
+    click_control(&mut app, &ctx, Id::new(("issue_estimate_choice", 0_u32)));
+    save_dialog(&mut app, &ctx);
+    let saved = app
+        .repo
+        .load()
+        .unwrap()
+        .unwrap()
+        .issues
+        .last()
+        .unwrap()
+        .clone();
+    assert!(saved.cycle.is_empty());
+    assert_eq!(saved.estimate, 0);
+    app.new_issue(Status::Backlog);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn standalone_label_badge_opens_its_picker() {
+    let (mut app, ctx, dir) = fixture("label_badge");
+    app.new_issue(Status::Backlog);
+    for _ in 0..8 {
+        frame(&mut app, &ctx, vec![]);
+    }
+    let pos = ctx
+        .read_response(Id::new("issue_label_picker"))
+        .unwrap()
+        .rect
+        .center();
+    frame(
+        &mut app,
+        &ctx,
+        vec![egui::Event::PointerMoved(pos), pointer(pos, true)],
+    );
+    frame(&mut app, &ctx, vec![pointer(pos, false)]);
+    frame(&mut app, &ctx, vec![]);
+    assert!(egui::Popup::is_any_open(&ctx));
+    assert!(ctx.read_response(Id::new("issue_label")).is_none());
+    assert!(matches!(
+        app.dialog,
+        Some(Dialog::Issue { is_new: true, .. })
+    ));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn long_project_and_label_badges_stay_inside_their_modal_columns() {
+    let (mut app, ctx, dir) = fixture("long_badges");
+    app.state.projects[0].name = "Platform infrastructure and developer experience ".repeat(6);
+    for size in [Vec2::new(1000.0, 600.0), Vec2::new(1480.0, 940.0)] {
+        for is_new in [false, true] {
+            let mut draft = app.state.issues[0].clone();
+            draft.label = "Developer experience improvements ".repeat(4);
+            app.show_dialog(Dialog::Issue {
+                draft,
+                is_new,
+                confirm_delete: false,
+            });
+            for _ in 0..3 {
+                let _ = ctx.run(
+                    egui::RawInput {
+                        screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+                        ..Default::default()
+                    },
+                    |ctx| app.render(ctx),
+                );
+            }
+            let title = ctx.read_response(Id::new("issue_title")).unwrap().rect;
+            let header = ctx
+                .read_response(Id::new("issue_header_project"))
+                .unwrap()
+                .rect;
+            assert!(
+                header.width() <= 220.0 && header.left() >= title.left() - 8.0,
+                "{header:?} vs {title:?}"
+            );
+            for (control, caption) in [
+                ("issue_project", "Project"),
+                ("issue_label_picker", "Label"),
+            ] {
+                let badge = ctx.read_response(Id::new(control)).unwrap().rect;
+                let label = ctx
+                    .read_response(Id::new(("issue_property_caption", caption)))
+                    .unwrap()
+                    .rect;
+                assert!(badge.left() >= label.right(), "{badge:?} vs {label:?}");
+                assert!(
+                    badge.right() <= size.x && badge.height() <= 26.0,
+                    "{badge:?}"
+                );
+            }
+        }
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn pictures_are_draft_only_until_saved_and_reopen_in_the_editor() {
+    let (mut app, ctx, dir) = fixture("image_draft");
+    let original = app.state.issues[0].clone();
+    let pic =
+        tackle::pictures::Picture::from_rgba(2, 1, &[255, 0, 0, 255, 0, 255, 0, 255]).unwrap();
+    app.show_dialog(Dialog::Issue {
+        draft: original.clone(),
+        is_new: false,
+        confirm_delete: false,
+    });
+    if let Some(Dialog::Issue { draft, .. }) = &mut app.dialog {
+        draft.pictures.push(pic.clone());
+    }
+    frame(&mut app, &ctx, vec![]);
+    frame(&mut app, &ctx, vec![]);
+    assert!(
+        app.repo.load().unwrap().unwrap().issues[0]
+            .pictures
+            .is_empty()
+    );
+    frame(
+        &mut app,
+        &ctx,
+        vec![egui::Event::Key {
+            key: egui::Key::Escape,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }],
+    );
+    assert!(app.dialog.is_none());
+    assert!(app.state.issues[0].pictures.is_empty());
+    frame(
+        &mut app,
+        &ctx,
+        vec![egui::Event::Key {
+            key: egui::Key::Escape,
+            physical_key: None,
+            pressed: false,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }],
+    );
+    app.show_dialog(Dialog::Issue {
+        draft: original,
+        is_new: false,
+        confirm_delete: false,
+    });
+    if let Some(Dialog::Issue { draft, .. }) = &mut app.dialog {
+        draft.pictures.push(pic);
+    }
+    save_dialog(&mut app, &ctx);
+    assert!(app.dialog.is_none(), "{}", app.dialog_error);
+    let restored = app.repo.load().unwrap().unwrap().issues[0].clone();
+    assert_eq!(restored.pictures.len(), 1);
+    app.show_dialog(Dialog::Issue {
+        draft: restored,
+        is_new: false,
+        confirm_delete: false,
+    });
+    frame(&mut app, &ctx, vec![]);
+    assert!(ctx.read_response(Id::new("issue_description")).is_some());
+    frame(&mut app, &ctx, vec![]);
+    let picture_id = app.state.issues[0].pictures[0].id.clone();
+    let pos = ctx
+        .read_response(Id::new(("issue_picture", &picture_id)))
+        .unwrap()
+        .rect
+        .center();
+    frame(
+        &mut app,
+        &ctx,
+        vec![egui::Event::PointerMoved(pos), pointer(pos, true)],
+    );
+    frame(&mut app, &ctx, vec![pointer(pos, false)]);
+    assert!(app.picture_editor.preview_is_open());
+    frame(
+        &mut app,
+        &ctx,
+        vec![egui::Event::Key {
+            key: egui::Key::Escape,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }],
+    );
+    assert!(!app.picture_editor.preview_is_open());
+    assert!(
+        app.dialog.is_some(),
+        "Closing a picture must keep the issue editor open"
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn description_pictures_wrap_and_close_button_removes_only_the_draft_picture() {
+    let (mut app, ctx, dir) = fixture("picture_wrap");
+    let mut draft = app.state.issues[0].clone();
+    draft.description.clear();
+    for _ in 0..4 {
+        draft.pictures.push(
+            tackle::pictures::Picture::from_rgba(2, 1, &[255, 0, 0, 255, 0, 255, 0, 255]).unwrap(),
+        );
+    }
+    let ids: Vec<_> = draft.pictures.iter().map(|p| p.id.clone()).collect();
+    app.show_dialog(Dialog::Issue {
+        draft,
+        is_new: false,
+        confirm_delete: false,
+    });
+    for _ in 0..6 {
+        frame(&mut app, &ctx, vec![]);
+    }
+    let rects: Vec<_> = ids
+        .iter()
+        .map(|id| {
+            ctx.read_response(Id::new(("issue_picture", id)))
+                .unwrap()
+                .rect
+        })
+        .collect();
+    assert!((rects[0].top() - rects[1].top()).abs() < 1.0);
+    assert!(rects[1].left() > rects[0].right());
+    assert!(rects[3].top() > rects[0].bottom());
+    assert!((rects[3].left() - rects[0].left()).abs() < 1.0);
+    let remove = ctx
+        .read_response(Id::new(("remove_issue_picture", &ids[0])))
+        .unwrap()
+        .rect;
+    assert!(rects[0].contains_rect(remove));
+    let pos = remove.center();
+    frame(
+        &mut app,
+        &ctx,
+        vec![egui::Event::PointerMoved(pos), pointer(pos, true)],
+    );
+    frame(&mut app, &ctx, vec![pointer(pos, false)]);
+    assert!(
+        !app.picture_editor.preview_is_open(),
+        "The remove button must not also open the picture"
+    );
+    if let Some(Dialog::Issue { draft, .. }) = &app.dialog {
+        assert_eq!(
+            draft.pictures.iter().map(|p| &p.id).collect::<Vec<_>>(),
+            ids[1..].iter().collect::<Vec<_>>()
+        );
+    } else {
+        panic!("The issue editor must stay open");
+    }
+    assert!(
+        app.repo.load().unwrap().unwrap().issues[0]
+            .pictures
+            .is_empty()
+    );
+    save_dialog(&mut app, &ctx);
+    assert!(app.dialog.is_none(), "{}", app.dialog_error);
+    assert_eq!(
+        app.repo.load().unwrap().unwrap().issues[0].pictures.len(),
+        3
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn settings_delete_requires_confirmation_keeps_backup_and_selects_remaining_workspace() {
+    let (mut app, ctx, dir) = fixture("settings_delete");
+    let deleting = app.teamspace;
+    let name = app.state.teamspaces[0].name.clone();
+    let keep = app.state.add_teamspace("Keep this workspace").unwrap();
+    let project = app.state.add_project(keep, "Keep", "KEEP", "", 0).unwrap();
+    app.repo.save(&app.state).unwrap();
+    let before = std::fs::read(&app.repo.path).unwrap();
+    let click = |app: &mut Tackle, id: &str| {
+        let pos = ctx.read_response(Id::new(id)).unwrap().rect.center();
+        frame(
+            app,
+            &ctx,
+            vec![egui::Event::PointerMoved(pos), pointer(pos, true)],
+        );
+        frame(app, &ctx, vec![pointer(pos, false)]);
+        for _ in 0..6 {
+            frame(app, &ctx, vec![]);
+        }
+    };
+    for _ in 0..6 {
+        frame(&mut app, &ctx, vec![]);
+    }
+    click(&mut app, "open_settings");
+    assert!(app.view == View::Settings);
+    click(&mut app, "settings_delete");
+    assert!(matches!(app.dialog, Some(Dialog::DeleteWorkspace { .. })));
+    click(&mut app, "cancel_delete_workspace");
+    assert!(app.dialog.is_none());
+    assert_eq!(std::fs::read(&app.repo.path).unwrap(), before);
+    click(&mut app, "settings_delete");
+    if let Some(Dialog::DeleteWorkspace { confirmation, .. }) = &mut app.dialog {
+        *confirmation = "wrong name".into();
+    }
+    save_dialog(&mut app, &ctx);
+    assert!(app.dialog.is_some());
+    assert!(!app.dialog_error.is_empty());
+    assert_eq!(std::fs::read(&app.repo.path).unwrap(), before);
+    if let Some(Dialog::DeleteWorkspace { confirmation, .. }) = &mut app.dialog {
+        *confirmation = name;
+    }
+    save_dialog(&mut app, &ctx);
+    assert!(app.dialog.is_none(), "{}", app.dialog_error);
+    assert!(app.view == View::Settings);
+    assert_eq!(app.teamspace, keep);
+    assert_eq!(app.project, Some(project));
+    assert!(app.state.teamspaces.iter().all(|t| t.id != deleting));
+    let backups: Vec<_> = std::fs::read_dir(dir.join("backups"))
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .collect();
+    assert_eq!(backups.len(), 1);
+    assert_eq!(std::fs::read(&backups[0]).unwrap(), before);
+    assert_eq!(app.repo.load().unwrap().unwrap().teamspaces.len(), 1);
+    assert!(app.delete_workspace(keep, "Keep this workspace").is_ok());
+    assert!(app.state.teamspaces.is_empty());
+    assert_eq!(app.teamspace, 0);
+    assert!(app.project.is_none());
+    for _ in 0..6 {
+        frame(&mut app, &ctx, vec![]);
+    }
+    click(&mut app, "settings_create");
+    assert!(matches!(app.dialog, Some(Dialog::Teamspace { .. })));
+    assert!(app.repo.load().unwrap().unwrap().teamspaces.is_empty());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn settings_deletes_one_project_with_confirmation_backup_and_empty_project_handling() {
+    let (mut app, ctx, dir) = fixture("delete_project");
+    let team = app.teamspace;
+    let deleting = app.project.unwrap();
+    let name = app
+        .state
+        .projects
+        .iter()
+        .find(|p| p.id == deleting)
+        .unwrap()
+        .name
+        .clone();
+    let before = std::fs::read(&app.repo.path).unwrap();
+    let kept: Vec<_> = app
+        .state
+        .issues
+        .iter()
+        .filter(|i| i.project_id != deleting)
+        .map(|i| serde_json::to_value(i).unwrap())
+        .collect();
+    app.view = View::Settings;
+    let click = |app: &mut Tackle, id: Id| {
+        let pos = ctx.read_response(id).unwrap().rect.center();
+        frame(
+            app,
+            &ctx,
+            vec![egui::Event::PointerMoved(pos), pointer(pos, true)],
+        );
+        frame(app, &ctx, vec![pointer(pos, false)]);
+        for _ in 0..6 {
+            frame(app, &ctx, vec![]);
+        }
+    };
+    for _ in 0..6 {
+        frame(&mut app, &ctx, vec![]);
+    }
+    click(&mut app, Id::new(("settings_delete_project", deleting)));
+    assert!(matches!(app.dialog, Some(Dialog::DeleteProject { .. })));
+    click(&mut app, Id::new("cancel_delete_project"));
+    assert!(app.dialog.is_none());
+    assert_eq!(std::fs::read(&app.repo.path).unwrap(), before);
+    click(&mut app, Id::new(("settings_delete_project", deleting)));
+    if let Some(Dialog::DeleteProject { confirmation, .. }) = &mut app.dialog {
+        *confirmation = "wrong name".into();
+    }
+    save_dialog(&mut app, &ctx);
+    assert!(app.dialog.is_some());
+    assert!(!app.dialog_error.is_empty());
+    assert_eq!(std::fs::read(&app.repo.path).unwrap(), before);
+    std::fs::write(dir.join("backups"), b"occupied").unwrap();
+    assert!(app.delete_project(deleting, &name).is_err());
+    assert_eq!(std::fs::read(&app.repo.path).unwrap(), before);
+    assert!(app.state.projects.iter().any(|p| p.id == deleting));
+    std::fs::remove_file(dir.join("backups")).unwrap();
+    if let Some(Dialog::DeleteProject { confirmation, .. }) = &mut app.dialog {
+        *confirmation = name;
+    }
+    save_dialog(&mut app, &ctx);
+    assert!(app.dialog.is_none(), "{}", app.dialog_error);
+    assert!(app.view == View::Settings);
+    assert_eq!(app.teamspace, team);
+    assert_ne!(app.project, Some(deleting));
+    assert!(!app.state.projects.iter().any(|p| p.id == deleting));
+    assert_eq!(
+        app.state
+            .issues
+            .iter()
+            .map(|i| serde_json::to_value(i).unwrap())
+            .collect::<Vec<_>>(),
+        kept
+    );
+    let backups: Vec<_> = std::fs::read_dir(dir.join("backups"))
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .collect();
+    assert_eq!(backups.len(), 1);
+    assert_eq!(std::fs::read(&backups[0]).unwrap(), before);
+    let remaining: Vec<_> = app
+        .state
+        .projects
+        .iter()
+        .map(|p| (p.id, p.name.clone()))
+        .collect();
+    for (id, name) in remaining {
+        app.delete_project(id, &name).unwrap();
+    }
+    assert_eq!(app.teamspace, team);
+    assert!(app.project.is_none());
+    assert_eq!(app.state.teamspaces.len(), 1);
+    assert!(app.repo.load().unwrap().unwrap().projects.is_empty());
+    app.new_issue(Status::Backlog);
+    assert!(matches!(app.dialog, Some(Dialog::Project { .. })));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn workspace_delete_failure_or_external_changes_preserve_app_state() {
+    let (mut app, _ctx, dir) = fixture("settings_failure");
+    let before = serde_json::to_value(&app.state).unwrap();
+    let bytes = std::fs::read(&app.repo.path).unwrap();
+    let id = app.teamspace;
+    let name = app.state.teamspaces[0].name.clone();
+    std::fs::write(dir.join("backups"), b"occupied").unwrap();
+    assert!(app.delete_workspace(id, &name).is_err());
+    assert_eq!(serde_json::to_value(&app.state).unwrap(), before);
+    assert_eq!(std::fs::read(&app.repo.path).unwrap(), bytes);
+    std::fs::remove_file(dir.join("backups")).unwrap();
+    std::fs::create_dir(app.repo.path.with_extension("json.tmp")).unwrap();
+    assert!(app.delete_workspace(id, &name).is_err());
+    assert_eq!(serde_json::to_value(&app.state).unwrap(), before);
+    assert_eq!(std::fs::read(&app.repo.path).unwrap(), bytes);
+    std::fs::remove_dir(app.repo.path.with_extension("json.tmp")).unwrap();
+    let mut changed = app.state.clone();
+    changed.add_teamspace("Changed elsewhere").unwrap();
+    app.repo.save(&changed).unwrap();
+    assert!(
+        app.delete_workspace(id, &name)
+            .unwrap_err()
+            .contains("another app instance")
+    );
+    assert_eq!(serde_json::to_value(&app.state).unwrap(), before);
+    assert_eq!(app.repo.load().unwrap().unwrap().teamspaces.len(), 2);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn teamspace_editor_focuses_name_and_keeps_validation_in_the_dialog() {
+    let (mut app, ctx, dir) = fixture("teamspace_validation");
+    let count = app.state.teamspaces.len();
+    app.show_dialog(Dialog::Teamspace {
+        name: String::new(),
+        focus_name: true,
+    });
+    frame(&mut app, &ctx, vec![]);
+    frame(&mut app, &ctx, vec![]);
+    assert!(ctx.memory(|m| m.has_focus(Id::new("teamspace_name"))));
+    save_dialog(&mut app, &ctx);
+    assert!(app.dialog.is_some());
+    assert_eq!(app.state.teamspaces.len(), count);
+    assert!(app.dialog_error.contains("name"));
+    if let Some(Dialog::Teamspace { name, .. }) = &mut app.dialog {
+        *name = "Studio".into();
+    }
+    save_dialog(&mut app, &ctx);
+    assert!(app.dialog_error.contains("already exists"));
+    assert_eq!(app.repo.load().unwrap().unwrap().teamspaces.len(), count);
+    if let Some(Dialog::Teamspace { name, .. }) = &mut app.dialog {
+        *name = "Design studio".into();
+    }
+    save_dialog(&mut app, &ctx);
+    assert!(app.dialog.is_none());
+    assert_eq!(
+        app.repo.load().unwrap().unwrap().teamspaces.len(),
+        count + 1
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn workspace_menu_switches_teamspaces_and_opens_creation() {
+    let (mut app, ctx, dir) = fixture("workspace_menu");
+    let second = app
+        .state
+        .add_teamspace("A second workspace with a long name")
+        .unwrap();
+    let project = app
+        .state
+        .add_project(second, "Mobile", "MOB", "", 1)
+        .unwrap();
+    app.search = "PLT".into();
+    frame(&mut app, &ctx, vec![]);
+    frame(&mut app, &ctx, vec![]);
+    let click = |app: &mut Tackle, id: Id| {
+        let pos = ctx
+            .read_response(id)
+            .expect("switcher item rendered")
+            .rect
+            .center();
+        frame(
+            app,
+            &ctx,
+            vec![egui::Event::PointerMoved(pos), pointer(pos, true)],
+        );
+        frame(app, &ctx, vec![pointer(pos, false)]);
+        frame(app, &ctx, vec![]);
+    };
+    click(&mut app, Id::new("workspace_switch"));
+    click(&mut app, Id::new(("workspace_choice", second)));
+    assert_eq!(app.teamspace, second);
+    assert_eq!(app.project, Some(project));
+    assert!(app.search.is_empty());
+    click(&mut app, Id::new("workspace_switch"));
+    click(&mut app, Id::new("workspace_create"));
+    assert!(matches!(app.dialog, Some(Dialog::Teamspace { .. })));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn today_aggregates_workspace_projects_and_excludes_old_done_and_backlog() {
+    let (mut app, _ctx, dir) = fixture("today_filter");
+    let website = app.state.projects[1].id;
+    let id = app
+        .state
+        .issues
+        .iter()
+        .find(|i| i.project_id == website)
+        .unwrap()
+        .id;
+    app.state.move_issue(id, Status::InReview, None).unwrap();
+    let now = chrono::Utc::now().timestamp();
+    let old = app
+        .state
+        .issues
+        .iter_mut()
+        .find(|i| i.status == Status::Done)
+        .unwrap();
+    let old_id = old.id;
+    old.completed_at = Some(now - 3 * 86400);
+    let current = app
+        .state
+        .issues
+        .iter()
+        .find(|i| i.status == Status::Done && i.id != old_id)
+        .unwrap()
+        .id;
+    let other = app.state.add_teamspace("Another workspace").unwrap();
+    let other_project = app
+        .state
+        .add_project(other, "Other", "OTHER", "", 0)
+        .unwrap();
+    let mut issue = app.state.issues[0].clone();
+    issue.project_id = other_project;
+    issue.status = Status::InProgress;
+    let foreign = app.state.add_issue(issue).unwrap();
+    app.open_today();
+    app.project = Some(app.state.projects[0].id);
+    let today = app.filtered_issues();
+    assert!(today.iter().any(|i| i.id == id));
+    assert!(today.iter().any(|i| i.id == current));
+    assert!(
+        today
+            .iter()
+            .all(|i| i.id != old_id && i.id != foreign && i.status != Status::Backlog)
+    );
+    app.search = "WEB-1".into();
+    assert_eq!(app.filtered_issues().len(), 1);
+    app.search.clear();
+    app.state
+        .issues
+        .iter_mut()
+        .find(|i| i.id == current)
+        .unwrap()
+        .completed_at = None;
+    assert!(!app.filtered_issues().iter().any(|i| i.id == current));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn dragging_today_updates_real_project_and_project_moves_update_today() {
+    let (mut app, ctx, dir) = fixture("today_drag");
+    let project = app.state.projects[1].id;
+    let id = app
+        .state
+        .issues
+        .iter()
+        .find(|i| i.project_id == project)
+        .unwrap()
+        .id;
+    let number = app.state.issues.iter().find(|i| i.id == id).unwrap().number;
+    app.state.move_issue(id, Status::InProgress, None).unwrap();
+    app.repo.save(&app.state).unwrap();
+    for _ in 0..6 {
+        frame(&mut app, &ctx, vec![]);
+    }
+    let today = ctx
+        .read_response(Id::new("today_nav"))
+        .unwrap()
+        .rect
+        .center();
+    frame(
+        &mut app,
+        &ctx,
+        vec![egui::Event::PointerMoved(today), pointer(today, true)],
+    );
+    frame(&mut app, &ctx, vec![pointer(today, false)]);
+    for _ in 0..6 {
+        frame(&mut app, &ctx, vec![]);
+    }
+    assert!(app.view == View::Today);
+    assert!(
+        ctx.read_response(Id::new(("column_drop", Status::Backlog.label())))
+            .is_none()
+    );
+    for status in Status::TODAY {
+        assert!(
+            ctx.read_response(Id::new(("column_drop", status.label())))
+                .is_some()
+        );
+    }
+    let target = ctx
+        .read_response(Id::new(("column_drop", Status::InReview.label())))
+        .unwrap()
+        .rect
+        .center();
+    begin_drag(&mut app, &ctx, id);
+    frame(&mut app, &ctx, vec![egui::Event::PointerMoved(target)]);
+    assert!(app.board_state.is_dragging());
+    frame(&mut app, &ctx, vec![pointer(target, false)]);
+    let saved = app.repo.load().unwrap().unwrap();
+    let issue = saved.issues.iter().find(|i| i.id == id).unwrap();
+    assert_eq!(issue.status, Status::InReview);
+    assert_eq!(issue.project_id, project);
+    assert_eq!(issue.number, number);
+    app.select_project(Some(project));
+    for _ in 0..6 {
+        frame(&mut app, &ctx, vec![]);
+    }
+    assert!(app.view == View::Board);
+    let review = ctx
+        .read_response(Id::new(("column_drop", Status::InReview.label())))
+        .unwrap()
+        .rect;
+    assert!(review.contains(card(&ctx, id).center()));
+    let done = ctx
+        .read_response(Id::new(("column_drop", Status::Done.label())))
+        .unwrap()
+        .rect
+        .center();
+    begin_drag(&mut app, &ctx, id);
+    frame(&mut app, &ctx, vec![egui::Event::PointerMoved(done)]);
+    frame(&mut app, &ctx, vec![pointer(done, false)]);
+    assert!(
+        app.repo
+            .load()
+            .unwrap()
+            .unwrap()
+            .issues
+            .iter()
+            .find(|i| i.id == id)
+            .unwrap()
+            .completed_at
+            .is_some()
+    );
+    app.open_today();
+    for _ in 0..6 {
+        frame(&mut app, &ctx, vec![]);
+    }
+    assert!(
+        app.filtered_issues()
+            .iter()
+            .any(|i| i.id == id && i.status == Status::Done)
+    );
+    assert!(
+        ctx.read_response(Id::new(("column_drop", Status::Done.label())))
+            .unwrap()
+            .rect
+            .contains(card(&ctx, id).center())
+    );
+    assert_eq!(app.state.issues.len(), 11);
+    app.new_issue(app.new_issue_status());
+    assert!(matches!(
+        app.dialog,
+        Some(Dialog::Issue {
+            draft: Issue {
+                status: Status::InProgress,
+                ..
+            },
+            is_new: true,
+            ..
+        })
+    ));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn filters_respect_teamspace_project_priority_and_search() {
+    let (mut app, _ctx, dir) = fixture("filters");
+    assert_eq!(app.filtered_issues().len(), 10);
+    app.search = "PLT-6".into();
+    assert_eq!(
+        app.filtered_issues()[0].title,
+        "Make search feel instantaneous"
+    );
+    app.search.clear();
+    app.only_mine = true;
+    app.priority = Some(Priority::High);
+    assert_eq!(app.filtered_issues().len(), 1);
+    app.select_project(None);
+    assert_eq!(app.filtered_issues().len(), 11);
+    app.teamspace = app.state.add_teamspace("Another team").unwrap();
+    assert!(app.filtered_issues().is_empty());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+#[test]
+fn star_and_subissue_controls_save_and_reopen() {
+    let (mut app, ctx, dir) = fixture("issue_detail_controls");
+    let original = app.state.issues[1].clone();
+    let id = original.id;
+    app.show_dialog(Dialog::Issue {
+        draft: original,
+        is_new: false,
+        confirm_delete: false,
+    });
+    for _ in 0..3 {
+        frame(&mut app, &ctx, vec![]);
+    }
+    let pos = ctx
+        .read_response(Id::new("issue_star"))
+        .unwrap()
+        .rect
+        .center();
+    frame(
+        &mut app,
+        &ctx,
+        vec![egui::Event::PointerMoved(pos), pointer(pos, true)],
+    );
+    frame(&mut app, &ctx, vec![pointer(pos, false)]);
+    assert!(
+        !app.state.issues[1].starred,
+        "Star changes must stay in the draft until saved"
+    );
+    let input = Id::new(("subtask_input", id));
+    ctx.memory_mut(|m| m.request_focus(input));
+    frame(
+        &mut app,
+        &ctx,
+        vec![egui::Event::Text("Verify the reference design".into())],
+    );
+    frame(
+        &mut app,
+        &ctx,
+        vec![egui::Event::Key {
+            key: egui::Key::Enter,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }],
+    );
+    let Some(Dialog::Issue { draft, .. }) = &app.dialog else {
+        panic!("Issue editor should remain open")
+    };
+    assert!(draft.starred);
+    assert_eq!(draft.subtasks.len(), 1);
+    assert_eq!(draft.subtasks[0].text, "Verify the reference design");
+    frame(
+        &mut app,
+        &ctx,
+        vec![egui::Event::Key {
+            key: egui::Key::Enter,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::COMMAND,
+        }],
+    );
+    assert!(app.dialog.is_none());
+    let saved = app.repo.load().unwrap().unwrap();
+    let issue = saved.issues.iter().find(|i| i.id == id).unwrap();
+    assert!(issue.starred);
+    assert_eq!(issue.subtasks[0].text, "Verify the reference design");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+#[test]
+fn drop_settles_after_the_saved_move_and_keeps_click_targets_in_layout() {
+    let (mut app, ctx, dir) = fixture("animated_drop");
+    for _ in 0..12 {
+        frame(&mut app, &ctx, vec![]);
+    }
+    let id = app.state.issues[0].id;
+    let original = card(&ctx, id);
+    let target = card(&ctx, app.state.issues[5].id).center();
+    begin_drag(&mut app, &ctx, id);
+    frame(&mut app, &ctx, vec![egui::Event::PointerMoved(target)]);
+    assert_eq!(
+        card(&ctx, id),
+        original,
+        "The source's hit box must not shrink or rotate with its pixels"
+    );
+    frame(&mut app, &ctx, vec![pointer(target, false)]);
+    assert!(!app.board_state.is_dragging());
+    assert!(app.board_state.is_settling());
+    assert_eq!(
+        app.repo
+            .load()
+            .unwrap()
+            .unwrap()
+            .issues
+            .iter()
+            .find(|issue| issue.id == id)
+            .unwrap()
+            .status,
+        Status::InProgress
+    );
+    // read_response can expose the previous-pass geometry just after a card changes columns.
+    frame(&mut app, &ctx, vec![]);
+    frame(&mut app, &ctx, vec![]);
+    assert!(
+        card(&ctx, id).left() > original.right(),
+        "source {original:?}, new {:?}, column {:?}",
+        card(&ctx, id),
+        ctx.read_response(Id::new(("column_drop", Status::InProgress.label())))
+            .unwrap()
+            .rect
+    );
+    for _ in 0..20 {
+        frame(&mut app, &ctx, vec![]);
+    }
+    assert!(
+        !app.board_state.is_settling(),
+        "The settle must finish rather than run an idle animation loop"
+    );
+    assert!(app.dialog.is_none());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn cancelled_and_failed_drops_return_visually_without_changing_saved_issues() {
+    for failed_save in [false, true] {
+        let (mut app, ctx, dir) = fixture(if failed_save {
+            "animated_failure"
+        } else {
+            "animated_cancel"
+        });
+        let saved_path = app.repo.path.clone();
+        let before = serde_json::to_value(&app.state).unwrap();
+        frame(&mut app, &ctx, vec![]);
+        frame(&mut app, &ctx, vec![]);
+        let id = app.state.issues[0].id;
+        if failed_save {
+            std::fs::write(dir.join("blocked"), b"occupied").unwrap();
+            app.repo = Repository::new(dir.join("blocked/workspace.json"));
+        }
+        let target = if failed_save {
+            card(&ctx, app.state.issues[5].id).center()
+        } else {
+            egui::pos2(100.0, 500.0)
+        };
+        begin_drag(&mut app, &ctx, id);
+        frame(&mut app, &ctx, vec![egui::Event::PointerMoved(target)]);
+        frame(&mut app, &ctx, vec![pointer(target, false)]);
+        assert!(app.board_state.is_settling());
+        assert!(!app.board_state.is_dragging());
+        assert_eq!(serde_json::to_value(&app.state).unwrap(), before);
+        for _ in 0..20 {
+            frame(&mut app, &ctx, vec![]);
+        }
+        assert!(!app.board_state.is_settling());
+        assert_eq!(
+            serde_json::to_value(Repository::new(saved_path).load().unwrap().unwrap()).unwrap(),
+            before
+        );
+        if failed_save {
+            assert!(!app.error.is_empty());
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+}
+
+#[test]
+fn searching_matches_all_text_fields_and_keeps_workspace_order() {
+    let (mut app, _ctx, dir) = fixture("search_fields");
+    let project = app.project.unwrap();
+    let first = &mut app.state.issues[0];
+    first.title = "Café search".into();
+    first.description = "Description needle".into();
+    first.label = "Label needle".into();
+    first.assignee = "Assignee needle".into();
+    let id = first.id;
+    let identifier = format!("PLT-{} CAFÉ", first.number);
+    for query in [
+        identifier.as_str(),
+        "CAFÉ",
+        "description NEEDLE",
+        "label needle",
+        "assignee NEEDLE",
+        "search description", // Preserve matching across neighboring text fields.
+    ] {
+        app.search = query.into();
+        let matches = app.filtered_issues();
+        assert_eq!(matches.len(), 1, "query: {query}");
+        assert_eq!(matches[0].id, id);
+    }
+    app.search.clear();
+    let expected: Vec<_> = app
+        .state
+        .issues
+        .iter()
+        .filter(|issue| issue.project_id == project)
+        .map(|issue| issue.id)
+        .collect();
+    let actual: Vec<_> = app.filtered_issues().iter().map(|issue| issue.id).collect();
+    assert_eq!(actual, expected);
+    app.label_filter = Some("Label needle".into());
+    assert_eq!(app.filtered_issues().len(), 1);
+    app.only_mine = true;
+    assert!(app.filtered_issues().is_empty());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+fn rendered_text_center(app: &mut Tackle, ctx: &egui::Context, label: &str) -> egui::Pos2 {
+    fn find(shape: &egui::Shape, label: &str) -> Option<egui::Pos2> {
+        match shape {
+            egui::Shape::Text(text) if text.galley.text() == label => {
+                Some(text.pos + text.galley.size() / 2.0)
+            }
+            egui::Shape::Vec(shapes) => shapes.iter().find_map(|shape| find(shape, label)),
+            _ => None,
+        }
+    }
+    let output = ctx.run(
+        egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                Vec2::new(1480.0, 940.0),
+            )),
+            ..Default::default()
+        },
+        |ctx| app.render(ctx),
+    );
+    output
+        .shapes
+        .iter()
+        .find_map(|shape| find(&shape.shape, label))
+        .expect("text rendered")
+}
+
+#[test]
+fn list_opens_complete_issue_drafts_and_empty_state_creates_an_issue() {
+    let (mut app, ctx, dir) = fixture("list_actions");
+    app.view = View::List;
+    app.state.issues[0]
+        .pictures
+        .push(tackle::pictures::Picture::from_rgba(1, 1, &[10, 20, 30, 128]).unwrap());
+    app.repo.save(&app.state).unwrap();
+    let original = app.state.issues[0].clone();
+    let saved = std::fs::read(&app.repo.path).unwrap();
+    for _ in 0..3 {
+        frame(&mut app, &ctx, vec![]);
+    }
+    let pos = rendered_text_center(&mut app, &ctx, &original.title);
+    frame(
+        &mut app,
+        &ctx,
+        vec![egui::Event::PointerMoved(pos), pointer(pos, true)],
+    );
+    frame(&mut app, &ctx, vec![pointer(pos, false)]);
+    let Some(Dialog::Issue { draft, is_new, .. }) = &mut app.dialog else {
+        panic!("list row should open the issue editor");
+    };
+    assert!(!*is_new);
+    assert_eq!(
+        serde_json::to_value(&*draft).unwrap(),
+        serde_json::to_value(original).unwrap()
+    );
+    draft.title = "Unsaved list edit".into();
+    frame(
+        &mut app,
+        &ctx,
+        vec![egui::Event::Key {
+            key: egui::Key::Escape,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }],
+    );
+    assert!(app.dialog.is_none());
+    assert_eq!(std::fs::read(&app.repo.path).unwrap(), saved);
+
+    app.search = "No issue has this title".into();
+    for _ in 0..3 {
+        frame(&mut app, &ctx, vec![]);
+    }
+    let pos = rendered_text_center(&mut app, &ctx, "+  Create issue");
+    frame(
+        &mut app,
+        &ctx,
+        vec![egui::Event::PointerMoved(pos), pointer(pos, true)],
+    );
+    frame(&mut app, &ctx, vec![pointer(pos, false)]);
+    assert!(
+        matches!(&app.dialog, Some(Dialog::Issue { draft, is_new: true, .. })
+        if draft.status == Status::Backlog && Some(draft.project_id) == app.project)
+    );
+    assert_eq!(std::fs::read(&app.repo.path).unwrap(), saved);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn description_toolbar_formats_selected_text_supports_undo_and_keeps_changes_in_the_draft() {
+    use egui::text::{CCursor, CCursorRange};
+    let (mut app, ctx, dir) = fixture("description_toolbar");
+    let original = app.state.issues[0].clone();
+    let mut draft = original.clone();
+    draft.description = "café ☕\nship it".into();
+    app.show_dialog(Dialog::Issue {
+        draft,
+        is_new: false,
+        confirm_delete: false,
+    });
+    for _ in 0..8 {
+        frame(&mut app, &ctx, vec![]);
+    }
+    let select = |start, end| {
+        let id = Id::new("issue_description");
+        let mut state = egui::TextEdit::load_state(&ctx, id).unwrap();
+        state.cursor.set_char_range(Some(CCursorRange::two(
+            CCursor::new(start),
+            CCursor::new(end),
+        )));
+        state.store(&ctx, id);
+    };
+    select(0, 4);
+    click_control(&mut app, &ctx, Id::new("description_bold"));
+    assert!(
+        matches!(&app.dialog, Some(Dialog::Issue { draft, .. }) if draft.description == "**café** ☕\nship it")
+    );
+    assert!(ctx.memory(|m| m.has_focus(Id::new("issue_description"))));
+    assert_eq!(
+        egui::TextEdit::load_state(&ctx, Id::new("issue_description"))
+            .unwrap()
+            .cursor
+            .char_range()
+            .unwrap()
+            .as_sorted_char_range(),
+        2..6
+    );
+    frame(
+        &mut app,
+        &ctx,
+        vec![egui::Event::Key {
+            key: egui::Key::Z,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::COMMAND,
+        }],
+    );
+    assert!(
+        matches!(&app.dialog, Some(Dialog::Issue { draft, .. }) if draft.description == "café ☕\nship it")
+    );
+    select(0, 14);
+    click_control(&mut app, &ctx, Id::new("description_checklist"));
+    let expected = "- [ ] café ☕\n- [ ] ship it";
+    assert!(
+        matches!(&app.dialog, Some(Dialog::Issue { draft, .. }) if draft.description == expected)
+    );
+    click_control(&mut app, &ctx, Id::new("issue_description_preview"));
+    assert!(app.picture_editor.markdown_preview);
+    click_control(&mut app, &ctx, Id::new("description_italic"));
+    assert!(!app.picture_editor.markdown_preview);
+    assert_eq!(
+        app.repo.load().unwrap().unwrap().issues[0].description,
+        original.description
+    );
+    save_dialog(&mut app, &ctx);
+    assert_eq!(
+        app.repo.load().unwrap().unwrap().issues[0].description,
+        format!("*{expected}*")
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn new_issues_default_to_you_and_assignee_pills_fit_the_selected_name() {
+    let (mut app, ctx, dir) = fixture("default_assignee");
+    app.new_issue(Status::Backlog);
+    assert!(matches!(&app.dialog, Some(Dialog::Issue { draft, .. }) if draft.assignee == "You"));
+    for _ in 0..4 {
+        frame(&mut app, &ctx, vec![]);
+    }
+    let you = ctx
+        .read_response(Id::new("issue_assignee_picker"))
+        .unwrap()
+        .rect;
+    click_control(&mut app, &ctx, Id::new("issue_assignee_picker"));
+    let pos = rendered_text_center(&mut app, &ctx, "Unassigned");
+    frame(
+        &mut app,
+        &ctx,
+        vec![egui::Event::PointerMoved(pos), pointer(pos, true)],
+    );
+    frame(&mut app, &ctx, vec![pointer(pos, false)]);
+    for _ in 0..4 {
+        frame(&mut app, &ctx, vec![]);
+    }
+    assert!(matches!(&app.dialog, Some(Dialog::Issue { draft, .. }) if draft.assignee.is_empty()));
+    let unassigned = ctx
+        .read_response(Id::new("issue_assignee_picker"))
+        .unwrap()
+        .rect;
+    assert!(
+        you.width() + 30.0 < unassigned.width(),
+        "{you:?} vs {unassigned:?}"
+    );
+    assert!(
+        (you.right() - unassigned.right()).abs() < 1.0,
+        "{you:?} vs {unassigned:?}"
+    );
+    assert_eq!(
+        ctx.read_response(Id::new("issue_assignee_control"))
+            .unwrap()
+            .rect,
+        unassigned
+    );
+    if let Some(Dialog::Issue { draft, .. }) = &mut app.dialog {
+        draft.title = "Intentionally unassigned".into();
+    }
+    save_dialog(&mut app, &ctx);
+    assert!(app.dialog.is_none());
+    let saved = app.repo.load().unwrap().unwrap();
+    assert!(
+        saved
+            .issues
+            .iter()
+            .find(|i| i.title == "Intentionally unassigned")
+            .unwrap()
+            .assignee
+            .is_empty()
+    );
+    app.new_issue(Status::InProgress);
+    if let Some(Dialog::Issue { draft, .. }) = &mut app.dialog {
+        assert_eq!(draft.assignee, "You");
+        draft.title = "Assigned to the creator".into();
+    }
+    save_dialog(&mut app, &ctx);
+    let saved = app.repo.load().unwrap().unwrap();
+    assert_eq!(
+        saved
+            .issues
+            .iter()
+            .find(|i| i.title == "Assigned to the creator")
+            .unwrap()
+            .assignee,
+        "You"
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn subtask_titles_edit_in_the_draft_and_preserve_completion_and_issue_identity() {
+    let (mut app, ctx, dir) = fixture("edit_subtask");
+    let original = app.state.issues[0].clone();
+    let id = original.id;
+    let mut draft = original.clone();
+    draft.description.clear();
+    draft.subtasks = vec![
+        tackle::model::Subtask {
+            text: "Old completed task".into(),
+            done: true,
+        },
+        tackle::model::Subtask {
+            text: "Keep this task".into(),
+            done: false,
+        },
+    ];
+    app.show_dialog(Dialog::Issue {
+        draft,
+        is_new: false,
+        confirm_delete: false,
+    });
+    click_control(
+        &mut app,
+        &ctx,
+        Id::new(("subtask_edit_button", id, 0_usize)),
+    );
+    let edit_id = Id::new(("subtask_edit", id, 0_usize));
+    assert!(ctx.memory(|m| m.has_focus(edit_id)));
+    frame(
+        &mut app,
+        &ctx,
+        vec![egui::Event::Text("Review café ☕".into())],
+    );
+    frame(
+        &mut app,
+        &ctx,
+        vec![egui::Event::Key {
+            key: egui::Key::Enter,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }],
+    );
+    assert!(!ctx.memory(|m| m.has_focus(edit_id)));
+    assert!(
+        matches!(&app.dialog, Some(Dialog::Issue { draft, .. }) if draft.subtasks[0].text == "Review café ☕" && draft.subtasks[0].done && draft.subtasks[1].text == "Keep this task" && !draft.subtasks[1].done)
+    );
+    assert_eq!(
+        serde_json::to_value(&app.state.issues[0]).unwrap(),
+        serde_json::to_value(&original).unwrap()
+    );
+    assert_eq!(
+        serde_json::to_value(&app.repo.load().unwrap().unwrap().issues[0]).unwrap(),
+        serde_json::to_value(&original).unwrap()
+    );
+    save_dialog(&mut app, &ctx);
+    assert!(app.dialog.is_none(), "{}", app.dialog_error);
+    let saved = app.repo.load().unwrap().unwrap();
+    let issue = saved.issues.iter().find(|issue| issue.id == id).unwrap();
+    assert_eq!(issue.number, original.number);
+    assert_eq!(issue.project_id, original.project_id);
+    assert_eq!(issue.subtasks[0].text, "Review café ☕");
+    assert!(issue.subtasks[0].done);
+    assert_eq!(issue.subtasks[1].text, "Keep this task");
+    let before = std::fs::read(&app.repo.path).unwrap();
+    app.show_dialog(Dialog::Issue {
+        draft: issue.clone(),
+        is_new: false,
+        confirm_delete: false,
+    });
+    click_control(
+        &mut app,
+        &ctx,
+        Id::new(("subtask_edit_button", id, 0_usize)),
+    );
+    frame(
+        &mut app,
+        &ctx,
+        vec![egui::Event::Text("Discard this edit".into())],
+    );
+    frame(
+        &mut app,
+        &ctx,
+        vec![egui::Event::Key {
+            key: egui::Key::Escape,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }],
+    );
+    assert!(app.dialog.is_none());
+    assert_eq!(std::fs::read(&app.repo.path).unwrap(), before);
+    assert_eq!(
+        app.state
+            .issues
+            .iter()
+            .find(|i| i.id == id)
+            .unwrap()
+            .subtasks[0]
+            .text,
+        "Review café ☕"
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn project_overview_opens_selected_project_without_changing_saved_data() {
+    let (mut app, ctx, dir) = fixture("project_overview");
+    app.view = View::Projects;
+    let selected = app.state.projects[1].id;
+    let before = std::fs::read(&app.repo.path).unwrap();
+    for _ in 0..4 {
+        frame(&mut app, &ctx, vec![]);
+    }
+    let pos = ctx
+        .read_response(Id::new(("project", selected)))
+        .unwrap()
+        .rect
+        .center();
+    frame(
+        &mut app,
+        &ctx,
+        vec![egui::Event::PointerMoved(pos), pointer(pos, true)],
+    );
+    frame(&mut app, &ctx, vec![pointer(pos, false)]);
+    assert_eq!(app.project, Some(selected));
+    assert!(app.view == View::Board);
+    assert_eq!(std::fs::read(&app.repo.path).unwrap(), before);
+    std::fs::remove_dir_all(dir).unwrap();
+}

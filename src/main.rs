@@ -6,11 +6,19 @@ use eframe::egui::{
 };
 mod board;
 mod description_images;
+mod description_toolbar;
 mod design;
 mod issue_editor;
+mod issue_list;
+mod issue_prompt;
+mod markdown_preview;
+mod motion;
 mod project_editor;
+mod project_overview;
 mod settings;
 mod teamspace_editor;
+#[cfg(target_os = "macos")]
+mod window_chrome;
 mod workspace_switcher;
 use design::{Icon, icon, icon_button, mix, pill};
 
@@ -19,19 +27,23 @@ use tackle::{
     storage::Repository,
 };
 
-const BG: Color32 = Color32::from_rgb(18, 19, 24);
-const SIDEBAR: Color32 = Color32::from_rgb(23, 24, 30);
-const CARD: Color32 = Color32::from_rgb(29, 31, 39);
-const BORDER: Color32 = Color32::from_rgb(42, 44, 54);
-const TEXT: Color32 = Color32::from_rgb(231, 232, 240);
-const MUTED: Color32 = Color32::from_rgb(133, 138, 157);
-const ACCENT: Color32 = Color32::from_rgb(153, 143, 255);
+const BG: Color32 = Color32::from_rgb(10, 12, 18);
+const SIDEBAR: Color32 = Color32::from_rgb(8, 9, 14);
+const CARD: Color32 = Color32::from_rgb(18, 21, 32);
+const BORDER: Color32 = Color32::from_rgb(27, 29, 38);
+const TEXT: Color32 = Color32::from_rgb(241, 245, 249);
+const MUTED: Color32 = Color32::from_rgb(148, 163, 184);
+const ACCENT: Color32 = Color32::from_rgb(129, 140, 248);
+const PRIMARY: Color32 = Color32::from_rgb(106, 102, 232);
+const HEADER_HEIGHT: f32 = 48.0;
+const NATIVE_CONTROL_CENTER_Y: f32 = 23.0;
+const SUBTLE: Color32 = Color32::from_rgb(100, 116, 139);
 const COLORS: [Color32; 6] = [
     ACCENT,
-    Color32::from_rgb(98, 188, 167),
-    Color32::from_rgb(231, 170, 103),
-    Color32::from_rgb(113, 167, 230),
-    Color32::from_rgb(216, 134, 181),
+    Color32::from_rgb(45, 212, 155),
+    Color32::from_rgb(251, 191, 36),
+    Color32::from_rgb(34, 211, 238),
+    Color32::from_rgb(251, 113, 133),
     Color32::from_rgb(196, 197, 207),
 ];
 
@@ -43,6 +55,16 @@ enum View {
     Projects,
     Settings,
 }
+enum IssueAction {
+    Open(Box<Issue>),
+    New(Status),
+    Move {
+        id: u64,
+        status: Status,
+        before: Option<u64>,
+    },
+}
+
 enum Dialog {
     DeleteProject {
         id: u64,
@@ -81,6 +103,8 @@ struct Tackle {
     search: String,
     priority: Option<Priority>,
     only_mine: bool,
+    label_filter: Option<String>,
+    sidebar_open: bool,
     dialog: Option<Dialog>,
     dialog_error: String,
     error: String,
@@ -88,6 +112,7 @@ struct Tackle {
     board_state: board::State,
     picture_editor: description_images::Editor,
     settings_message: String,
+    splash_until: Option<std::time::Instant>,
     #[cfg(feature = "snapshots")]
     snapshot_frames: usize,
 }
@@ -131,6 +156,8 @@ impl Tackle {
             search: String::new(),
             priority: None,
             only_mine: false,
+            label_filter: None,
+            sidebar_open: true,
             dialog: None,
             dialog_error: String::new(),
             error,
@@ -138,6 +165,11 @@ impl Tackle {
             board_state: board::State::default(),
             picture_editor: description_images::Editor::new(&cc.egui_ctx),
             settings_message: String::new(),
+            splash_until: if cfg!(feature = "snapshots") {
+                None
+            } else {
+                Some(std::time::Instant::now() + std::time::Duration::from_millis(250))
+            },
             #[cfg(feature = "snapshots")]
             snapshot_frames: 0,
         };
@@ -145,11 +177,49 @@ impl Tackle {
         let app = {
             let mut app = app;
             match std::env::var("TACKLE_SNAPSHOT_SCENE").as_deref() {
-                Ok("issue") => app.show_dialog(Dialog::Issue {
-                    draft: app.state.issues[0].clone(),
+                Ok("issue")
+                | Ok("label-dropdown")
+                | Ok("assignee-dropdown")
+                | Ok("status-dropdown")
+                | Ok("priority-dropdown") => app.show_dialog(Dialog::Issue {
+                    draft: app.state.issues[1].clone(),
                     is_new: false,
                     confirm_delete: false,
                 }),
+                Ok("subtasks") => {
+                    let mut draft = app.state.issues[0].clone();
+                    draft.subtasks = vec![
+                        tackle::model::Subtask {text: "Review the navigation patterns".into(), done: true},
+                        tackle::model::Subtask {text: "Check keyboard shortcuts and focus states across the board, list, and issue details".into(), done: false},
+                        tackle::model::Subtask {text: "Verify the final design".into(), done: false},
+                    ];
+                    app.show_dialog(Dialog::Issue {
+                        draft,
+                        is_new: false,
+                        confirm_delete: false,
+                    });
+                }
+                Ok("markdown") => {
+                    let mut draft = app.state.issues[1].clone();
+                    draft.description = "## Activity feed\nStream **local events** in a *clear timeline*.\n\n- [x] Capture status changes\n- [ ] Include `commit` references\n\n> Keep the workspace in flow.\n\n```rust\nfeed.refresh();\n```\n\n| Event | State |\n| --- | --- |\n| Issue updated | Ready |\n\n[Project notes](https://example.com)".into();
+                    app.show_dialog(Dialog::Issue {
+                        draft,
+                        is_new: false,
+                        confirm_delete: false,
+                    });
+                    app.picture_editor.markdown_preview = true;
+                }
+                Ok("modal-long") => {
+                    app.state.projects[0].name =
+                        "Platform infrastructure and developer experience".into();
+                    let mut draft = app.state.issues[1].clone();
+                    draft.label = "Developer experience improvements".into();
+                    app.show_dialog(Dialog::Issue {
+                        draft,
+                        is_new: false,
+                        confirm_delete: false,
+                    });
+                }
                 Ok("image") => {
                     let mut draft = app.state.issues[0].clone();
                     let image = image::load_from_memory(include_bytes!("../assets/Tackle.png"))
@@ -186,7 +256,10 @@ impl Tackle {
                         confirm_delete: false,
                     });
                 }
-                Ok("new-issue") => app.new_issue(Status::Backlog),
+                Ok("new-issue")
+                | Ok("project-dropdown")
+                | Ok("cycle-dropdown")
+                | Ok("estimate-dropdown") => app.new_issue(Status::Backlog),
                 Ok("teamspace") => app.show_dialog(Dialog::Teamspace {
                     name: String::new(),
                     focus_name: true,
@@ -210,6 +283,7 @@ impl Tackle {
                     }
                     app.open_today();
                 }
+                Ok("filter-dropdown-checked") => app.only_mine = true,
                 Ok("settings") => app.view = View::Settings,
                 Ok("delete-project") => {
                     app.view = View::Settings;
@@ -231,7 +305,10 @@ impl Tackle {
                     });
                 }
                 Ok("projects") => app.view = View::Projects,
-                Ok("list") => app.view = View::List,
+                Ok("list") => {
+                    app.project = None;
+                    app.view = View::List;
+                }
                 _ => {}
             }
             app
@@ -284,8 +361,12 @@ impl Tackle {
                     pictures: vec![],
                     status,
                     priority: Priority::Medium,
-                    assignee: String::new(),
-                    label: String::new(),
+                    assignee: "You".into(),
+                    label: "Feature".into(),
+                    starred: false,
+                    estimate: 3,
+                    cycle: String::new(),
+                    subtasks: vec![],
                 },
                 is_new: true,
                 confirm_delete: false,
@@ -299,20 +380,40 @@ impl Tackle {
             });
         }
     }
-    fn filtered_issues(&self) -> Vec<Issue> {
+    fn filtered_issues(&self) -> Vec<&Issue> {
+        self.filtered_issue_indices()
+            .into_iter()
+            .map(|index| &self.state.issues[index])
+            .collect()
+    }
+    // Keep only indices across toolbar interactions; picture data stays in the workspace.
+    fn filtered_issue_indices(&self) -> Vec<usize> {
         let query = self.search.to_lowercase();
         let now = chrono::Local::now();
+        let projects: std::collections::HashMap<_, _> = self
+            .state
+            .projects
+            .iter()
+            .filter(|p| {
+                p.teamspace_id == self.teamspace
+                    && (self.view == View::Today || self.project.is_none_or(|id| p.id == id))
+            })
+            .map(|p| (p.id, p))
+            .collect();
         self.state
             .issues
             .iter()
-            .filter(|i| {
-                let Some(p) = self.state.projects.iter().find(|p| p.id == i.project_id) else {
+            .enumerate()
+            .filter(|(_, i)| {
+                let Some(p) = projects.get(&i.project_id) else {
                     return false;
                 };
-                p.teamspace_id == self.teamspace
-                    && (self.view == View::Today || self.project.is_none_or(|id| p.id == id))
-                    && (self.view != View::Today || i.is_in_today(&now))
+                (self.view != View::Today || i.is_in_today(&now))
                     && self.priority.is_none_or(|priority| i.priority == priority)
+                    && self
+                        .label_filter
+                        .as_ref()
+                        .is_none_or(|label| &i.label == label)
                     && (!self.only_mine || i.assignee == "You")
                     && (query.is_empty()
                         || format!(
@@ -322,7 +423,7 @@ impl Tackle {
                         .to_lowercase()
                         .contains(&query))
             })
-            .cloned()
+            .map(|(index, _)| index)
             .collect()
     }
     fn select_project(&mut self, id: Option<u64>) {
@@ -331,6 +432,7 @@ impl Tackle {
         self.search.clear();
         self.priority = None;
         self.only_mine = false;
+        self.label_filter = None;
         if matches!(self.view, View::Projects | View::Settings | View::Today) {
             self.view = View::Board;
         }
@@ -446,78 +548,350 @@ impl Tackle {
     }
     fn sidebar(&mut self, ctx: &egui::Context) {
         egui::SidePanel::left("sidebar")
-            .exact_width(216.0)
+            .exact_width(244.0)
             .resizable(false)
-            .frame(
-                Frame::new()
-                    .fill(SIDEBAR)
-                    .inner_margin(Margin::symmetric(12, 18))
-                    .stroke(Stroke::new(1.0_f32, BORDER)),
-            )
+            .frame(Frame::new().fill(SIDEBAR).inner_margin(0))
             .show(ctx, |ui| {
-                ui.horizontal(|ui| {
-                    ui.add_space(5.0);
-                    logo(ui, 23.0);
-                    ui.add_space(4.0);
-                    ui.label(RichText::new("Tackle").size(17.0).strong());
-                });
-                ui.add_space(21.0);
-                match workspace_switcher::show(ui, &self.state, self.teamspace) {
-                    Some(workspace_switcher::Action::Select(id)) => {
-                        let settings_open = self.view == View::Settings;
-                        let today_open = self.view == View::Today;
-                        self.teamspace = id;
-                        self.select_project(
-                            self.state
-                                .projects
-                                .iter()
-                                .find(|p| p.teamspace_id == id)
-                                .map(|p| p.id),
-                        );
-                        if settings_open {
-                            self.view = View::Settings;
-                        } else if today_open {
+                ui.spacing_mut().item_spacing.y = 0.0;
+                let (title, _) = ui.allocate_exact_size(
+                    Vec2::new(ui.available_width(), HEADER_HEIGHT),
+                    egui::Sense::hover(),
+                );
+                let inset = window_controls_inset(ctx);
+                let drag = ui.interact(
+                    title,
+                    Id::new("sidebar_title_drag"),
+                    egui::Sense::click_and_drag(),
+                );
+                titlebar_drag(ctx, &drag);
+                ui.interact(
+                    title,
+                    Id::new("sidebar_header_bounds"),
+                    egui::Sense::hover(),
+                );
+                ui.scope_builder(
+                    egui::UiBuilder::new()
+                        .max_rect(header_content_rect(
+                            ctx,
+                            egui::Rect::from_min_max(
+                                title.min + Vec2::new(14.0 + inset, 0.0),
+                                title.max - Vec2::new(14.0, 0.0),
+                            ),
+                        ))
+                        .layout(Layout::left_to_right(Align::Center)),
+                    |ui| {
+                        let logo = logo(ui, 24.0);
+                        ui.interact(logo.rect, Id::new("sidebar_logo"), egui::Sense::hover());
+                        ui.label(RichText::new("Tackle").font(design::semibold(14.0)));
+                        design::mono_pill(ui, "v1.0", MUTED);
+                    },
+                );
+                ui.advance_cursor_after_rect(title);
+                design::hairline(ui.painter(), title.left_bottom(), title.right_bottom());
+                Frame::new()
+                    .inner_margin(Margin::symmetric(12, 12))
+                    .show(ui, |ui| {
+                        match workspace_switcher::show(ui, &self.state, self.teamspace) {
+                            Some(workspace_switcher::Action::Select(id)) => {
+                                let settings_open = self.view == View::Settings;
+                                let today_open = self.view == View::Today;
+                                self.teamspace = id;
+                                self.select_project(
+                                    self.state
+                                        .projects
+                                        .iter()
+                                        .find(|p| p.teamspace_id == id)
+                                        .map(|p| p.id),
+                                );
+                                if settings_open {
+                                    self.view = View::Settings;
+                                } else if today_open {
+                                    self.open_today();
+                                }
+                            }
+                            Some(workspace_switcher::Action::Create) => {
+                                self.show_dialog(Dialog::Teamspace {
+                                    name: String::new(),
+                                    focus_name: true,
+                                })
+                            }
+                            None => {}
+                        }
+
+                        ui.add_space(8.0);
+                        ui.horizontal(|ui| {
+                            if design::action_button(ui, Icon::Compose, "New issue", "N", 180.0)
+                                .clicked()
+                            {
+                                self.new_issue(self.new_issue_status());
+                            }
+                            if design::action_button(ui, Icon::Search, "", "", 32.0)
+                                .on_hover_text("Search · ⌘K")
+                                .clicked()
+                            {
+                                self.focus_search = true;
+                                if matches!(self.view, View::Projects | View::Settings) {
+                                    self.view = View::Board;
+                                }
+                            }
+                        });
+                        ui.add_space(20.0);
+                        ui.label(RichText::new("  WORKSPACE").size(10.5).color(SUBTLE));
+                        ui.add_space(10.0);
+                        let current: Vec<_> = self
+                            .state
+                            .issues
+                            .iter()
+                            .filter(|i| {
+                                self.state.projects.iter().any(|p| {
+                                    p.id == i.project_id && p.teamspace_id == self.teamspace
+                                })
+                            })
+                            .collect();
+                        let today_count = current
+                            .iter()
+                            .filter(|i| i.is_in_today(&chrono::Local::now()))
+                            .count();
+                        let all_count = current.len();
+                        if nav(
+                            ui,
+                            "today",
+                            "Today",
+                            self.view == View::Today,
+                            Some((Color32::TRANSPARENT, today_count)),
+                        ) {
                             self.open_today();
                         }
-                    }
-                    Some(workspace_switcher::Action::Create) => {
-                        self.show_dialog(Dialog::Teamspace {
-                            name: String::new(),
-                            focus_name: true,
+                        if nav(
+                            ui,
+                            "issues",
+                            "All issues",
+                            self.project.is_none() && matches!(self.view, View::Board | View::List),
+                            Some((Color32::TRANSPARENT, all_count)),
+                        ) {
+                            self.select_project(None);
+                        }
+                        if nav(
+                            ui,
+                            "projects",
+                            "Projects",
+                            self.view == View::Projects,
+                            None,
+                        ) {
+                            self.view = View::Projects;
+                        }
+                        ui.add_space(23.0);
+                        ui.horizontal(|ui| {
+                            ui.add_space(5.0);
+                            ui.label(RichText::new("PROJECTS").size(10.5).color(SUBTLE));
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                if icon_button(ui, Icon::Plus, "Create project").clicked() {
+                                    if self.teamspace == 0 {
+                                        self.show_dialog(Dialog::Teamspace {
+                                            name: String::new(),
+                                            focus_name: true,
+                                        });
+                                    } else {
+                                        self.show_dialog(Dialog::Project {
+                                            name: String::new(),
+                                            key: String::new(),
+                                            description: String::new(),
+                                            color: 0,
+                                        });
+                                    }
+                                }
+                            });
+                        });
+                        let teamspace = self.teamspace;
+                        let counts = self.state.issue_counts_by_project();
+                        let mut selected = None;
+                        egui::ScrollArea::vertical()
+                            .id_salt("sidebar_projects")
+                            .max_height((ui.available_height() - 136.0).max(40.0))
+                            .show(ui, |ui| {
+                                for p in self
+                                    .state
+                                    .projects
+                                    .iter()
+                                    .filter(|p| p.teamspace_id == teamspace)
+                                {
+                                    let count = counts
+                                        .get(&p.id)
+                                        .map_or(0, |count| count.total - count.done);
+                                    if nav(
+                                        ui,
+                                        "project",
+                                        &p.name,
+                                        self.project == Some(p.id)
+                                            && matches!(self.view, View::Board | View::List),
+                                        Some((COLORS[p.color % 6], count)),
+                                    ) {
+                                        selected = Some(p.id);
+                                    }
+                                }
+                            });
+                        if let Some(id) = selected {
+                            self.select_project(Some(id));
+                        }
+                    });
+                ui.with_layout(Layout::bottom_up(Align::LEFT), |ui| {
+                    Frame::new()
+                        .inner_margin(Margin {
+                            left: 14,
+                            right: 14,
+                            top: 14,
+                            bottom: 22,
                         })
-                    }
-                    None => {}
+                        .show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                personal_avatar(ui);
+                                ui.vertical(|ui| {
+                                    ui.spacing_mut().item_spacing.y = 0.0;
+                                    ui.label(RichText::new("Personal workspace").size(12.0));
+                                    ui.label(
+                                        RichText::new("Saved on this Mac").size(10.5).color(SUBTLE),
+                                    );
+                                });
+                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                    if settings::button(ui, self.view == View::Settings) {
+                                        self.view = View::Settings;
+                                        self.settings_message.clear();
+                                    }
+                                });
+                            });
+                        });
+                    ui.separator();
+                    Frame::new()
+                        .inner_margin(Margin::symmetric(16, 10))
+                        .show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                design::mono_pill(ui, "N", MUTED);
+                                if ui
+                                    .add(
+                                        egui::Button::new(
+                                            RichText::new("New issue").size(11.0).color(MUTED),
+                                        )
+                                        .frame(false),
+                                    )
+                                    .clicked()
+                                {
+                                    self.new_issue(self.new_issue_status());
+                                }
+                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                    if ui
+                                        .add(
+                                            egui::Button::new(
+                                                RichText::new("Search").size(11.0).color(MUTED),
+                                            )
+                                            .frame(false),
+                                        )
+                                        .clicked()
+                                    {
+                                        self.focus_search = true;
+                                    }
+                                    design::mono_pill(ui, "⌘K", MUTED);
+                                });
+                            });
+                        });
+                    ui.separator();
+                });
+            });
+    }
+    fn header(&mut self, ui: &mut egui::Ui) {
+        let team = self
+            .state
+            .teamspaces
+            .iter()
+            .find(|t| t.id == self.teamspace)
+            .map_or("Workspace", |t| t.name.as_str())
+            .to_owned();
+        let project = self
+            .state
+            .projects
+            .iter()
+            .find(|p| Some(p.id) == self.project)
+            .cloned();
+        let title = match self.view {
+            View::Projects => "Projects",
+            View::Today => "Today",
+            _ => project.as_ref().map_or("All issues", |p| p.name.as_str()),
+        };
+        let (rect, _) = ui.allocate_exact_size(
+            Vec2::new(ui.available_width(), HEADER_HEIGHT),
+            egui::Sense::hover(),
+        );
+        ui.painter().rect_filled(rect, 0, mix(BG, SIDEBAR, 0.5));
+        let drag = ui.interact(
+            rect,
+            Id::new("main_title_drag"),
+            egui::Sense::click_and_drag(),
+        );
+        titlebar_drag(ui.ctx(), &drag);
+        ui.interact(rect, Id::new("main_header_bounds"), egui::Sense::hover());
+        let inset = if self.sidebar_open {
+            0.0
+        } else {
+            window_controls_inset(ui.ctx())
+        };
+        ui.scope_builder(
+            egui::UiBuilder::new()
+                .max_rect(header_content_rect(
+                    ui.ctx(),
+                    egui::Rect::from_min_max(
+                        rect.min + Vec2::new(20.0 + inset, 0.0),
+                        rect.max - Vec2::new(20.0, 0.0),
+                    ),
+                ))
+                .layout(Layout::left_to_right(Align::Center)),
+            |ui| {
+                if icon_button(ui, Icon::Sidebar, "Toggle sidebar").clicked() {
+                    self.sidebar_open = !self.sidebar_open;
                 }
-                ui.add_space(20.0);
-                ui.label(RichText::new("  Workspace").size(10.0).color(MUTED));
-                ui.add_space(5.0);
-                if nav(ui, "today", "Today", self.view == View::Today, None) {
-                    self.open_today();
-                }
-                if nav(
-                    ui,
-                    "issues",
-                    "All issues",
-                    self.project.is_none() && matches!(self.view, View::Board | View::List),
-                    None,
-                ) {
-                    self.select_project(None);
-                }
-                if nav(
-                    ui,
-                    "projects",
-                    "Projects",
-                    self.view == View::Projects,
-                    None,
-                ) {
+                ui.label(RichText::new("/").color(SUBTLE));
+                icon(ui, Icon::Projects, SUBTLE, 14.0);
+                if ui
+                    .add(
+                        egui::Button::new(RichText::new(team).size(13.0).color(MUTED)).frame(false),
+                    )
+                    .clicked()
+                {
                     self.view = View::Projects;
                 }
-                ui.add_space(20.0);
-                ui.horizontal(|ui| {
-                    ui.add_space(5.0);
-                    ui.label(RichText::new("Projects").size(10.0).color(MUTED));
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if icon_button(ui, Icon::Plus, "Create project").clicked() {
+                ui.label(RichText::new("/").color(SUBTLE));
+                design::color_dot(
+                    ui,
+                    project.as_ref().map_or(ACCENT, |p| COLORS[p.color % 6]),
+                    10.0,
+                );
+                let project_title = ui.label(RichText::new(title).font(design::semibold(13.0)));
+                ui.interact(
+                    project_title.rect,
+                    Id::new("header_project_title"),
+                    egui::Sense::hover(),
+                );
+                if self.view != View::Projects {
+                    design::mono_pill(
+                        ui,
+                        if self.view == View::Today {
+                            "DAY"
+                        } else {
+                            project.as_ref().map_or("ALL", |p| p.key.as_str())
+                        },
+                        MUTED,
+                    );
+                }
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    let action = primary(
+                        ui,
+                        if self.view == View::Projects {
+                            "+  New project"
+                        } else {
+                            "+  New issue"
+                        },
+                    );
+                    ui.interact(action.rect, Id::new("header_action"), egui::Sense::hover());
+                    if action.clicked() {
+                        if self.view == View::Projects {
                             if self.teamspace == 0 {
                                 self.show_dialog(Dialog::Teamspace {
                                     name: String::new(),
@@ -531,185 +905,122 @@ impl Tackle {
                                     color: 0,
                                 });
                             }
-                        }
-                    });
-                });
-                let current_teamspace = self.teamspace;
-                egui::ScrollArea::vertical()
-                    .id_salt("sidebar_projects")
-                    .max_height((ui.available_height() - 138.0).max(45.0))
-                    .show(ui, |ui| {
-                        for p in self
-                            .state
-                            .projects
-                            .clone()
-                            .iter()
-                            .filter(|p| p.teamspace_id == current_teamspace)
-                        {
-                            let count = self
-                                .state
-                                .issues
-                                .iter()
-                                .filter(|i| i.project_id == p.id && i.status != Status::Done)
-                                .count();
-                            if nav(
-                                ui,
-                                "project",
-                                &p.name,
-                                self.project == Some(p.id)
-                                    && matches!(self.view, View::Board | View::List),
-                                Some((COLORS[p.color % 6], count)),
-                            ) {
-                                self.select_project(Some(p.id));
-                            }
-                        }
-                    });
-                ui.with_layout(Layout::bottom_up(Align::LEFT), |ui| {
-                    ui.horizontal(|ui| {
-                        avatar(ui, "You", 28.0);
-                        ui.vertical(|ui| {
-                            ui.spacing_mut().item_spacing.y = 3.0;
-                            ui.label(RichText::new("Personal workspace").size(10.5));
-                            ui.label(RichText::new("Saved on this Mac").size(9.0).color(MUTED));
-                        });
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if settings::button(ui, self.view == View::Settings) {
-                                self.view = View::Settings;
-                                self.settings_message.clear();
-                            }
-                        });
-                    });
-                    ui.add_space(12.0);
-                    ui.separator();
-                    ui.add_space(10.0);
-                    ui.horizontal(|ui| {
-                        pill(ui, "N", MUTED, CARD);
-                        ui.label(RichText::new("New issue").size(9.0).color(MUTED));
-                        ui.add_space(6.0);
-                        pill(ui, "⌘ K", MUTED, CARD);
-                        ui.label(RichText::new("Search").size(9.0).color(MUTED));
-                    });
-                    ui.add_space(10.0);
-                });
-            });
-    }
-    fn header(&mut self, ui: &mut egui::Ui) {
-        let team = self
-            .state
-            .teamspaces
-            .iter()
-            .find(|t| t.id == self.teamspace)
-            .map_or("Teamspace", |t| t.name.as_str())
-            .to_owned();
-        let project = self
-            .state
-            .projects
-            .iter()
-            .find(|p| Some(p.id) == self.project)
-            .cloned();
-        ui.horizontal(|ui| {
-            icon(ui, Icon::Projects, MUTED, 13.0);
-            ui.label(RichText::new(team).size(10.5).color(MUTED));
-            ui.label(
-                RichText::new(" / ")
-                    .size(11.0)
-                    .color(mix(BORDER, TEXT, 0.12)),
-            );
-            ui.label(
-                RichText::new(if self.view == View::Projects {
-                    "Projects"
-                } else if self.view == View::Today {
-                    "Today"
-                } else {
-                    project.as_ref().map_or("All issues", |p| p.name.as_str())
-                })
-                .size(10.5),
-            );
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if primary(
-                    ui,
-                    if self.view == View::Projects {
-                        "+  New project"
-                    } else {
-                        "+  New issue"
-                    },
-                )
-                .clicked()
-                {
-                    if self.view == View::Projects {
-                        if self.teamspace == 0 {
-                            self.show_dialog(Dialog::Teamspace {
-                                name: String::new(),
-                                focus_name: true,
-                            });
                         } else {
-                            self.show_dialog(Dialog::Project {
-                                name: String::new(),
-                                key: String::new(),
-                                description: String::new(),
-                                color: 0,
-                            });
+                            self.new_issue(self.new_issue_status());
                         }
-                    } else {
-                        self.new_issue(self.new_issue_status());
                     }
-                }
-            });
-        });
-        ui.add_space(6.0);
-        ui.separator();
-        if self.view == View::Projects {
-            ui.add_space(10.0);
-            ui.label(RichText::new("Projects").size(23.0).strong());
-            ui.add_space(8.0);
-        }
+                    if rect.width() > 820.0 {
+                        let engine = Frame::new()
+                            .fill(mix(BG, TEXT, 0.025))
+                            .stroke(Stroke::new(1.0_f32, BORDER))
+                            .corner_radius(6)
+                            .inner_margin(Margin::symmetric(10, 6))
+                            .show(ui, |ui| {
+                                if window_controls_inset(ui.ctx()) > 0.0 {
+                                    ui.spacing_mut().interact_size.y = 18.0;
+                                }
+                                ui.horizontal(|ui| {
+                                    ui.label(
+                                        RichText::new("0ms latency")
+                                            .monospace()
+                                            .size(10.5)
+                                            .color(MUTED),
+                                    );
+                                    ui.label(RichText::new("·").color(SUBTLE));
+                                    ui.label(
+                                        RichText::new("Local-first Engine").size(11.5).color(MUTED),
+                                    );
+                                    design::color_dot(ui, COLORS[1], 6.0);
+                                });
+                            });
+                        ui.interact(
+                            engine.response.rect,
+                            Id::new("header_engine"),
+                            egui::Sense::hover(),
+                        );
+                    }
+                });
+            },
+        );
+        ui.advance_cursor_after_rect(rect);
+        design::hairline(ui.painter(), rect.left_bottom(), rect.right_bottom());
     }
     fn toolbar(&mut self, ui: &mut egui::Ui, count: usize) {
-        ui.allocate_ui_with_layout(
-            Vec2::new(ui.available_width(), 34.0),
-            Layout::left_to_right(Align::Center),
+        let (rect, _) =
+            ui.allocate_exact_size(Vec2::new(ui.available_width(), 44.0), egui::Sense::hover());
+        ui.interact(rect, Id::new("toolbar_bounds"), egui::Sense::hover());
+        ui.scope_builder(
+            egui::UiBuilder::new()
+                .max_rect(rect.shrink2(Vec2::new(20.0, 0.0)))
+                .layout(Layout::left_to_right(Align::Center)),
             |ui| {
-                ui.spacing_mut().item_spacing.x = 3.0;
-                if self.view == View::Today {
-                    design::tab(ui, Icon::Calendar, "Today", true);
-                    ui.label(
-                        RichText::new(chrono::Local::now().format("%a, %d %b").to_string())
-                            .size(10.0)
-                            .color(MUTED),
-                    )
-                    .on_hover_text("Active issues across this workspace, plus items completed today in your Mac's local timezone.");
-                } else {
-                    if design::tab(ui, Icon::Board, "Board", self.view == View::Board) {
-                        self.view = View::Board;
+                ui.spacing_mut().item_spacing.x = 6.0;
+                Frame::new()
+                    .fill(Color32::from_rgb(6, 7, 10))
+                    .stroke(Stroke::new(1.0_f32, BORDER))
+                    .corner_radius(8)
+                    .inner_margin(3)
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 2.0;
+                            if self.view == View::Today {
+                                design::tab(ui, Icon::Calendar, "Today", true);
+                            } else {
+                                if design::tab(ui, Icon::Board, "Board", self.view == View::Board) {
+                                    self.view = View::Board;
+                                }
+                                if design::tab(ui, Icon::List, "List", self.view == View::List) {
+                                    self.view = View::List;
+                                }
+                            }
+                        });
+                    });
+                ui.add_space(6.0);
+                design::mono_pill(
+                    ui,
+                    &format!("{count} issues"),
+                    Color32::from_rgb(203, 213, 225),
+                );
+                if rect.width() > 1000.0 {
+                    ui.add_space(6.0);
+                    if design::filter_tab(ui, "All", None, self.label_filter.is_none()) {
+                        self.label_filter = None;
                     }
-                    if design::tab(ui, Icon::List, "List", self.view == View::List) {
-                        self.view = View::List;
+                    for label in ["Design", "Feature", "Improvement", "Docs"] {
+                        if design::filter_tab(
+                            ui,
+                            label,
+                            Some(label_color(label)),
+                            self.label_filter.as_deref() == Some(label),
+                        ) {
+                            self.label_filter = Some(label.into());
+                        }
                     }
                 }
-                ui.add_space(8.0);
-                pill(ui, &format!("{count} issues"), MUTED, CARD);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    let width = if rect.width() > 1000.0 { 255.0 } else { 190.0 };
                     let (search_rect, _) =
-                        ui.allocate_exact_size(Vec2::new(180.0, 27.0), egui::Sense::hover());
-                    ui.painter().rect_filled(search_rect, 5, SIDEBAR);
+                        ui.allocate_exact_size(Vec2::new(width, 28.0), egui::Sense::hover());
+                    ui.painter()
+                        .rect_filled(search_rect, 6, Color32::from_rgb(6, 8, 11));
                     ui.painter().rect_stroke(
                         search_rect,
-                        5,
+                        6,
                         Stroke::new(1.0_f32, BORDER),
                         egui::StrokeKind::Inside,
                     );
                     ui.scope_builder(
                         egui::UiBuilder::new()
-                            .max_rect(search_rect.shrink2(Vec2::new(8.0, 4.0)))
+                            .max_rect(search_rect.shrink2(Vec2::new(10.0, 3.0)))
                             .layout(Layout::left_to_right(Align::Center)),
                         |ui| {
-                            icon(ui, Icon::Search, MUTED, 12.0);
+                            icon(ui, Icon::Search, SUBTLE, 14.0);
                             let response = ui.add(
                                 egui::TextEdit::singleline(&mut self.search)
                                     .id(Id::new("search"))
-                                    .font(FontId::proportional(10.5))
-                                    .hint_text("Search issues…")
-                                    .desired_width(142.0)
+                                    .font(FontId::proportional(12.0))
+                                    .hint_text(RichText::new("Search issues...").color(SUBTLE))
+                                    .desired_width(width - 40.0)
                                     .frame(false)
                                     .margin(Vec2::ZERO),
                             );
@@ -719,59 +1030,119 @@ impl Tackle {
                             }
                         },
                     );
-                    ui.add_space(9.0);
-                    ui.menu_button(
-                        if self.priority.is_some() || self.only_mine {
-                            "Filter · Active"
-                        } else {
-                            "Filter"
-                        },
-                        |ui| {
+                    ui.add_space(8.0);
+                    let filter = if self.only_mine {
+                        "Assigned to me".into()
+                    } else {
+                        format!(
+                            "Filter: {}",
+                            self.priority.map_or("All Priorities", |p| p.label())
+                        )
+                    };
+                    let filter_button = ui
+                        .scope(|ui| {
+                            ui.spacing_mut().button_padding = Vec2::new(10.0, 6.0);
+                            ui.add(egui::Button::new(
+                                RichText::new(format!("{filter}    "))
+                                    .size(11.5)
+                                    .color(TEXT),
+                            ))
+                        })
+                        .inner;
+                    design::draw(
+                        ui.painter(),
+                        egui::Rect::from_center_size(
+                            filter_button.rect.right_center() - Vec2::new(11.0, 0.0),
+                            Vec2::splat(11.0),
+                        ),
+                        Icon::ChevronDown,
+                        MUTED,
+                    );
+                    ui.interact(
+                        filter_button.rect,
+                        Id::new("issue_filter"),
+                        egui::Sense::hover(),
+                    );
+                    egui::Popup::menu(&filter_button)
+                        .frame(design::dropdown_frame())
+                        .style(design::dropdown_style)
+                        .show(|ui| {
                             ui.set_min_width(170.0);
-                            ui.label(RichText::new("PRIORITY").size(9.0).color(MUTED));
+                            ui.label(
+                                RichText::new("PRIORITY")
+                                    .monospace()
+                                    .size(10.0)
+                                    .color(SUBTLE),
+                            );
                             ui.selectable_value(&mut self.priority, None, "All priorities");
                             for p in Priority::ALL {
                                 ui.selectable_value(&mut self.priority, Some(p), p.label());
                             }
                             ui.separator();
-                            ui.checkbox(&mut self.only_mine, "Assigned to me");
+                            ui.scope(|ui| {
+                                // Menu styling hides inactive borders; retain the checkbox outline.
+                                ui.spacing_mut().icon_width = 14.0;
+                                ui.spacing_mut().icon_width_inner = 8.0;
+                                ui.spacing_mut().icon_spacing = 8.0;
+                                let checked = self.only_mine;
+                                let widgets = &mut ui.visuals_mut().widgets;
+                                for state in [
+                                    &mut widgets.inactive,
+                                    &mut widgets.hovered,
+                                    &mut widgets.active,
+                                ] {
+                                    state.corner_radius = CornerRadius::same(3);
+                                    state.bg_fill = if checked { ACCENT } else { BG };
+                                    state.bg_stroke =
+                                        Stroke::new(1.0_f32, if checked { ACCENT } else { MUTED });
+                                    state.fg_stroke = Stroke::new(1.4_f32, TEXT);
+                                    state.expansion = 0.0;
+                                }
+                                ui.horizontal(|ui| {
+                                    ui.add_space(9.0);
+                                    ui.checkbox(
+                                        &mut self.only_mine,
+                                        RichText::new("Assigned to me").size(12.0),
+                                    );
+                                });
+                            });
+                            if rect.width() <= 1000.0 {
+                                ui.separator();
+                                ui.selectable_value(&mut self.label_filter, None, "All labels");
+                                for label in ["Design", "Feature", "Improvement", "Docs"] {
+                                    ui.selectable_value(
+                                        &mut self.label_filter,
+                                        Some(label.into()),
+                                        label,
+                                    );
+                                }
+                            }
                             if ui.button("Clear filters").clicked() {
                                 self.priority = None;
                                 self.only_mine = false;
+                                self.label_filter = None;
                                 self.search.clear();
                                 ui.close();
                             }
-                        },
-                    );
+                        });
                 });
             },
         );
-        ui.separator();
-        ui.add_space(8.0);
+        design::hairline(ui.painter(), rect.left_bottom(), rect.right_bottom());
     }
-    fn board(&mut self, ui: &mut egui::Ui, issues: &[Issue]) {
-        let statuses = if self.view == View::Today {
-            &Status::TODAY[..]
-        } else {
-            &Status::ALL[..]
-        };
-        let actions = board::show(
-            ui,
-            &mut self.board_state,
-            issues,
-            &self.state.projects,
-            statuses,
-        );
+    fn apply_issue_actions(&mut self, actions: Vec<IssueAction>) {
         for action in actions {
             match action {
-                board::Action::Open(draft) => self.show_dialog(Dialog::Issue {
-                    draft,
+                IssueAction::Open(draft) => self.show_dialog(Dialog::Issue {
+                    draft: *draft,
                     is_new: false,
                     confirm_delete: false,
                 }),
-                board::Action::New(status) => self.new_issue(status),
-                board::Action::Move { id, status, before } => {
-                    if let Err(error) = self.move_card(id, status, before) {
+                IssueAction::New(status) => self.new_issue(status),
+                IssueAction::Move { id, status, before } => {
+                    let result = self.move_card(id, status, before);
+                    self.board_state.finish_drop(result.is_ok());
+                    if let Err(error) = result {
                         self.error = error;
                     }
                 }
@@ -786,193 +1157,13 @@ impl Tackle {
         if next.move_issue(id, status, before)? {
             self.repo.save(&next)?;
             self.state = next;
-            self.board_state.landed = Some((id, std::time::Instant::now()));
         }
         Ok(())
     }
-    fn list(&mut self, ui: &mut egui::Ui, issues: &[Issue]) {
-        if issues.is_empty() {
-            self.empty_state(ui);
-            return;
-        }
-        egui::ScrollArea::vertical().show(ui, |ui| {
-            for status in Status::ALL {
-                let group: Vec<_> = issues.iter().filter(|i| i.status == status).collect();
-                if group.is_empty() {
-                    continue;
-                }
-                ui.add_space(8.0);
-                ui.horizontal(|ui| {
-                    status_dot(ui, status);
-                    ui.label(RichText::new(status.label()).strong().size(12.0));
-                    ui.label(
-                        RichText::new(format!("{}", group.len()))
-                            .color(MUTED)
-                            .size(11.0),
-                    );
-                });
-                ui.add_space(8.0);
-                for i in group {
-                    let (rect, response) = ui.allocate_exact_size(
-                        Vec2::new(ui.available_width(), 49.0),
-                        egui::Sense::click(),
-                    );
-                    if response.hovered() {
-                        ui.painter().rect_filled(rect, 5, CARD);
-                    }
-                    ui.scope_builder(
-                        egui::UiBuilder::new()
-                            .max_rect(rect.shrink2(Vec2::new(12.0, 0.0)))
-                            .layout(Layout::left_to_right(Align::Center)),
-                        |ui| {
-                            design::priority(ui, i.priority);
-                            ui.add_space(4.0);
-                            let key = self
-                                .state
-                                .projects
-                                .iter()
-                                .find(|p| p.id == i.project_id)
-                                .map_or("", |p| p.key.as_str());
-                            ui.add_sized(
-                                [68.0, 20.0],
-                                egui::Label::new(
-                                    RichText::new(format!("{}-{}", key, i.number))
-                                        .size(11.0)
-                                        .color(MUTED),
-                                ),
-                            );
-                            ui.label(RichText::new(&i.title).size(13.0));
-                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                avatar(ui, &i.assignee, 23.0);
-                                if !i.label.is_empty() {
-                                    badge(ui, &i.label);
-                                }
-                            });
-                        },
-                    );
-                    ui.painter().line_segment(
-                        [rect.left_bottom(), rect.right_bottom()],
-                        Stroke::new(0.5_f32, BORDER),
-                    );
-                    if response.clicked() {
-                        self.show_dialog(Dialog::Issue {
-                            draft: i.clone(),
-                            is_new: false,
-                            confirm_delete: false,
-                        });
-                    }
-                }
-                ui.add_space(18.0);
-            }
-        });
-    }
-    fn empty_state(&mut self, ui: &mut egui::Ui) {
-        ui.add_space(65.0);
-        ui.vertical_centered(|ui| {
-            ui.label(RichText::new("+").size(38.0).color(ACCENT));
-            ui.add_space(12.0);
-            ui.label(
-                RichText::new("A little space for your next big idea")
-                    .size(18.0)
-                    .strong(),
-            );
-            ui.add_space(7.0);
-            ui.label(
-                RichText::new("Create an issue, or adjust your search and filters.").color(MUTED),
-            );
-            ui.add_space(18.0);
-            if primary(ui, "+  Create issue").clicked() {
-                self.new_issue(self.new_issue_status());
-            }
-        });
-    }
     fn projects(&mut self, ui: &mut egui::Ui) {
-        let projects: Vec<_> = self
-            .state
-            .projects
-            .iter()
-            .filter(|p| p.teamspace_id == self.teamspace)
-            .cloned()
-            .collect();
-        if projects.is_empty() {
-            ui.add_space(45.0);
-            ui.vertical_centered(|ui| {
-                ui.label(
-                    RichText::new("Make room for something great.")
-                        .size(22.0)
-                        .strong(),
-                );
-                ui.add_space(10.0);
-                ui.label(
-                    RichText::new("Create a project to start organizing your issues.").color(MUTED),
-                );
-            });
+        if let Some(id) = project_overview::show(ui, &self.state, self.teamspace) {
+            self.select_project(Some(id));
         }
-        egui::ScrollArea::vertical().show(ui, |ui| {
-            for p in projects {
-                let all = self
-                    .state
-                    .issues
-                    .iter()
-                    .filter(|i| i.project_id == p.id)
-                    .count();
-                let done = self
-                    .state
-                    .issues
-                    .iter()
-                    .filter(|i| i.project_id == p.id && i.status == Status::Done)
-                    .count();
-                let frame = Frame::new()
-                    .fill(CARD)
-                    .stroke(Stroke::new(1.0_f32, BORDER))
-                    .corner_radius(9)
-                    .inner_margin(17);
-                let inner = frame.show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    ui.horizontal(|ui| {
-                        project_mark(ui, COLORS[p.color % 6], 24.0);
-                        ui.add_space(10.0);
-                        ui.vertical(|ui| {
-                            ui.label(RichText::new(&p.name).strong().size(15.0));
-                            ui.add_space(5.0);
-                            ui.label(RichText::new(&p.description).color(MUTED).size(12.0));
-                        });
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            icon(ui, Icon::Arrow, MUTED, 15.0);
-                            ui.label(RichText::new(&p.key).color(MUTED).size(11.0));
-                        });
-                    });
-                    ui.add_space(14.0);
-                    ui.add(
-                        egui::ProgressBar::new(if all == 0 {
-                            0.0
-                        } else {
-                            done as f32 / all as f32
-                        })
-                        .fill(COLORS[p.color % 6])
-                        .desired_height(4.0),
-                    );
-                    ui.add_space(8.0);
-                    ui.label(
-                        RichText::new(format!("{done} of {all} issues completed"))
-                            .color(MUTED)
-                            .size(11.0),
-                    );
-                });
-                if ui
-                    .interact(
-                        inner.response.rect,
-                        Id::new(("project", p.id)),
-                        egui::Sense::click(),
-                    )
-                    .on_hover_cursor(egui::CursorIcon::PointingHand)
-                    .clicked()
-                {
-                    self.select_project(Some(p.id));
-                }
-                ui.add_space(14.0);
-            }
-        });
     }
     fn dialogs(&mut self, ctx: &egui::Context) {
         let Some(mut dialog) = self.dialog.take() else {
@@ -981,20 +1172,21 @@ impl Tackle {
         let mut close = false;
         let mut save = false;
         let mut delete = false;
+        let mut navigate = None;
         let modal_width = match &dialog {
-            Dialog::Issue { .. } => 760.0,
+            Dialog::Issue { .. } => 856.0_f32.min(ctx.content_rect().width() - 32.0),
             Dialog::Project { .. } => 660.0,
             Dialog::Teamspace { .. }
             | Dialog::DeleteWorkspace { .. }
             | Dialog::DeleteProject { .. } => 480.0,
         };
         let response = egui::Modal::new(Id::new("editor"))
-            .backdrop_color(Color32::from_black_alpha(150))
+            .backdrop_color(Color32::from_rgba_unmultiplied(3, 4, 8, 242))
             .frame(
                 Frame::new()
-                    .fill(CARD)
+                    .fill(Color32::from_rgb(14, 16, 24))
                     .stroke(Stroke::new(1.0_f32, BORDER))
-                    .corner_radius(12)
+                    .corner_radius(14)
                     .inner_margin(1)
                     .shadow(egui::epaint::Shadow {
                         offset: [0, 12],
@@ -1087,6 +1279,7 @@ impl Tackle {
                         close |= actions.close;
                         save |= actions.save;
                         delete |= actions.delete;
+                        navigate = actions.navigate;
                     }
                 }
             });
@@ -1099,7 +1292,26 @@ impl Tackle {
         {
             save = true;
         }
-        if delete {
+        if let Some(direction) = navigate {
+            if let Dialog::Issue { draft, .. } = &dialog {
+                match self.commit(|s| s.update_issue(draft.clone())) {
+                    Ok(()) => {
+                        let issues = self.filtered_issues();
+                        if let Some(index) = issues.iter().position(|issue| issue.id == draft.id) {
+                            let next =
+                                (index as i32 + direction).rem_euclid(issues.len() as i32) as usize;
+                            dialog = Dialog::Issue {
+                                draft: (*issues[next]).clone(),
+                                is_new: false,
+                                confirm_delete: false,
+                            };
+                            self.picture_editor.reset();
+                        }
+                    }
+                    Err(error) => self.dialog_error = error,
+                }
+            }
+        } else if delete {
             if let Dialog::Issue { draft, .. } = &dialog {
                 match self.commit(|s| {
                     s.issues.retain(|i| i.id != draft.id);
@@ -1195,18 +1407,17 @@ impl Tackle {
                 self.view = View::List;
             }
         }
-        self.sidebar(ctx);
+        if self.sidebar_open {
+            self.sidebar(ctx);
+        }
         if self.dialog.is_some() || !matches!(self.view, View::Board | View::Today) {
             self.board_state.cancel();
             egui::DragAndDrop::clear_payload(ctx);
         }
         egui::CentralPanel::default()
-            .frame(
-                Frame::new()
-                    .fill(BG)
-                    .inner_margin(Margin::symmetric(24, 15)),
-            )
+            .frame(Frame::new().fill(BG).inner_margin(0))
             .show(ctx, |ui| {
+                ui.spacing_mut().item_spacing.y = 0.0;
                 if !self.error.is_empty() {
                     Frame::new()
                         .fill(Color32::from_rgb(68, 37, 42))
@@ -1226,18 +1437,129 @@ impl Tackle {
                 }
                 self.header(ui);
                 if self.view == View::Projects {
-                    self.projects(ui);
+                    Frame::new()
+                        .inner_margin(Margin::symmetric(24, 28))
+                        .show(ui, |ui| self.projects(ui));
                 } else {
-                    let issues = self.filtered_issues();
-                    self.toolbar(ui, issues.len());
-                    if matches!(self.view, View::Board | View::Today) {
-                        self.board(ui, &issues);
+                    let indices = self.filtered_issue_indices();
+                    self.toolbar(ui, indices.len());
+                    let issues: Vec<_> = indices
+                        .into_iter()
+                        .map(|index| &self.state.issues[index])
+                        .collect();
+                    let actions = if matches!(self.view, View::Board | View::Today) {
+                        let statuses = if self.view == View::Today {
+                            &Status::TODAY[..]
+                        } else {
+                            &Status::ALL[..]
+                        };
+                        Frame::new()
+                            .inner_margin(Margin::symmetric(20, 20))
+                            .show(ui, |ui| {
+                                board::show(
+                                    ui,
+                                    &mut self.board_state,
+                                    &issues,
+                                    &self.state.projects,
+                                    statuses,
+                                )
+                            })
+                            .inner
                     } else {
-                        self.list(ui, &issues);
-                    }
+                        Frame::new()
+                            .inner_margin(Margin::symmetric(24, 16))
+                            .show(ui, |ui| issue_list::show(ui, &issues, &self.state.projects))
+                            .inner
+                    };
+                    self.apply_issue_actions(actions);
                 }
             });
         self.dialogs(ctx);
+        let show_splash = self
+            .splash_until
+            .is_some_and(|until| std::time::Instant::now() < until);
+        if !show_splash {
+            self.splash_until = None;
+        }
+        #[cfg(feature = "snapshots")]
+        let show_splash =
+            show_splash || std::env::var("TACKLE_SNAPSHOT_SCENE").as_deref() == Ok("splash");
+        if show_splash {
+            egui::Area::new(Id::new("launch_splash"))
+                .order(egui::Order::Tooltip)
+                .fixed_pos(ctx.content_rect().min)
+                .show(ctx, |ui| {
+                    let (rect, _) =
+                        ui.allocate_exact_size(ctx.content_rect().size(), egui::Sense::click());
+                    ui.painter().rect_filled(rect, 0, BG);
+                    let texture = brand_texture(ctx);
+                    let mark = egui::Rect::from_center_size(
+                        rect.center() - Vec2::new(0.0, 24.0),
+                        Vec2::splat(96.0),
+                    );
+                    ui.painter().image(
+                        texture.id(),
+                        mark,
+                        egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0)),
+                        Color32::WHITE,
+                    );
+                    ui.painter().text(
+                        rect.center() + Vec2::new(0.0, 52.0),
+                        Align2::CENTER_CENTER,
+                        "Tackle",
+                        design::semibold(26.0),
+                        TEXT,
+                    );
+                });
+            ctx.request_repaint_after(std::time::Duration::from_millis(16));
+        }
+        #[cfg(feature = "snapshots")]
+        if std::env::var("TACKLE_SNAPSHOT_SCENE").as_deref() == Ok("icons") {
+            egui::Window::new("Vector icons · 12 / 16 / 20 / 28 pt")
+                .fixed_pos(egui::pos2(260.0, 90.0))
+                .resizable(false)
+                .collapsible(false)
+                .frame(Frame::new().fill(BG).inner_margin(24).corner_radius(10))
+                .show(ctx, |ui| {
+                    let icons = [
+                        ("Search", Icon::Search),
+                        ("Compose", Icon::Compose),
+                        ("Image", Icon::Image),
+                        ("Sidebar", Icon::Sidebar),
+                        ("Star", Icon::Star),
+                        ("Up", Icon::ChevronUp),
+                        ("Down", Icon::ChevronDown),
+                        ("Board", Icon::Board),
+                        ("List", Icon::List),
+                        ("Projects", Icon::Projects),
+                        ("Plus", Icon::Plus),
+                        ("Arrow", Icon::Arrow),
+                        ("Person", Icon::Person),
+                        ("Close", Icon::Close),
+                        ("Trash", Icon::Trash),
+                        ("Calendar", Icon::Calendar),
+                        ("Settings", Icon::Settings),
+                        ("Copy", Icon::Copy),
+                    ];
+                    egui::Grid::new("icon_review")
+                        .spacing(Vec2::new(20.0, 24.0))
+                        .show(ui, |ui| {
+                            for (index, (name, glyph)) in icons.iter().enumerate() {
+                                ui.vertical(|ui| {
+                                    ui.label(*name);
+                                    ui.horizontal(|ui| {
+                                        for size in [12.0, 16.0, 20.0, 28.0] {
+                                            icon(ui, *glyph, TEXT, size);
+                                        }
+                                    });
+                                });
+                                if index % 4 == 3 {
+                                    ui.end_row();
+                                }
+                            }
+                        });
+                });
+        }
         if self.view == View::Today {
             let now = chrono::Local::now();
             let refresh = now
@@ -1254,21 +1576,47 @@ impl Tackle {
         #[cfg(feature = "snapshots")]
         if let Some(path) = std::env::var_os("TACKLE_SNAPSHOT_TO") {
             self.snapshot_frames += 1;
-            if self.snapshot_frames == 12 {
-                ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(Default::default()));
+            let sequence = std::env::var_os("TACKLE_SNAPSHOT_SEQUENCE").is_some();
+            if (sequence && self.snapshot_frames <= 75) || (!sequence && self.snapshot_frames == 12)
+            {
+                ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(egui::UserData::new(
+                    self.snapshot_frames,
+                )));
             }
             for event in ctx.input(|i| i.events.clone()) {
-                if let egui::Event::Screenshot { image, .. } = event {
-                    let pixels: Vec<u8> = image.pixels.iter().flat_map(|p| p.to_array()).collect();
+                if let egui::Event::Screenshot {
+                    image, user_data, ..
+                } = event
+                {
+                    let frame = user_data
+                        .data
+                        .as_ref()
+                        .and_then(|data| data.downcast_ref::<usize>())
+                        .copied()
+                        .unwrap_or(self.snapshot_frames);
+                    let output = if sequence {
+                        let directory = std::path::PathBuf::from(&path);
+                        std::fs::create_dir_all(&directory).expect("create sequence directory");
+                        directory.join(format!("{frame:03}.png"))
+                    } else {
+                        std::path::PathBuf::from(&path)
+                    };
+                    let pixels: Vec<u8> = image
+                        .pixels
+                        .iter()
+                        .flat_map(|pixel| pixel.to_array())
+                        .collect();
                     image::save_buffer(
-                        &path,
+                        output,
                         &pixels,
                         image.size[0] as u32,
                         image.size[1] as u32,
                         image::ColorType::Rgba8,
                     )
                     .expect("save renderer snapshot");
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                    if !sequence || frame >= 75 {
+                        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                    }
                 }
             }
             ctx.request_repaint_after(std::time::Duration::from_millis(16));
@@ -1286,23 +1634,67 @@ impl eframe::App for Tackle {
         );
         #[cfg(feature = "snapshots")]
         {
-            if std::env::var("TACKLE_SNAPSHOT_SCENE").as_deref() == Ok("workspace") {
-                if let Some(row) = ctx.read_response(Id::new("workspace_switch")) {
-                    let pos = row.rect.center();
-                    if self.snapshot_frames == 3 || self.snapshot_frames == 4 {
+            let dropdown_scene = std::env::var("TACKLE_SNAPSHOT_SCENE").unwrap_or_default();
+            if dropdown_scene == "subtasks" && self.snapshot_frames == 7 {
+                input
+                    .events
+                    .push(egui::Event::PointerMoved(egui::pos2(600.0, 550.0)));
+                input.events.push(egui::Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Point,
+                    delta: Vec2::new(0.0, -110.0),
+                    modifiers: egui::Modifiers::NONE,
+                });
+            }
+            if [
+                "workspace",
+                "label-dropdown",
+                "assignee-dropdown",
+                "status-dropdown",
+                "priority-dropdown",
+                "project-dropdown",
+                "cycle-dropdown",
+                "estimate-dropdown",
+                "filter-dropdown",
+                "filter-dropdown-checked",
+            ]
+            .contains(&dropdown_scene.as_str())
+            {
+                let control = match dropdown_scene.as_str() {
+                    "workspace" => "workspace_switch",
+                    "label-dropdown" => "issue_label_picker",
+                    "assignee-dropdown" => "issue_assignee_picker",
+                    "status-dropdown" => "status",
+                    "priority-dropdown" => "priority",
+                    "project-dropdown" => "issue_project",
+                    "cycle-dropdown" => "issue_cycle",
+                    "estimate-dropdown" => "issue_estimate",
+                    _ => "issue_filter",
+                };
+                if let Some(row) = ctx.read_response(Id::new(control)) {
+                    let pos = if dropdown_scene == "status-dropdown" {
+                        row.rect.left_center() + Vec2::new(8.0, 0.0)
+                    } else {
+                        row.rect.center()
+                    };
+                    if self.snapshot_frames == 8 || self.snapshot_frames == 9 {
                         input.events.push(egui::Event::PointerMoved(pos));
                         input.events.push(egui::Event::PointerButton {
                             pos,
                             button: egui::PointerButton::Primary,
-                            pressed: self.snapshot_frames == 3,
+                            pressed: self.snapshot_frames == 8,
                             modifiers: egui::Modifiers::NONE,
                         });
                     }
                 }
                 return;
             }
-            if std::env::var("TACKLE_SNAPSHOT_SCENE").as_deref() != Ok("drag") {
+            let scene = std::env::var("TACKLE_SNAPSHOT_SCENE").unwrap_or_default();
+            if !["drag", "drop", "drag-return"].contains(&scene.as_str()) {
                 return;
+            }
+            let sequence = std::env::var_os("TACKLE_SNAPSHOT_SEQUENCE").is_some();
+            if sequence {
+                input.time = Some(self.snapshot_frames as f64 / 60.0);
             }
             let id = self.state.issues[0].id;
             let Some(card) = ctx.read_response(Id::new(("issue_click", id))) else {
@@ -1315,6 +1707,40 @@ impl eframe::App for Tackle {
             };
             let start = card.rect.center();
             input.focused = true;
+            if sequence {
+                let destination = column.rect.min + Vec2::new(column.rect.width() * 0.55, 180.0);
+                let destination = if scene == "drag-return" {
+                    egui::pos2(100.0, destination.y)
+                } else {
+                    destination
+                };
+                match self.snapshot_frames {
+                    3..=9 => input.events.push(egui::Event::PointerMoved(start)),
+                    10 => {
+                        input.events.push(egui::Event::PointerMoved(start));
+                        input.events.push(egui::Event::PointerButton {
+                            pos: start,
+                            button: egui::PointerButton::Primary,
+                            pressed: true,
+                            modifiers: egui::Modifiers::NONE,
+                        });
+                    }
+                    11 => input
+                        .events
+                        .push(egui::Event::PointerMoved(start + Vec2::new(18.0, 0.0))),
+                    12..=30 => input.events.push(egui::Event::PointerMoved(
+                        start.lerp(destination, (self.snapshot_frames - 11) as f32 / 19.0),
+                    )),
+                    37 if scene != "drag" => input.events.push(egui::Event::PointerButton {
+                        pos: destination,
+                        button: egui::PointerButton::Primary,
+                        pressed: false,
+                        modifiers: egui::Modifiers::NONE,
+                    }),
+                    _ => {}
+                }
+                return;
+            }
             match self.snapshot_frames {
                 3 => {
                     input.events.push(egui::Event::PointerMoved(start));
@@ -1336,21 +1762,54 @@ impl eframe::App for Tackle {
         }
     }
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        #[cfg(target_os = "macos")]
+        window_chrome::layout(_frame, ctx);
         self.render(ctx);
     }
 }
 
 fn configure(ctx: &egui::Context) {
+    #[cfg(not(test))]
+    ctx.set_zoom_factor(0.9);
     let mut fonts = egui::FontDefinitions::default();
-    fonts.font_data.insert(
-        "Inter".into(),
-        egui::FontData::from_static(include_bytes!("../assets/fonts/Inter.ttf")).into(),
-    );
+    for (name, data) in [
+        (
+            "Jakarta",
+            include_bytes!("../assets/fonts/PlusJakartaSans-Regular.ttf").as_slice(),
+        ),
+        (
+            "JakartaMedium",
+            include_bytes!("../assets/fonts/PlusJakartaSans-Medium.ttf").as_slice(),
+        ),
+        (
+            "JakartaSemibold",
+            include_bytes!("../assets/fonts/PlusJakartaSans-SemiBold.ttf").as_slice(),
+        ),
+        (
+            "JetBrains",
+            include_bytes!("../assets/fonts/JetBrainsMono-Regular.ttf").as_slice(),
+        ),
+    ] {
+        fonts
+            .font_data
+            .insert(name.into(), egui::FontData::from_static(data).into());
+    }
     fonts
         .families
         .get_mut(&egui::FontFamily::Proportional)
         .unwrap()
-        .insert(0, "Inter".into());
+        .insert(0, "Jakarta".into());
+    fonts
+        .families
+        .get_mut(&egui::FontFamily::Monospace)
+        .unwrap()
+        .insert(0, "JetBrains".into());
+    for (family, font) in [("medium", "JakartaMedium"), ("semibold", "JakartaSemibold")] {
+        fonts.families.insert(
+            egui::FontFamily::Name(family.into()),
+            vec![font.into(), "Jakarta".into()],
+        );
+    }
     ctx.set_fonts(fonts);
     let mut style = (*ctx.style()).clone();
     style.visuals = egui::Visuals::dark();
@@ -1369,39 +1828,53 @@ fn configure(ctx: &egui::Context) {
     style.visuals.widgets.inactive.bg_fill = CARD;
     style.visuals.widgets.inactive.weak_bg_fill = CARD;
     style.visuals.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, BORDER);
-    style.visuals.widgets.hovered.bg_fill = Color32::from_rgb(48, 47, 64);
-    style.visuals.widgets.hovered.weak_bg_fill = Color32::from_rgb(48, 47, 64);
+    style.visuals.widgets.hovered.bg_fill = Color32::from_rgb(26, 30, 44);
+    style.visuals.widgets.hovered.weak_bg_fill = Color32::from_rgb(26, 30, 44);
     style.visuals.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, Color32::from_rgb(86, 80, 122));
-    style.visuals.widgets.active.bg_fill = Color32::from_rgb(64, 57, 99);
-    style.visuals.widgets.active.weak_bg_fill = Color32::from_rgb(64, 57, 99);
+    style.visuals.widgets.active.bg_fill = Color32::from_rgb(35, 38, 58);
+    style.visuals.widgets.active.weak_bg_fill = Color32::from_rgb(35, 38, 58);
     style.visuals.widgets.inactive.corner_radius = CornerRadius::same(5);
     style.visuals.widgets.hovered.corner_radius = CornerRadius::same(5);
     style.visuals.widgets.active.corner_radius = CornerRadius::same(5);
     style.spacing.item_spacing = Vec2::new(7.0, 5.0);
     style.spacing.button_padding = Vec2::new(10.0, 6.0);
     style.spacing.interact_size.y = 25.0;
+    style.visuals.widgets.noninteractive.fg_stroke.color = MUTED;
+    style.visuals.widgets.inactive.fg_stroke.color = MUTED;
     style.spacing.text_edit_width = 220.0;
+    style.spacing.scroll = egui::style::ScrollStyle {
+        bar_width: 5.0,
+        floating_width: 5.0,
+        floating_allocated_width: 5.0,
+        dormant_handle_opacity: 0.35,
+        dormant_background_opacity: 0.0,
+        ..egui::style::ScrollStyle::thin()
+    };
     style
         .text_styles
-        .insert(egui::TextStyle::Body, FontId::proportional(12.0));
+        .insert(egui::TextStyle::Body, FontId::proportional(13.0));
     style
         .text_styles
-        .insert(egui::TextStyle::Button, FontId::proportional(11.0));
+        .insert(egui::TextStyle::Button, FontId::proportional(12.0));
     ctx.set_style(style);
 }
 fn primary(ui: &mut egui::Ui, text: &str) -> egui::Response {
-    ui.add(
-        egui::Button::new(
-            RichText::new(text)
-                .size(12.0)
-                .color(Color32::from_rgb(20, 17, 38))
-                .strong(),
-        )
-        .fill(ACCENT)
-        .stroke(Stroke::NONE)
-        .corner_radius(6)
-        .min_size(Vec2::new(0.0, 30.0)),
-    )
+    let galley =
+        ui.painter()
+            .layout_no_wrap(text.into(), FontId::proportional(12.5), Color32::WHITE);
+    let (rect, response) =
+        ui.allocate_exact_size(galley.size() + Vec2::new(30.0, 16.0), egui::Sense::click());
+    let fill = if response.is_pointer_button_down_on() {
+        Color32::from_rgb(87, 83, 210)
+    } else if response.hovered() || response.has_focus() {
+        Color32::from_rgb(122, 119, 242)
+    } else {
+        PRIMARY
+    };
+    ui.painter().rect_filled(rect, 8, fill);
+    ui.painter()
+        .galley(rect.center() - galley.size() / 2.0, galley, Color32::WHITE);
+    response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 fn nav(
     ui: &mut egui::Ui,
@@ -1420,7 +1893,7 @@ fn nav(
             rect,
             5,
             if selected {
-                mix(SIDEBAR, ACCENT, 0.10)
+                mix(SIDEBAR, TEXT, 0.07)
             } else {
                 CARD
             },
@@ -1428,22 +1901,15 @@ fn nav(
     }
     if selected {
         ui.painter().rect_filled(
-            egui::Rect::from_min_size(rect.left_top() + Vec2::new(0.0, 9.0), Vec2::new(2.0, 14.0)),
+            egui::Rect::from_min_size(rect.left_top() + Vec2::new(0.0, 6.0), Vec2::new(3.0, 20.0)),
             1,
             ACCENT,
         );
     }
     let icon_rect =
         egui::Rect::from_center_size(rect.left_center() + Vec2::new(15.0, 0.0), Vec2::splat(13.0));
-    if let Some((color, _)) = project {
-        ui.painter()
-            .rect_filled(icon_rect.shrink(2.0), 3, mix(SIDEBAR, color, 0.30));
-        ui.painter().rect_stroke(
-            icon_rect.shrink(2.0),
-            3,
-            Stroke::new(1.0_f32, color),
-            egui::StrokeKind::Inside,
-        );
+    if let Some((color, _)) = project.filter(|_| kind == "project") {
+        ui.painter().rect_filled(icon_rect.shrink(1.5), 3, color);
     } else {
         design::draw(
             ui.painter(),
@@ -1464,7 +1930,7 @@ fn nav(
     );
     let galley = ui.painter().layout(
         text.into(),
-        FontId::proportional(11.0),
+        FontId::proportional(13.0),
         if selected { TEXT } else { MUTED },
         text_rect.width(),
     );
@@ -1478,8 +1944,8 @@ fn nav(
             rect.right_center() - Vec2::new(10.0, 0.0),
             Align2::RIGHT_CENTER,
             count,
-            FontId::proportional(9.0),
-            MUTED,
+            FontId::monospace(10.5),
+            SUBTLE,
         );
     }
     response
@@ -1487,30 +1953,73 @@ fn nav(
         .clicked()
 }
 fn project_mark(ui: &mut egui::Ui, color: Color32, size: f32) {
-    let (rect, _) = ui.allocate_exact_size(Vec2::splat(size), egui::Sense::hover());
-    ui.painter()
-        .rect_filled(rect.shrink(2.0), 5, color.gamma_multiply(0.18));
+    let (r, _) = ui.allocate_exact_size(Vec2::splat(size), egui::Sense::hover());
+    let r = r.shrink(2.0);
+    ui.painter().rect_filled(r, 8, mix(BG, color, 0.10));
     ui.painter().rect_stroke(
-        rect.shrink(2.0),
-        5,
-        Stroke::new(1.0_f32, color),
+        r,
+        8,
+        Stroke::new(0.7_f32, mix(BG, color, 0.35)),
         egui::StrokeKind::Inside,
     );
-    ui.painter().rect_filled(rect.shrink(7.0), 2, color);
-}
-fn logo(ui: &mut egui::Ui, size: f32) {
-    let (r, _) = ui.allocate_exact_size(Vec2::splat(size), egui::Sense::hover());
-    ui.painter().rect_filled(r, 7, ACCENT);
-    let c = r.center();
-    ui.painter().line_segment(
-        [c + Vec2::new(-6.0, -3.0), c + Vec2::new(6.0, -3.0)],
-        Stroke::new(2.5_f32, BG),
-    );
-    ui.painter().line_segment(
-        [c + Vec2::new(0.0, -3.0), c + Vec2::new(0.0, 7.0)],
-        Stroke::new(2.5_f32, BG),
+    ui.painter().rect_filled(
+        egui::Rect::from_center_size(r.center(), Vec2::splat(size * 0.36)),
+        4,
+        color,
     );
 }
+fn window_controls_inset(ctx: &egui::Context) -> f32 {
+    if cfg!(target_os = "macos") && !ctx.input(|input| input.viewport().fullscreen.unwrap_or(false))
+    {
+        84.0
+    } else {
+        0.0
+    }
+}
+
+fn header_content_rect(ctx: &egui::Context, rect: egui::Rect) -> egui::Rect {
+    if window_controls_inset(ctx) > 0.0 {
+        // Match the inset native traffic lights, independently of UI zoom.
+        let center_y = rect.top() + NATIVE_CONTROL_CENTER_Y / ctx.zoom_factor();
+        egui::Rect::from_center_size(egui::pos2(rect.center().x, center_y), rect.size())
+    } else {
+        rect
+    }
+}
+
+fn titlebar_drag(ctx: &egui::Context, response: &egui::Response) {
+    if response.double_clicked() {
+        let maximized = ctx.input(|input| input.viewport().maximized.unwrap_or(false));
+        ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!maximized));
+    } else if response.drag_started() {
+        ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
+    }
+}
+
+fn brand_texture(ctx: &egui::Context) -> egui::TextureHandle {
+    let id = Id::new("tackle_brand_mark");
+    if let Some(texture) = ctx.data_mut(|data| data.get_temp::<egui::TextureHandle>(id)) {
+        return texture;
+    }
+    let image = image::load_from_memory(include_bytes!("../assets/Tackle-mark.png"))
+        .expect("bundled lightweight mark must be a valid PNG")
+        .into_rgba8();
+    let texture = ctx.load_texture(
+        "Tackle lightweight mark",
+        egui::ColorImage::from_rgba_unmultiplied(
+            [image.width() as usize, image.height() as usize],
+            image.as_raw(),
+        ),
+        egui::TextureOptions::LINEAR,
+    );
+    ctx.data_mut(|data| data.insert_temp(id, texture.clone()));
+    texture
+}
+fn logo(ui: &mut egui::Ui, size: f32) -> egui::Response {
+    let texture = brand_texture(ui.ctx());
+    ui.image((texture.id(), Vec2::splat(size)))
+}
+
 fn avatar(ui: &mut egui::Ui, name: &str, size: f32) {
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(size), egui::Sense::hover());
     if name.is_empty() {
@@ -1521,10 +2030,16 @@ fn avatar(ui: &mut egui::Ui, name: &str, size: f32) {
         );
         design::draw(ui.painter(), rect.shrink(size * 0.22), Icon::Person, MUTED);
     } else {
-        let index = name
-            .bytes()
-            .fold(0usize, |sum, b| sum.wrapping_add(b as usize))
-            % 6;
+        let index = match name {
+            "You" => 0,
+            "Sam" => 1,
+            "Alex" => 4,
+            _ => {
+                name.bytes()
+                    .fold(0usize, |sum, b| sum.wrapping_add(b as usize))
+                    % 6
+            }
+        };
         let color = COLORS[index];
         ui.painter()
             .circle_filled(rect.center(), size / 2.0, mix(CARD, color, 0.22));
@@ -1537,54 +2052,135 @@ fn avatar(ui: &mut egui::Ui, name: &str, size: f32) {
             rect.center(),
             Align2::CENTER_CENTER,
             name.chars().next().unwrap().to_uppercase(),
-            FontId::proportional(size * 0.4),
+            FontId::monospace(size * 0.48),
             mix(color, TEXT, 0.25),
         );
     }
     response.on_hover_text(if name.is_empty() { "Unassigned" } else { name });
 }
+fn personal_avatar(ui: &mut egui::Ui) {
+    let (r, _) = ui.allocate_exact_size(Vec2::splat(28.0), egui::Sense::hover());
+    design::gradient(
+        ui.painter(),
+        r,
+        14.0,
+        Color32::from_rgb(71, 85, 105),
+        Color32::from_rgb(51, 65, 85),
+    );
+    ui.painter().text(
+        r.center(),
+        Align2::CENTER_CENTER,
+        "Y",
+        FontId::proportional(12.0),
+        TEXT,
+    );
+    let c = r.right_bottom() - Vec2::splat(3.0);
+    ui.painter().circle_filled(c, 4.8, SIDEBAR);
+    ui.painter().circle_filled(c, 3.4, COLORS[1]);
+}
 fn status_color(status: Status) -> Color32 {
     match status {
         Status::Backlog => MUTED,
-        Status::InProgress => Color32::from_rgb(230, 187, 102),
+        Status::InProgress => Color32::from_rgb(251, 191, 36),
         Status::InReview => ACCENT,
         Status::Done => COLORS[1],
     }
 }
 fn status_dot(ui: &mut egui::Ui, status: Status) {
     let (r, _) = ui.allocate_exact_size(Vec2::splat(15.0), egui::Sense::hover());
+    draw_status(ui.painter(), r, status);
+}
+fn draw_status(p: &egui::Painter, r: egui::Rect, status: Status) {
     let c = r.center();
-    ui.painter()
-        .circle_stroke(c, 5.0, Stroke::new(1.5_f32, status_color(status)));
-    if status == Status::Done {
-        ui.painter().line_segment(
-            [c + Vec2::new(-2.5, 0.0), c + Vec2::new(-0.5, 2.0)],
-            Stroke::new(1.0_f32, status_color(status)),
-        );
-        ui.painter().line_segment(
-            [c + Vec2::new(-0.5, 2.0), c + Vec2::new(3.0, -2.0)],
-            Stroke::new(1.0_f32, status_color(status)),
-        );
-    } else if matches!(status, Status::InProgress | Status::InReview) {
-        ui.painter().circle_filled(c, 2.5, status_color(status));
+    let radius = r.width().min(r.height()) * 0.36;
+    let scale = radius / 5.4;
+    let color = status_color(status);
+    let stroke = Stroke::new(1.3_f32 * scale, color);
+    if status == Status::Backlog {
+        for n in 0..8 {
+            let points = (0..=4)
+                .map(|step| {
+                    let a = (n as f32 + (step as f32 / 4.0) * 0.65) * std::f32::consts::TAU / 8.0;
+                    c + Vec2::new(a.cos(), a.sin()) * radius
+                })
+                .collect();
+            p.add(egui::Shape::line(points, stroke));
+        }
+    } else {
+        p.circle_stroke(c, radius, stroke);
+        if status == Status::Done {
+            p.add(egui::Shape::line(
+                vec![
+                    c + Vec2::new(-2.6, 0.0) * scale,
+                    c + Vec2::new(-0.6, 2.0) * scale,
+                    c + Vec2::new(3.0, -2.0) * scale,
+                ],
+                stroke,
+            ));
+        } else {
+            let end = if status == Status::InProgress {
+                std::f32::consts::FRAC_PI_2
+            } else {
+                std::f32::consts::PI
+            };
+            let mut points = vec![c];
+            for n in 0..=20 {
+                let a = -std::f32::consts::FRAC_PI_2
+                    + (end + std::f32::consts::FRAC_PI_2) * n as f32 / 20.0;
+                points.push(c + Vec2::new(a.cos(), a.sin()) * (radius - 2.0 * scale));
+            }
+            // The review sector spans 270 degrees and is concave; triangulate as a fan.
+            let mut mesh = egui::Mesh::default();
+            for point in &points {
+                mesh.colored_vertex(*point, color);
+            }
+            for n in 1..points.len() - 1 {
+                mesh.add_triangle(0, n as u32, n as u32 + 1);
+            }
+            p.add(egui::Shape::mesh(mesh));
+        }
     }
 }
 fn priority_color(p: Priority) -> Color32 {
     match p {
         Priority::Urgent => Color32::from_rgb(237, 120, 125),
-        Priority::High => Color32::from_rgb(222, 174, 115),
+        Priority::High => Color32::from_rgb(245, 158, 11),
+        _ => MUTED,
+    }
+}
+fn label_color(text: &str) -> Color32 {
+    match text {
+        "Design" => COLORS[4],
+        "Feature" => ACCENT,
+        "Improvement" => COLORS[3],
+        "Docs" => COLORS[2],
+        "Bug" => COLORS[4],
         _ => MUTED,
     }
 }
 fn badge(ui: &mut egui::Ui, text: &str) {
-    let color = match text {
-        "Design" => COLORS[4],
-        "Bug" => Color32::LIGHT_RED,
-        "Feature" => COLORS[0],
-        "Improvement" => COLORS[1],
-        _ => COLORS[3],
-    };
-    pill(ui, text, mix(color, TEXT, 0.18), mix(CARD, color, 0.11));
+    let color = label_color(text);
+    design::chip(
+        ui,
+        text,
+        FontId::proportional(11.0),
+        mix(color, TEXT, 0.2),
+        mix(CARD, color, 0.10),
+        true,
+    );
+}
+fn issue_date(issue: &Issue) -> String {
+    issue
+        .created_at
+        .and_then(|seconds| chrono::DateTime::from_timestamp(seconds, 0))
+        .map_or_else(
+            || "Not recorded".into(),
+            |date| {
+                date.with_timezone(&chrono::Local)
+                    .format("%d %b %Y")
+                    .to_string()
+            },
+        )
 }
 fn issue_card(ui: &mut egui::Ui, issue: &Issue, key: &str, width: f32) -> egui::Response {
     issue_card_with_id(
@@ -1593,7 +2189,7 @@ fn issue_card(ui: &mut egui::Ui, issue: &Issue, key: &str, width: f32) -> egui::
         key,
         width,
         Id::new(("issue_click", issue.id)),
-        false,
+        None,
     )
 }
 fn issue_card_with_id(
@@ -1602,76 +2198,128 @@ fn issue_card_with_id(
     key: &str,
     width: f32,
     id: Id,
-    lifted: bool,
+    lifted: Option<f32>,
 ) -> egui::Response {
-    let hovered = ui.ctx().read_response(id).is_some_and(|r| r.hovered());
+    let dragging = egui::DragAndDrop::payload::<u64>(ui.ctx());
+    let is_source = dragging.as_deref() == Some(&issue.id);
+    let hovered = dragging.is_none()
+        && ui
+            .ctx()
+            .read_response(id)
+            .is_some_and(|response| response.hovered());
+    let hover = lifted.unwrap_or_else(|| motion::hover(ui.ctx(), id, hovered));
     let inner = Frame::new()
-        .fill(if hovered {
-            mix(CARD, TEXT, 0.025)
-        } else {
-            CARD
-        })
+        .fill(mix(CARD, Color32::from_rgb(22, 26, 40), hover))
         .stroke(Stroke::new(
             1.0_f32,
-            if lifted {
+            if is_source {
                 ACCENT
-            } else if hovered {
-                mix(BORDER, ACCENT, 0.35)
             } else {
-                mix(BORDER, TEXT, 0.025)
+                let border = mix(BORDER, TEXT, 0.035 + hover * 0.065);
+                lifted.map_or(border, |lift| mix(border, ACCENT, lift))
             },
         ))
-        .corner_radius(8)
-        .inner_margin(12)
+        .corner_radius(11)
+        .inner_margin(14)
         .shadow(egui::epaint::Shadow {
-            offset: if lifted { [0, 8] } else { [0, 2] },
-            blur: if lifted { 24 } else { 6 },
+            offset: [0, (4.0 + 10.0 * hover).round() as i8],
+            blur: (12.0 + 16.0 * hover).round() as u8,
             spread: 0,
-            color: Color32::from_black_alpha(if lifted { 95 } else { 20 }),
+            color: Color32::from_black_alpha((140.0 + 50.0 * hover) as u8),
         })
         .show(ui, |ui| {
-            ui.set_width(width - 24.0);
-            ui.spacing_mut().item_spacing.y = 6.0;
+            ui.set_width(width - 30.0);
+            ui.spacing_mut().item_spacing = Vec2::new(6.0, 0.0);
+            ui.spacing_mut().interact_size.y = 14.0;
             ui.horizontal(|ui| {
+                status_dot(ui, issue.status);
                 ui.label(
                     RichText::new(format!("{key}-{}", issue.number))
-                        .size(10.0)
+                        .monospace()
+                        .size(11.0)
                         .color(MUTED),
                 );
+                if issue.starred {
+                    let (r, _) = ui.allocate_exact_size(Vec2::splat(12.0), egui::Sense::hover());
+                    design::star(ui.painter(), r, COLORS[2], true);
+                }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     design::priority(ui, issue.priority);
                 });
             });
-            ui.add_space(3.0);
-            ui.allocate_ui_with_layout(
-                Vec2::new(width - 24.0, 34.0),
-                Layout::top_down(Align::Min),
-                |ui| {
-                    ui.add(
-                        egui::Label::new(RichText::new(&issue.title).size(12.0).color(
-                            if issue.status == Status::Done {
-                                mix(TEXT, MUTED, 0.3)
-                            } else {
-                                TEXT
-                            },
-                        ))
-                        .wrap(),
-                    );
-                },
+            ui.add_space(16.0);
+            ui.add(
+                egui::Label::new(
+                    RichText::new(&issue.title)
+                        .font(design::medium(13.0))
+                        .color(TEXT),
+                )
+                .wrap(),
             );
-            ui.add_space(6.0);
+            ui.add_space(7.0);
+            if !issue.subtasks.is_empty() {
+                let done = issue.subtasks.iter().filter(|s| s.done).count();
+                Frame::new()
+                    .fill(mix(CARD, TEXT, 0.03))
+                    .stroke(Stroke::new(0.5_f32, BORDER))
+                    .corner_radius(4)
+                    .inner_margin(Margin::symmetric(8, 3))
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            design::check(ui, ACCENT, 12.0);
+                            ui.label(
+                                RichText::new(format!("{done}/{} subtasks", issue.subtasks.len()))
+                                    .monospace()
+                                    .size(10.5)
+                                    .color(MUTED),
+                            );
+                            let (r, _) =
+                                ui.allocate_exact_size(Vec2::new(32.0, 4.0), egui::Sense::hover());
+                            ui.painter().rect_filled(r, 2, mix(CARD, TEXT, 0.08));
+                            let mut f = r;
+                            f.max.x =
+                                f.min.x + r.width() * done as f32 / issue.subtasks.len() as f32;
+                            ui.painter().rect_filled(f, 2, ACCENT);
+                        });
+                    });
+            } else if !issue.description.is_empty() {
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(issue.description.lines().next().unwrap_or(""))
+                            .size(12.0)
+                            .color(SUBTLE),
+                    )
+                    .truncate(),
+                );
+            }
+            ui.add_space(11.0);
+            ui.separator();
+            ui.add_space(5.0);
             ui.horizontal(|ui| {
                 if !issue.label.is_empty() {
                     badge(ui, &issue.label);
                 }
+                if issue.estimate > 0 {
+                    design::mono_pill(ui, &format!("{} pts", issue.estimate), SUBTLE);
+                }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    avatar(ui, &issue.assignee, 21.0);
+                    avatar(ui, &issue.assignee, 20.0);
                 });
             });
         });
-    ui.interact(inner.response.rect, id, egui::Sense::click_and_drag())
+    // The top hairline catches the light, matching the prototype's inset card edge.
+    let r = inner.response.rect;
+    ui.painter().line_segment(
+        [
+            r.left_top() + Vec2::new(11.0, 1.0),
+            r.right_top() + Vec2::new(-11.0, 1.0),
+        ],
+        Stroke::new(0.5_f32, mix(BORDER, TEXT, 0.06)),
+    );
+    ui.interact(r, id, egui::Sense::click_and_drag())
         .on_hover_cursor(egui::CursorIcon::Grab)
 }
+
 fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
@@ -1680,7 +2328,12 @@ fn main() -> eframe::Result {
                 eframe::icon_data::from_png_bytes(include_bytes!("../assets/Tackle.png"))
                     .expect("bundled Tackle icon must be a valid PNG"),
             )
-            .with_inner_size([1240.0, 680.0])
+            .with_inner_size([1280.0, 800.0])
+            .with_decorations(true)
+            .with_fullsize_content_view(cfg!(target_os = "macos"))
+            .with_title_shown(false)
+            .with_titlebar_shown(!cfg!(target_os = "macos"))
+            .with_titlebar_buttons_shown(true)
             .with_min_inner_size([1000.0, 600.0])
             .with_app_id("app.tackle.desktop"),
         ..Default::default()
@@ -1693,1090 +2346,5 @@ fn main() -> eframe::Result {
 }
 
 #[cfg(test)]
-mod ui_tests {
-    use super::*;
-
-    fn fixture(name: &str) -> (Tackle, egui::Context, std::path::PathBuf) {
-        let dir = std::env::temp_dir().join(format!("tackle-ui-{}-{name}", std::process::id()));
-        let state = Workspace::demo();
-        let repo = Repository::new(dir.join("workspace.json"));
-        repo.save(&state).unwrap();
-        let teamspace = state.teamspaces[0].id;
-        let project = Some(state.projects[0].id);
-        let ctx = egui::Context::default();
-        configure(&ctx);
-        let app = Tackle {
-            state,
-            repo,
-            storage_blocked: false,
-            teamspace,
-            project,
-            view: View::Board,
-            search: String::new(),
-            priority: None,
-            only_mine: false,
-            dialog: None,
-            dialog_error: String::new(),
-            error: String::new(),
-            focus_search: false,
-            board_state: board::State::default(),
-            picture_editor: description_images::Editor::default(),
-            settings_message: String::new(),
-            #[cfg(feature = "snapshots")]
-            snapshot_frames: 0,
-        };
-        (app, ctx, dir)
-    }
-    fn frame(app: &mut Tackle, ctx: &egui::Context, events: Vec<egui::Event>) {
-        let input = egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(
-                egui::Pos2::ZERO,
-                Vec2::new(1480.0, 940.0),
-            )),
-            events,
-            ..Default::default()
-        };
-        let _ = ctx.run(input, |ctx| app.render(ctx));
-    }
-    fn pointer(pos: egui::Pos2, pressed: bool) -> egui::Event {
-        egui::Event::PointerButton {
-            pos,
-            button: egui::PointerButton::Primary,
-            pressed,
-            modifiers: egui::Modifiers::NONE,
-        }
-    }
-    fn card(ctx: &egui::Context, id: u64) -> egui::Rect {
-        ctx.read_response(Id::new(("issue_click", id)))
-            .expect("card rendered")
-            .rect
-    }
-
-    #[test]
-    fn kanban_cards_stack_vertically_in_distinct_columns_and_open_on_click() {
-        let (mut app, ctx, dir) = fixture("layout");
-        frame(&mut app, &ctx, vec![]);
-        frame(&mut app, &ctx, vec![]);
-        let search = ctx.read_response(Id::new("search")).unwrap().rect;
-        assert!(
-            search.width() < 180.0 && search.right() > 1400.0,
-            "{search:?}"
-        );
-        let a = card(&ctx, app.state.issues[0].id);
-        let b = card(&ctx, app.state.issues[1].id);
-        let active = card(&ctx, app.state.issues[5].id);
-        assert!(a.width() >= 180.0 && a.width() < 300.0, "{a:?}");
-        assert!(a.height() >= 80.0 && a.height() < 180.0, "{a:?}");
-        assert!((a.left() - b.left()).abs() < 1.0);
-        assert!(b.top() > a.bottom());
-        assert!(active.left() > a.right());
-        let pos = a.center();
-        frame(
-            &mut app,
-            &ctx,
-            vec![egui::Event::PointerMoved(pos), pointer(pos, true)],
-        );
-        frame(&mut app, &ctx, vec![pointer(pos, false)]);
-        assert!(matches!(
-            app.dialog,
-            Some(Dialog::Issue { is_new: false, .. })
-        ));
-        std::fs::remove_dir_all(dir).unwrap();
-    }
-
-    #[test]
-    fn dragging_card_changes_status_and_persists_to_disk() {
-        let (mut app, ctx, dir) = fixture("drag");
-        frame(&mut app, &ctx, vec![]);
-        frame(&mut app, &ctx, vec![]);
-        let id = app.state.issues[0].id;
-        let start = card(&ctx, id).center();
-        let target = card(&ctx, app.state.issues[5].id).center();
-        frame(
-            &mut app,
-            &ctx,
-            vec![egui::Event::PointerMoved(start), pointer(start, true)],
-        );
-        frame(
-            &mut app,
-            &ctx,
-            vec![egui::Event::PointerMoved(start + Vec2::new(15.0, 0.0))],
-        );
-        frame(&mut app, &ctx, vec![egui::Event::PointerMoved(target)]);
-        frame(&mut app, &ctx, vec![pointer(target, false)]);
-        assert!(app.dialog.is_none(), "A drag must not open the editor");
-        assert_eq!(
-            app.state.issues.iter().find(|i| i.id == id).unwrap().status,
-            Status::InProgress
-        );
-        assert_eq!(
-            app.repo
-                .load()
-                .unwrap()
-                .unwrap()
-                .issues
-                .iter()
-                .find(|i| i.id == id)
-                .unwrap()
-                .status,
-            Status::InProgress
-        );
-        std::fs::remove_dir_all(dir).unwrap();
-    }
-
-    fn begin_drag(app: &mut Tackle, ctx: &egui::Context, id: u64) {
-        let start = card(ctx, id).center();
-        frame(
-            app,
-            ctx,
-            vec![egui::Event::PointerMoved(start), pointer(start, true)],
-        );
-        frame(
-            app,
-            ctx,
-            vec![egui::Event::PointerMoved(start + Vec2::new(18.0, 0.0))],
-        );
-        assert!(app.board_state.is_dragging());
-    }
-
-    #[test]
-    fn drag_reorders_in_column_and_persists() {
-        let (mut app, ctx, dir) = fixture("reorder");
-        frame(&mut app, &ctx, vec![]);
-        frame(&mut app, &ctx, vec![]);
-        let id = app.state.issues[2].id;
-        let first = app.state.issues[0].id;
-        let target = card(&ctx, first).center_top() + Vec2::new(0.0, 15.0);
-        begin_drag(&mut app, &ctx, id);
-        frame(&mut app, &ctx, vec![egui::Event::PointerMoved(target)]);
-        frame(&mut app, &ctx, vec![pointer(target, false)]);
-        assert_eq!(app.filtered_issues()[0].id, id);
-        assert_eq!(app.repo.load().unwrap().unwrap().issues[0].id, id);
-        assert!(app.dialog.is_none());
-        std::fs::remove_dir_all(dir).unwrap();
-    }
-
-    #[test]
-    fn outside_drop_and_escape_leave_order_and_status_unchanged() {
-        for cancel in [false, true] {
-            let (mut app, ctx, dir) = fixture(if cancel { "escape" } else { "outside" });
-            let before = serde_json::to_value(&app.state).unwrap();
-            frame(&mut app, &ctx, vec![]);
-            frame(&mut app, &ctx, vec![]);
-            let id = app.state.issues[0].id;
-            let target = if cancel {
-                card(&ctx, app.state.issues[5].id).center()
-            } else {
-                egui::pos2(100.0, 500.0)
-            };
-            begin_drag(&mut app, &ctx, id);
-            frame(&mut app, &ctx, vec![egui::Event::PointerMoved(target)]);
-            if cancel {
-                frame(
-                    &mut app,
-                    &ctx,
-                    vec![egui::Event::Key {
-                        key: egui::Key::Escape,
-                        physical_key: None,
-                        pressed: true,
-                        repeat: false,
-                        modifiers: egui::Modifiers::NONE,
-                    }],
-                );
-                assert!(!app.board_state.is_dragging());
-                frame(
-                    &mut app,
-                    &ctx,
-                    vec![egui::Event::PointerMoved(target + Vec2::new(15.0, 0.0))],
-                );
-            }
-            frame(&mut app, &ctx, vec![pointer(target, false)]);
-            assert!(!app.board_state.is_dragging());
-            assert!(app.dialog.is_none());
-            assert_eq!(serde_json::to_value(&app.state).unwrap(), before);
-            assert_eq!(
-                serde_json::to_value(app.repo.load().unwrap().unwrap()).unwrap(),
-                before
-            );
-            std::fs::remove_dir_all(dir).unwrap();
-        }
-    }
-
-    #[test]
-    fn empty_column_accepts_cards_and_crowded_column_scrolls_while_dragging() {
-        let (mut app, ctx, dir) = fixture("empty_scroll");
-        for issue in &mut app.state.issues {
-            if issue.status == Status::InReview {
-                issue.status = Status::Done;
-            }
-        }
-        for _ in 0..15 {
-            let mut draft = app.state.issues[0].clone();
-            draft.id = 0;
-            draft.number = 0;
-            app.state.add_issue(draft).unwrap();
-        }
-        app.repo.save(&app.state).unwrap();
-        frame(&mut app, &ctx, vec![]);
-        frame(&mut app, &ctx, vec![]);
-        let id = app.state.issues[0].id;
-        let initial = card(&ctx, id).top();
-        let column = ctx
-            .read_response(Id::new(("column_drop", Status::Backlog.label())))
-            .unwrap()
-            .rect;
-        begin_drag(&mut app, &ctx, id);
-        let edge = egui::pos2(column.center().x, column.bottom() - 22.0);
-        frame(&mut app, &ctx, vec![egui::Event::PointerMoved(edge)]);
-        for _ in 0..15 {
-            frame(&mut app, &ctx, vec![]);
-        }
-        assert!(
-            card(&ctx, id).top() < initial - 40.0,
-            "Edge scrolling must reveal more cards"
-        );
-        let empty = ctx
-            .read_response(Id::new(("column_drop", Status::InReview.label())))
-            .unwrap()
-            .rect
-            .center();
-        frame(&mut app, &ctx, vec![egui::Event::PointerMoved(empty)]);
-        frame(&mut app, &ctx, vec![pointer(empty, false)]);
-        assert_eq!(
-            app.state.issues.iter().find(|i| i.id == id).unwrap().status,
-            Status::InReview
-        );
-        std::fs::remove_dir_all(dir).unwrap();
-    }
-
-    #[test]
-    fn losing_focus_cancels_drag_without_committing_on_return() {
-        let (mut app, ctx, dir) = fixture("focus_cancel");
-        frame(&mut app, &ctx, vec![]);
-        frame(&mut app, &ctx, vec![]);
-        let before = serde_json::to_value(&app.state).unwrap();
-        let id = app.state.issues[0].id;
-        let target = card(&ctx, app.state.issues[5].id).center();
-        begin_drag(&mut app, &ctx, id);
-        frame(&mut app, &ctx, vec![egui::Event::PointerMoved(target)]);
-        let _ = ctx.run(
-            egui::RawInput {
-                focused: false,
-                ..Default::default()
-            },
-            |ctx| app.render(ctx),
-        );
-        assert!(!app.board_state.is_dragging());
-        frame(&mut app, &ctx, vec![pointer(target, false)]);
-        assert_eq!(serde_json::to_value(&app.state).unwrap(), before);
-        std::fs::remove_dir_all(dir).unwrap();
-    }
-
-    #[test]
-    fn dragging_at_horizontal_edge_reveals_columns_at_minimum_window_width() {
-        let (mut app, ctx, dir) = fixture("horizontal_scroll");
-        let small = |app: &mut Tackle, events: Vec<egui::Event>| {
-            let _ = ctx.run(
-                egui::RawInput {
-                    screen_rect: Some(egui::Rect::from_min_size(
-                        egui::Pos2::ZERO,
-                        Vec2::new(1000.0, 600.0),
-                    )),
-                    events,
-                    ..Default::default()
-                },
-                |ctx| app.render(ctx),
-            );
-        };
-        small(&mut app, vec![]);
-        small(&mut app, vec![]);
-        let id = app.state.issues[0].id;
-        let start = card(&ctx, id).center();
-        let initial = ctx
-            .read_response(Id::new(("column_drop", Status::Done.label())))
-            .unwrap()
-            .rect;
-        small(
-            &mut app,
-            vec![egui::Event::PointerMoved(start), pointer(start, true)],
-        );
-        small(
-            &mut app,
-            vec![egui::Event::PointerMoved(start + Vec2::new(18.0, 0.0))],
-        );
-        let edge = egui::pos2(972.0, 440.0);
-        small(&mut app, vec![egui::Event::PointerMoved(edge)]);
-        for _ in 0..15 {
-            small(&mut app, vec![]);
-        }
-        let revealed = ctx
-            .read_response(Id::new(("column_drop", Status::Done.label())))
-            .unwrap()
-            .rect;
-        assert!(
-            revealed.left() < initial.left() - 10.0,
-            "{initial:?} -> {revealed:?}"
-        );
-        small(&mut app, vec![pointer(edge, false)]);
-        assert_eq!(
-            app.state.issues.iter().find(|i| i.id == id).unwrap().status,
-            Status::Done
-        );
-        std::fs::remove_dir_all(dir).unwrap();
-    }
-
-    #[test]
-    fn failed_drop_save_preserves_workspace() {
-        let (mut app, _ctx, dir) = fixture("drop_save_failure");
-        let before = serde_json::to_value(&app.state).unwrap();
-        let id = app.state.issues[0].id;
-        app.repo = Repository::new(dir.join("not-a-directory/workspace.json"));
-        std::fs::write(dir.join("not-a-directory"), b"occupied").unwrap();
-        assert!(app.move_card(id, Status::Done, None).is_err());
-        assert_eq!(serde_json::to_value(&app.state).unwrap(), before);
-        std::fs::remove_dir_all(dir).unwrap();
-    }
-
-    fn save_dialog(app: &mut Tackle, ctx: &egui::Context) {
-        frame(app, ctx, vec![]);
-        frame(
-            app,
-            ctx,
-            vec![egui::Event::Key {
-                key: egui::Key::Enter,
-                physical_key: None,
-                pressed: true,
-                repeat: false,
-                modifiers: egui::Modifiers::COMMAND,
-            }],
-        );
-        frame(
-            app,
-            ctx,
-            vec![egui::Event::Key {
-                key: egui::Key::Enter,
-                physical_key: None,
-                pressed: false,
-                repeat: false,
-                modifiers: egui::Modifiers::COMMAND,
-            }],
-        );
-    }
-
-    #[test]
-    fn dialog_flow_creates_teamspace_project_and_issue() {
-        let (mut app, ctx, dir) = fixture("create_flow");
-        app.show_dialog(Dialog::Teamspace {
-            name: "Product team".into(),
-            focus_name: true,
-        });
-        save_dialog(&mut app, &ctx);
-        assert!(app.dialog.is_none(), "{}", app.dialog_error);
-        let team = app.teamspace;
-        assert_eq!(app.state.teamspaces.last().unwrap().name, "Product team");
-        app.show_dialog(Dialog::Project {
-            name: "Launch".into(),
-            key: "LCH".into(),
-            description: "A new beginning".into(),
-            color: 1,
-        });
-        save_dialog(&mut app, &ctx);
-        assert!(app.dialog.is_none(), "{}", app.dialog_error);
-        assert_eq!(app.state.projects.last().unwrap().teamspace_id, team);
-        app.new_issue(Status::InProgress);
-        if let Some(Dialog::Issue { draft, .. }) = &mut app.dialog {
-            draft.title = "Ship the first release".into();
-        }
-        save_dialog(&mut app, &ctx);
-        assert!(app.dialog.is_none(), "{}", app.dialog_error);
-        let saved = app.repo.load().unwrap().unwrap();
-        let issue = saved.issues.last().unwrap();
-        assert_eq!(issue.title, "Ship the first release");
-        assert_eq!(issue.status, Status::InProgress);
-        assert_eq!(issue.project_id, app.project.unwrap());
-        assert_eq!(issue.number, 1);
-        std::fs::remove_dir_all(dir).unwrap();
-    }
-
-    #[test]
-    fn issue_editor_keeps_content_and_properties_visible_at_small_window_sizes() {
-        let (mut app, ctx, dir) = fixture("editor_layout");
-        for size in [Vec2::new(1000.0, 600.0), Vec2::new(1480.0, 940.0)] {
-            for is_new in [false, true] {
-                if is_new {
-                    app.new_issue(Status::Backlog);
-                } else {
-                    app.show_dialog(Dialog::Issue {
-                        draft: app.state.issues[0].clone(),
-                        is_new: false,
-                        confirm_delete: false,
-                    });
-                }
-                for _ in 0..3 {
-                    let _ = ctx.run(
-                        egui::RawInput {
-                            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
-                            ..Default::default()
-                        },
-                        |ctx| app.render(ctx),
-                    );
-                }
-                let title = ctx.read_response(Id::new("issue_title")).unwrap().rect;
-                let description = ctx
-                    .read_response(Id::new("issue_description"))
-                    .unwrap()
-                    .rect;
-                let assignee = ctx.read_response(Id::new("issue_assignee")).unwrap().rect;
-                let label = ctx.read_response(Id::new("issue_label")).unwrap().rect;
-                if !is_new {
-                    let created = ctx.read_response(Id::new("issue_created_at")).unwrap().rect;
-                    assert!(created.top() > label.bottom(), "{created:?} vs {label:?}");
-                    assert!(created.bottom() < size.y - 50.0, "{created:?} in {size:?}");
-                }
-
-                assert!(title.left() >= 0.0 && title.top() >= 0.0, "{title:?}");
-                assert!(
-                    description.right() < assignee.left(),
-                    "{description:?} vs {assignee:?}"
-                );
-                assert!((assignee.width() - label.width()).abs() < 1.0);
-                assert!((assignee.height() - label.height()).abs() < 1.0);
-                assert!(
-                    label.right() <= size.x && label.bottom() < size.y - 50.0,
-                    "{label:?} in {size:?}"
-                );
-            }
-        }
-        std::fs::remove_dir_all(dir).unwrap();
-    }
-
-    #[test]
-    fn pictures_are_draft_only_until_saved_and_reopen_in_the_editor() {
-        let (mut app, ctx, dir) = fixture("image_draft");
-        let original = app.state.issues[0].clone();
-        let pic =
-            tackle::pictures::Picture::from_rgba(2, 1, &[255, 0, 0, 255, 0, 255, 0, 255]).unwrap();
-        app.show_dialog(Dialog::Issue {
-            draft: original.clone(),
-            is_new: false,
-            confirm_delete: false,
-        });
-        if let Some(Dialog::Issue { draft, .. }) = &mut app.dialog {
-            draft.pictures.push(pic.clone());
-        }
-        frame(&mut app, &ctx, vec![]);
-        frame(&mut app, &ctx, vec![]);
-        assert!(
-            app.repo.load().unwrap().unwrap().issues[0]
-                .pictures
-                .is_empty()
-        );
-        frame(
-            &mut app,
-            &ctx,
-            vec![egui::Event::Key {
-                key: egui::Key::Escape,
-                physical_key: None,
-                pressed: true,
-                repeat: false,
-                modifiers: egui::Modifiers::NONE,
-            }],
-        );
-        assert!(app.dialog.is_none());
-        assert!(app.state.issues[0].pictures.is_empty());
-        frame(
-            &mut app,
-            &ctx,
-            vec![egui::Event::Key {
-                key: egui::Key::Escape,
-                physical_key: None,
-                pressed: false,
-                repeat: false,
-                modifiers: egui::Modifiers::NONE,
-            }],
-        );
-        app.show_dialog(Dialog::Issue {
-            draft: original,
-            is_new: false,
-            confirm_delete: false,
-        });
-        if let Some(Dialog::Issue { draft, .. }) = &mut app.dialog {
-            draft.pictures.push(pic);
-        }
-        save_dialog(&mut app, &ctx);
-        assert!(app.dialog.is_none(), "{}", app.dialog_error);
-        let restored = app.repo.load().unwrap().unwrap().issues[0].clone();
-        assert_eq!(restored.pictures.len(), 1);
-        app.show_dialog(Dialog::Issue {
-            draft: restored,
-            is_new: false,
-            confirm_delete: false,
-        });
-        frame(&mut app, &ctx, vec![]);
-        assert!(ctx.read_response(Id::new("issue_description")).is_some());
-        frame(&mut app, &ctx, vec![]);
-        let picture_id = app.state.issues[0].pictures[0].id.clone();
-        let pos = ctx
-            .read_response(Id::new(("issue_picture", &picture_id)))
-            .unwrap()
-            .rect
-            .center();
-        frame(
-            &mut app,
-            &ctx,
-            vec![egui::Event::PointerMoved(pos), pointer(pos, true)],
-        );
-        frame(&mut app, &ctx, vec![pointer(pos, false)]);
-        assert!(app.picture_editor.preview_is_open());
-        frame(
-            &mut app,
-            &ctx,
-            vec![egui::Event::Key {
-                key: egui::Key::Escape,
-                physical_key: None,
-                pressed: true,
-                repeat: false,
-                modifiers: egui::Modifiers::NONE,
-            }],
-        );
-        assert!(!app.picture_editor.preview_is_open());
-        assert!(
-            app.dialog.is_some(),
-            "Closing a picture must keep the issue editor open"
-        );
-        std::fs::remove_dir_all(dir).unwrap();
-    }
-
-    #[test]
-    fn description_pictures_wrap_and_close_button_removes_only_the_draft_picture() {
-        let (mut app, ctx, dir) = fixture("picture_wrap");
-        let mut draft = app.state.issues[0].clone();
-        draft.description.clear();
-        for _ in 0..4 {
-            draft.pictures.push(
-                tackle::pictures::Picture::from_rgba(2, 1, &[255, 0, 0, 255, 0, 255, 0, 255])
-                    .unwrap(),
-            );
-        }
-        let ids: Vec<_> = draft.pictures.iter().map(|p| p.id.clone()).collect();
-        app.show_dialog(Dialog::Issue {
-            draft,
-            is_new: false,
-            confirm_delete: false,
-        });
-        for _ in 0..6 {
-            frame(&mut app, &ctx, vec![]);
-        }
-        let rects: Vec<_> = ids
-            .iter()
-            .map(|id| {
-                ctx.read_response(Id::new(("issue_picture", id)))
-                    .unwrap()
-                    .rect
-            })
-            .collect();
-        assert!((rects[0].top() - rects[1].top()).abs() < 1.0);
-        assert!(rects[1].left() > rects[0].right());
-        assert!(rects[3].top() > rects[0].bottom());
-        assert!((rects[3].left() - rects[0].left()).abs() < 1.0);
-        let remove = ctx
-            .read_response(Id::new(("remove_issue_picture", &ids[0])))
-            .unwrap()
-            .rect;
-        assert!(rects[0].contains_rect(remove));
-        let pos = remove.center();
-        frame(
-            &mut app,
-            &ctx,
-            vec![egui::Event::PointerMoved(pos), pointer(pos, true)],
-        );
-        frame(&mut app, &ctx, vec![pointer(pos, false)]);
-        assert!(
-            !app.picture_editor.preview_is_open(),
-            "The remove button must not also open the picture"
-        );
-        if let Some(Dialog::Issue { draft, .. }) = &app.dialog {
-            assert_eq!(
-                draft.pictures.iter().map(|p| &p.id).collect::<Vec<_>>(),
-                ids[1..].iter().collect::<Vec<_>>()
-            );
-        } else {
-            panic!("The issue editor must stay open");
-        }
-        assert!(
-            app.repo.load().unwrap().unwrap().issues[0]
-                .pictures
-                .is_empty()
-        );
-        save_dialog(&mut app, &ctx);
-        assert!(app.dialog.is_none(), "{}", app.dialog_error);
-        assert_eq!(
-            app.repo.load().unwrap().unwrap().issues[0].pictures.len(),
-            3
-        );
-        std::fs::remove_dir_all(dir).unwrap();
-    }
-
-    #[test]
-    fn settings_delete_requires_confirmation_keeps_backup_and_selects_remaining_workspace() {
-        let (mut app, ctx, dir) = fixture("settings_delete");
-        let deleting = app.teamspace;
-        let name = app.state.teamspaces[0].name.clone();
-        let keep = app.state.add_teamspace("Keep this workspace").unwrap();
-        let project = app.state.add_project(keep, "Keep", "KEEP", "", 0).unwrap();
-        app.repo.save(&app.state).unwrap();
-        let before = std::fs::read(&app.repo.path).unwrap();
-        let click = |app: &mut Tackle, id: &str| {
-            let pos = ctx.read_response(Id::new(id)).unwrap().rect.center();
-            frame(
-                app,
-                &ctx,
-                vec![egui::Event::PointerMoved(pos), pointer(pos, true)],
-            );
-            frame(app, &ctx, vec![pointer(pos, false)]);
-            for _ in 0..6 {
-                frame(app, &ctx, vec![]);
-            }
-        };
-        for _ in 0..6 {
-            frame(&mut app, &ctx, vec![]);
-        }
-        click(&mut app, "open_settings");
-        assert!(app.view == View::Settings);
-        click(&mut app, "settings_delete");
-        assert!(matches!(app.dialog, Some(Dialog::DeleteWorkspace { .. })));
-        click(&mut app, "cancel_delete_workspace");
-        assert!(app.dialog.is_none());
-        assert_eq!(std::fs::read(&app.repo.path).unwrap(), before);
-        click(&mut app, "settings_delete");
-        if let Some(Dialog::DeleteWorkspace { confirmation, .. }) = &mut app.dialog {
-            *confirmation = "wrong name".into();
-        }
-        save_dialog(&mut app, &ctx);
-        assert!(app.dialog.is_some());
-        assert!(!app.dialog_error.is_empty());
-        assert_eq!(std::fs::read(&app.repo.path).unwrap(), before);
-        if let Some(Dialog::DeleteWorkspace { confirmation, .. }) = &mut app.dialog {
-            *confirmation = name;
-        }
-        save_dialog(&mut app, &ctx);
-        assert!(app.dialog.is_none(), "{}", app.dialog_error);
-        assert!(app.view == View::Settings);
-        assert_eq!(app.teamspace, keep);
-        assert_eq!(app.project, Some(project));
-        assert!(app.state.teamspaces.iter().all(|t| t.id != deleting));
-        let backups: Vec<_> = std::fs::read_dir(dir.join("backups"))
-            .unwrap()
-            .map(|e| e.unwrap().path())
-            .collect();
-        assert_eq!(backups.len(), 1);
-        assert_eq!(std::fs::read(&backups[0]).unwrap(), before);
-        assert_eq!(app.repo.load().unwrap().unwrap().teamspaces.len(), 1);
-        assert!(app.delete_workspace(keep, "Keep this workspace").is_ok());
-        assert!(app.state.teamspaces.is_empty());
-        assert_eq!(app.teamspace, 0);
-        assert!(app.project.is_none());
-        for _ in 0..6 {
-            frame(&mut app, &ctx, vec![]);
-        }
-        click(&mut app, "settings_create");
-        assert!(matches!(app.dialog, Some(Dialog::Teamspace { .. })));
-        assert!(app.repo.load().unwrap().unwrap().teamspaces.is_empty());
-        std::fs::remove_dir_all(dir).unwrap();
-    }
-
-    #[test]
-    fn settings_deletes_one_project_with_confirmation_backup_and_empty_project_handling() {
-        let (mut app, ctx, dir) = fixture("delete_project");
-        let team = app.teamspace;
-        let deleting = app.project.unwrap();
-        let name = app
-            .state
-            .projects
-            .iter()
-            .find(|p| p.id == deleting)
-            .unwrap()
-            .name
-            .clone();
-        let before = std::fs::read(&app.repo.path).unwrap();
-        let kept: Vec<_> = app
-            .state
-            .issues
-            .iter()
-            .filter(|i| i.project_id != deleting)
-            .map(|i| serde_json::to_value(i).unwrap())
-            .collect();
-        app.view = View::Settings;
-        let click = |app: &mut Tackle, id: Id| {
-            let pos = ctx.read_response(id).unwrap().rect.center();
-            frame(
-                app,
-                &ctx,
-                vec![egui::Event::PointerMoved(pos), pointer(pos, true)],
-            );
-            frame(app, &ctx, vec![pointer(pos, false)]);
-            for _ in 0..6 {
-                frame(app, &ctx, vec![]);
-            }
-        };
-        for _ in 0..6 {
-            frame(&mut app, &ctx, vec![]);
-        }
-        click(&mut app, Id::new(("settings_delete_project", deleting)));
-        assert!(matches!(app.dialog, Some(Dialog::DeleteProject { .. })));
-        click(&mut app, Id::new("cancel_delete_project"));
-        assert!(app.dialog.is_none());
-        assert_eq!(std::fs::read(&app.repo.path).unwrap(), before);
-        click(&mut app, Id::new(("settings_delete_project", deleting)));
-        if let Some(Dialog::DeleteProject { confirmation, .. }) = &mut app.dialog {
-            *confirmation = "wrong name".into();
-        }
-        save_dialog(&mut app, &ctx);
-        assert!(app.dialog.is_some());
-        assert!(!app.dialog_error.is_empty());
-        assert_eq!(std::fs::read(&app.repo.path).unwrap(), before);
-        std::fs::write(dir.join("backups"), b"occupied").unwrap();
-        assert!(app.delete_project(deleting, &name).is_err());
-        assert_eq!(std::fs::read(&app.repo.path).unwrap(), before);
-        assert!(app.state.projects.iter().any(|p| p.id == deleting));
-        std::fs::remove_file(dir.join("backups")).unwrap();
-        if let Some(Dialog::DeleteProject { confirmation, .. }) = &mut app.dialog {
-            *confirmation = name;
-        }
-        save_dialog(&mut app, &ctx);
-        assert!(app.dialog.is_none(), "{}", app.dialog_error);
-        assert!(app.view == View::Settings);
-        assert_eq!(app.teamspace, team);
-        assert_ne!(app.project, Some(deleting));
-        assert!(!app.state.projects.iter().any(|p| p.id == deleting));
-        assert_eq!(
-            app.state
-                .issues
-                .iter()
-                .map(|i| serde_json::to_value(i).unwrap())
-                .collect::<Vec<_>>(),
-            kept
-        );
-        let backups: Vec<_> = std::fs::read_dir(dir.join("backups"))
-            .unwrap()
-            .map(|e| e.unwrap().path())
-            .collect();
-        assert_eq!(backups.len(), 1);
-        assert_eq!(std::fs::read(&backups[0]).unwrap(), before);
-        let remaining: Vec<_> = app
-            .state
-            .projects
-            .iter()
-            .map(|p| (p.id, p.name.clone()))
-            .collect();
-        for (id, name) in remaining {
-            app.delete_project(id, &name).unwrap();
-        }
-        assert_eq!(app.teamspace, team);
-        assert!(app.project.is_none());
-        assert_eq!(app.state.teamspaces.len(), 1);
-        assert!(app.repo.load().unwrap().unwrap().projects.is_empty());
-        app.new_issue(Status::Backlog);
-        assert!(matches!(app.dialog, Some(Dialog::Project { .. })));
-        std::fs::remove_dir_all(dir).unwrap();
-    }
-
-    #[test]
-    fn workspace_delete_failure_or_external_changes_preserve_app_state() {
-        let (mut app, _ctx, dir) = fixture("settings_failure");
-        let before = serde_json::to_value(&app.state).unwrap();
-        let bytes = std::fs::read(&app.repo.path).unwrap();
-        let id = app.teamspace;
-        let name = app.state.teamspaces[0].name.clone();
-        std::fs::write(dir.join("backups"), b"occupied").unwrap();
-        assert!(app.delete_workspace(id, &name).is_err());
-        assert_eq!(serde_json::to_value(&app.state).unwrap(), before);
-        assert_eq!(std::fs::read(&app.repo.path).unwrap(), bytes);
-        std::fs::remove_file(dir.join("backups")).unwrap();
-        std::fs::create_dir(app.repo.path.with_extension("json.tmp")).unwrap();
-        assert!(app.delete_workspace(id, &name).is_err());
-        assert_eq!(serde_json::to_value(&app.state).unwrap(), before);
-        assert_eq!(std::fs::read(&app.repo.path).unwrap(), bytes);
-        std::fs::remove_dir(app.repo.path.with_extension("json.tmp")).unwrap();
-        let mut changed = app.state.clone();
-        changed.add_teamspace("Changed elsewhere").unwrap();
-        app.repo.save(&changed).unwrap();
-        assert!(
-            app.delete_workspace(id, &name)
-                .unwrap_err()
-                .contains("another app instance")
-        );
-        assert_eq!(serde_json::to_value(&app.state).unwrap(), before);
-        assert_eq!(app.repo.load().unwrap().unwrap().teamspaces.len(), 2);
-        std::fs::remove_dir_all(dir).unwrap();
-    }
-
-    #[test]
-    fn teamspace_editor_focuses_name_and_keeps_validation_in_the_dialog() {
-        let (mut app, ctx, dir) = fixture("teamspace_validation");
-        let count = app.state.teamspaces.len();
-        app.show_dialog(Dialog::Teamspace {
-            name: String::new(),
-            focus_name: true,
-        });
-        frame(&mut app, &ctx, vec![]);
-        frame(&mut app, &ctx, vec![]);
-        assert!(ctx.memory(|m| m.has_focus(Id::new("teamspace_name"))));
-        save_dialog(&mut app, &ctx);
-        assert!(app.dialog.is_some());
-        assert_eq!(app.state.teamspaces.len(), count);
-        assert!(app.dialog_error.contains("name"));
-        if let Some(Dialog::Teamspace { name, .. }) = &mut app.dialog {
-            *name = "Studio".into();
-        }
-        save_dialog(&mut app, &ctx);
-        assert!(app.dialog_error.contains("already exists"));
-        assert_eq!(app.repo.load().unwrap().unwrap().teamspaces.len(), count);
-        if let Some(Dialog::Teamspace { name, .. }) = &mut app.dialog {
-            *name = "Design studio".into();
-        }
-        save_dialog(&mut app, &ctx);
-        assert!(app.dialog.is_none());
-        assert_eq!(
-            app.repo.load().unwrap().unwrap().teamspaces.len(),
-            count + 1
-        );
-        std::fs::remove_dir_all(dir).unwrap();
-    }
-
-    #[test]
-    fn workspace_menu_switches_teamspaces_and_opens_creation() {
-        let (mut app, ctx, dir) = fixture("workspace_menu");
-        let second = app
-            .state
-            .add_teamspace("A second workspace with a long name")
-            .unwrap();
-        let project = app
-            .state
-            .add_project(second, "Mobile", "MOB", "", 1)
-            .unwrap();
-        app.search = "PLT".into();
-        frame(&mut app, &ctx, vec![]);
-        frame(&mut app, &ctx, vec![]);
-        let click = |app: &mut Tackle, id: Id| {
-            let pos = ctx
-                .read_response(id)
-                .expect("switcher item rendered")
-                .rect
-                .center();
-            frame(
-                app,
-                &ctx,
-                vec![egui::Event::PointerMoved(pos), pointer(pos, true)],
-            );
-            frame(app, &ctx, vec![pointer(pos, false)]);
-            frame(app, &ctx, vec![]);
-        };
-        click(&mut app, Id::new("workspace_switch"));
-        click(&mut app, Id::new(("workspace_choice", second)));
-        assert_eq!(app.teamspace, second);
-        assert_eq!(app.project, Some(project));
-        assert!(app.search.is_empty());
-        click(&mut app, Id::new("workspace_switch"));
-        click(&mut app, Id::new("workspace_create"));
-        assert!(matches!(app.dialog, Some(Dialog::Teamspace { .. })));
-        std::fs::remove_dir_all(dir).unwrap();
-    }
-
-    #[test]
-    fn today_aggregates_workspace_projects_and_excludes_old_done_and_backlog() {
-        let (mut app, _ctx, dir) = fixture("today_filter");
-        let website = app.state.projects[1].id;
-        let id = app
-            .state
-            .issues
-            .iter()
-            .find(|i| i.project_id == website)
-            .unwrap()
-            .id;
-        app.state.move_issue(id, Status::InReview, None).unwrap();
-        let now = chrono::Utc::now().timestamp();
-        let old = app
-            .state
-            .issues
-            .iter_mut()
-            .find(|i| i.status == Status::Done)
-            .unwrap();
-        let old_id = old.id;
-        old.completed_at = Some(now - 3 * 86400);
-        let current = app
-            .state
-            .issues
-            .iter()
-            .find(|i| i.status == Status::Done && i.id != old_id)
-            .unwrap()
-            .id;
-        let other = app.state.add_teamspace("Another workspace").unwrap();
-        let other_project = app
-            .state
-            .add_project(other, "Other", "OTHER", "", 0)
-            .unwrap();
-        let mut issue = app.state.issues[0].clone();
-        issue.project_id = other_project;
-        issue.status = Status::InProgress;
-        let foreign = app.state.add_issue(issue).unwrap();
-        app.open_today();
-        app.project = Some(app.state.projects[0].id);
-        let today = app.filtered_issues();
-        assert!(today.iter().any(|i| i.id == id));
-        assert!(today.iter().any(|i| i.id == current));
-        assert!(
-            today
-                .iter()
-                .all(|i| i.id != old_id && i.id != foreign && i.status != Status::Backlog)
-        );
-        app.search = "WEB-1".into();
-        assert_eq!(app.filtered_issues().len(), 1);
-        app.search.clear();
-        app.state
-            .issues
-            .iter_mut()
-            .find(|i| i.id == current)
-            .unwrap()
-            .completed_at = None;
-        assert!(!app.filtered_issues().iter().any(|i| i.id == current));
-        std::fs::remove_dir_all(dir).unwrap();
-    }
-
-    #[test]
-    fn dragging_today_updates_real_project_and_project_moves_update_today() {
-        let (mut app, ctx, dir) = fixture("today_drag");
-        let project = app.state.projects[1].id;
-        let id = app
-            .state
-            .issues
-            .iter()
-            .find(|i| i.project_id == project)
-            .unwrap()
-            .id;
-        let number = app.state.issues.iter().find(|i| i.id == id).unwrap().number;
-        app.state.move_issue(id, Status::InProgress, None).unwrap();
-        app.repo.save(&app.state).unwrap();
-        for _ in 0..6 {
-            frame(&mut app, &ctx, vec![]);
-        }
-        let today = ctx
-            .read_response(Id::new("today_nav"))
-            .unwrap()
-            .rect
-            .center();
-        frame(
-            &mut app,
-            &ctx,
-            vec![egui::Event::PointerMoved(today), pointer(today, true)],
-        );
-        frame(&mut app, &ctx, vec![pointer(today, false)]);
-        for _ in 0..6 {
-            frame(&mut app, &ctx, vec![]);
-        }
-        assert!(app.view == View::Today);
-        assert!(
-            ctx.read_response(Id::new(("column_drop", Status::Backlog.label())))
-                .is_none()
-        );
-        for status in Status::TODAY {
-            assert!(
-                ctx.read_response(Id::new(("column_drop", status.label())))
-                    .is_some()
-            );
-        }
-        let target = ctx
-            .read_response(Id::new(("column_drop", Status::InReview.label())))
-            .unwrap()
-            .rect
-            .center();
-        begin_drag(&mut app, &ctx, id);
-        frame(&mut app, &ctx, vec![egui::Event::PointerMoved(target)]);
-        assert!(app.board_state.is_dragging());
-        frame(&mut app, &ctx, vec![pointer(target, false)]);
-        let saved = app.repo.load().unwrap().unwrap();
-        let issue = saved.issues.iter().find(|i| i.id == id).unwrap();
-        assert_eq!(issue.status, Status::InReview);
-        assert_eq!(issue.project_id, project);
-        assert_eq!(issue.number, number);
-        app.select_project(Some(project));
-        for _ in 0..6 {
-            frame(&mut app, &ctx, vec![]);
-        }
-        assert!(app.view == View::Board);
-        let review = ctx
-            .read_response(Id::new(("column_drop", Status::InReview.label())))
-            .unwrap()
-            .rect;
-        assert!(review.contains(card(&ctx, id).center()));
-        let done = ctx
-            .read_response(Id::new(("column_drop", Status::Done.label())))
-            .unwrap()
-            .rect
-            .center();
-        begin_drag(&mut app, &ctx, id);
-        frame(&mut app, &ctx, vec![egui::Event::PointerMoved(done)]);
-        frame(&mut app, &ctx, vec![pointer(done, false)]);
-        assert!(
-            app.repo
-                .load()
-                .unwrap()
-                .unwrap()
-                .issues
-                .iter()
-                .find(|i| i.id == id)
-                .unwrap()
-                .completed_at
-                .is_some()
-        );
-        app.open_today();
-        for _ in 0..6 {
-            frame(&mut app, &ctx, vec![]);
-        }
-        assert!(
-            app.filtered_issues()
-                .iter()
-                .any(|i| i.id == id && i.status == Status::Done)
-        );
-        assert!(
-            ctx.read_response(Id::new(("column_drop", Status::Done.label())))
-                .unwrap()
-                .rect
-                .contains(card(&ctx, id).center())
-        );
-        assert_eq!(app.state.issues.len(), 11);
-        app.new_issue(app.new_issue_status());
-        assert!(matches!(
-            app.dialog,
-            Some(Dialog::Issue {
-                draft: Issue {
-                    status: Status::InProgress,
-                    ..
-                },
-                is_new: true,
-                ..
-            })
-        ));
-        std::fs::remove_dir_all(dir).unwrap();
-    }
-
-    #[test]
-    fn filters_respect_teamspace_project_priority_and_search() {
-        let (mut app, _ctx, dir) = fixture("filters");
-        assert_eq!(app.filtered_issues().len(), 10);
-        app.search = "PLT-6".into();
-        assert_eq!(
-            app.filtered_issues()[0].title,
-            "Make search feel instantaneous"
-        );
-        app.search.clear();
-        app.only_mine = true;
-        app.priority = Some(Priority::High);
-        assert_eq!(app.filtered_issues().len(), 1);
-        app.select_project(None);
-        assert_eq!(app.filtered_issues().len(), 11);
-        app.teamspace = app.state.add_teamspace("Another team").unwrap();
-        assert!(app.filtered_issues().is_empty());
-        std::fs::remove_dir_all(dir).unwrap();
-    }
-}
+#[path = "app_tests.rs"]
+mod ui_tests;

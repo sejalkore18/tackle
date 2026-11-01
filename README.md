@@ -12,11 +12,17 @@ A native Rust issue tracker for macOS, inspired by Linear. Teamspaces contain pr
 - Create, edit, and delete issues with stable project identifiers (PLT-1, PLT-2…).
 - Track Backlog → In progress → In review → Done.
 - Open Today for a workspace-wide board with In progress, In review, and issues completed today. Dragging updates the same issues on their project boards. The date follows your Mac’s timezone and rolls over at local midnight. Older Done issues without recorded completion times remain on their project boards.
-- Drag cards between columns or reorder them within a column. Full-card previews, insertion markers, and edge scrolling help place cards precisely; ordering is saved locally.
+- Drag cards between columns or reorder them within a column. Full-card previews, insertion markers, and edge scrolling help place cards precisely; ordering is saved locally. Cards use the prototype’s 180 ms lift and settle, a faded tilted source, and a soft destination glow. Cancelled or unsaved moves return to their saved slot.
 - Switch between the Kanban board and a grouped issue list.
-- Add descriptions, priorities, free-form assignees, and labels.
-- See when an issue was created in its properties. Dates display in your Mac’s local timezone; older issues without a recorded date show “Not recorded”.
+- Write Markdown descriptions and switch between **Write** and **Preview** without changing the source. Preview supports headings, emphasis, lists, task lists, quotes, code blocks, links, and tables offline.
+- Add descriptions, priorities, assignees, and labels. Star issues, assign estimates and cycles, and track subtasks in a grouped checklist with completion progress. Press Enter in the inline add field to add a step. Use a subtask’s pencil to edit its title, then press Enter or click elsewhere to finish; edits stay in the issue draft until Save. New issues default to “You”; choose Unassigned to leave an issue without an assignee.
+- The windowed header integrates native macOS window controls beside the app identity; full screen restores the compact header. Sidebar and content headers share a common baseline. Drag empty header space to move the window.
+- Flat violet action buttons and consistent charcoal dropdowns have solid hover and selected states.
+- A prototype-matched obsidian interface uses recessed board columns, semantic label colors, a grouped list, project roadmaps, and a split-pane issue editor.
+- Select an existing cycle or leave No cycle. Estimate options are No estimate, 1 pt, 2 pts, 3 pts, 5 pts, 8 pts, and 13 pts. Assignee, label, cycle, and estimate menus use selection only. Choices stay in the draft until the issue is saved.
+- See when an issue was created in its properties. New issues display “On creation” until their creation time is recorded. Dates display in your Mac’s local timezone; older issues without a recorded date show “Not recorded”.
 - Paste pictures into an issue description with `⌘V` or **Paste image**. Pictures stay in the draft until you save, and can be removed before saving. Use the copy icon on a thumbnail, **Copy image** in its preview, or `⌘C` while viewing a picture to copy the full-resolution image.
+- Use **Copy agent prompt** in an issue to copy the current draft as a structured task for your AI agent, including its description, subtask completion, priority, estimate, and issue context. Copying does not save the draft. Image attachments are listed and should be attached separately.
 - Search titles, IDs, descriptions, labels, and assignees; filter by priority or “assigned to me”.
 - View project progress and all issues within the selected teamspace.
 - Save every change locally, using atomic file replacement. Failed saves do not change the in-memory workspace.
@@ -44,7 +50,7 @@ The bundle builds for the current Mac's architecture (Apple Silicon or Intel). I
 
 On macOS the data file is `~/Library/Application Support/app.Tackle.Tackle/workspace.json`. Quit Tackle before backing up or restoring this file. Use only one running instance against a given file. To start with isolated data, set `TACKLE_DATA_DIR=/path/to/folder` before launching the binary.
 
-Pictures are embedded as PNG data in the same workspace file, so a backup includes the images. New issues and status changes use workspace format 4, which records completion timestamps for Today. Formats 1–3 still load, with missing creation and completion dates left unknown. Older Tackle builds reject newer formats to preserve the file.
+Pictures are embedded as PNG data in the same workspace file, so a backup includes the images. Workspace format 5 adds stars, estimates, cycles, and sub-issues. Formats 1–4 still load, with missing creation and completion dates left unknown and new issue details left empty. Older Tackle builds reject newer formats to preserve the file.
 
 Malformed or unsupported files are preserved and put the app into a read-only error state; repair or restore the file and restart. Keep regular backups of important work.
 
@@ -61,18 +67,31 @@ Malformed or unsupported files are preserved and put the app into a read-only er
 
 ```sh
 cargo fmt --check
-cargo clippy --all-targets -- -D warnings
+cargo clippy --locked --all-targets --all-features -- -D warnings
 cargo test --locked
+cargo test --locked --all-features
 ```
 
-Typography uses [Inter](https://github.com/rsms/inter) under the SIL Open Font License (bundled in `assets/fonts/OFL.txt` and the app resources). Icons are drawn as vectors.
+See [AGENTS.md](AGENTS.md) for architecture, data-safety rules, and contribution guidance.
+See [DESIGN.md](DESIGN.md) for the UI design system, exact palette, typography, component patterns, and visual review guidance.
+Release builds use full LTO and a single codegen unit to reduce executable size;
+this trades some build time for cross-crate optimization while preserving panic unwinding.
 
-The Tackle app icon is embedded in the executable for the Dock and included as an `.icns` resource for Finder. Regenerate both from the same artwork on macOS with:
+Typography uses the supplied Plus Jakarta Sans (regular, medium, and semibold) for the interface and JetBrains Mono for identifiers, dates, metrics, and shortcut badges. Both are bundled for offline use under the SIL Open Font License; their licenses are in `assets/fonts/` and the app resources. Icons are drawn as vectors.
+
+The Tackle app icon is embedded in the executable for the Dock and included as an `.icns` resource for Finder. The full desktop artwork is preserved in `assets/Tackle.svg`. The transparent lightweight mark in `assets/Tackle-mark.svg` is used by the sidebar and brief launch splash. Regenerate the PNG assets and all macOS icon sizes with:
 
 ```sh
+swift scripts/render-svg.swift assets/Tackle.svg assets/Tackle.png 1024
+swift scripts/render-svg.swift assets/Tackle-mark.svg assets/Tackle-mark.png 512
 swift scripts/make-icon.swift /tmp/Tackle.iconset assets/Tackle.png
 iconutil -c icns /tmp/Tackle.iconset -o assets/Tackle.icns
+python3 scripts/optimize-icons.py assets/Tackle.png assets/Tackle-mark.png assets/Tackle.icns
 ```
+
+The optional optimization step uses Python 3’s standard library to losslessly
+recompress the PNG streams, including those inside the macOS icon. It preserves
+all pixel data, metadata, and icon sizes; Python is not needed to build or run Tackle.
 
 The UI uses [eframe/egui](https://docs.rs/eframe/0.33.3/eframe/). Domain logic and file storage are independent of the UI in `src/model.rs` and `src/storage.rs`.
 
@@ -87,4 +106,19 @@ TACKLE_SNAPSHOT_TO="$PWD/board.png" \
 cargo run --locked --features snapshots
 ```
 
-Scenes: `today`, `settings`, `delete-project`, `delete-workspace`, `board`, `image`, `workspace`, `drag`, `list`, `projects`, `issue`, `new-issue`, `project`, and `teamspace`. The snapshot build exits after saving a settled frame. Checked examples are in `assets/previews/`.
+Scenes: `today`, `settings`, `delete-project`, `delete-workspace`, `board`, `image`, `workspace`, `drag`, `list`, `projects`, `issue`, `subtasks`, `cycle-dropdown`, `estimate-dropdown`, `splash`, `icons`, `label-dropdown`, `markdown`, `modal-long`, `new-issue`, `project`, and `teamspace`. The snapshot build exits after saving a settled frame. Checked examples are in `assets/previews/`.
+
+
+To record a deterministic drag-and-drop animation for visual review, the snapshot build can capture 75 frames at a simulated 60 fps into a directory:
+
+```sh
+TACKLE_DATA_DIR=/tmp/tackle-motion-data \
+TACKLE_SNAPSHOT_SCENE=drop \
+TACKLE_SNAPSHOT_SEQUENCE=1 \
+TACKLE_SNAPSHOT_TO=/tmp/tackle-motion-frames \
+cargo run --release --locked --features snapshots
+```
+
+Use `drag-return` to review an outside drop returning to its source. The capture code is excluded from the regular app build.
+
+On macOS, add `TACKLE_NATIVE_CONTROLS_VERIFY=1` to a renderer snapshot command to check the inset AppKit buttons and the application header click regions. This verification runs only in snapshot builds.

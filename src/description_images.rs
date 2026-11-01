@@ -14,6 +14,7 @@ use tackle::{model::Issue, pictures::Picture};
 
 #[derive(Default)]
 pub struct Editor {
+    pub markdown_preview: bool,
     clipboard: Option<arboard::Clipboard>,
     pending: Option<Result<Picture, String>>,
     textures: HashMap<String, Result<egui::TextureHandle, String>>,
@@ -68,6 +69,7 @@ impl Editor {
         editor
     }
     pub fn reset(&mut self) {
+        self.markdown_preview = false;
         self.pending = None;
         self.textures.clear();
         self.error.clear();
@@ -185,16 +187,79 @@ impl Editor {
             copied == id && time.elapsed() < std::time::Duration::from_secs(2)
         })
     }
+    pub fn mode_switch(&mut self, ui: &mut egui::Ui) {
+        for (label, preview, id) in [
+            ("Write", false, "issue_description_write"),
+            ("Preview", true, "issue_description_preview"),
+        ] {
+            let (_, rect) = ui.allocate_space(Vec2::new(if preview { 50.0 } else { 40.0 }, 23.0));
+            let response = ui.interact(rect, Id::new(id), egui::Sense::click());
+            let active = self.markdown_preview == preview;
+            if active || response.hovered() {
+                ui.painter().rect_filled(
+                    rect,
+                    5,
+                    mix(BG, super::TEXT, if active { 0.08 } else { 0.04 }),
+                );
+            }
+            ui.painter().text(
+                rect.center(),
+                egui::Align2::CENTER_CENTER,
+                label,
+                FontId::proportional(10.5),
+                if active { super::TEXT } else { MUTED },
+            );
+            response.widget_info(|| {
+                egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, active, label)
+            });
+            if response
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .clicked()
+            {
+                self.markdown_preview = preview;
+                ui.memory_mut(|memory| memory.surrender_focus(Id::new("issue_description")));
+            }
+        }
+    }
     pub fn paste_button(&mut self, ui: &mut egui::Ui) {
-        if ui
-            .add(
-                egui::Button::new(RichText::new("Paste image").size(10.0).color(MUTED))
-                    .frame(false)
-                    .min_size(Vec2::new(72.0, 22.0)),
-            )
-            .on_hover_text("Copy a picture, then paste here or press ⌘V in the description")
+        let (_, rect) = ui.allocate_space(Vec2::new(104.0, 28.0));
+        let response = ui.interact(
+            rect,
+            Id::new("description_paste_image"),
+            egui::Sense::click(),
+        );
+        if response.hovered() || response.has_focus() {
+            ui.painter().rect_filled(rect, 5, CARD);
+        }
+        super::design::draw(
+            ui.painter(),
+            egui::Rect::from_center_size(
+                rect.left_center() + Vec2::new(14.0, 0.0),
+                Vec2::splat(14.0),
+            ),
+            Icon::Image,
+            super::ACCENT,
+        );
+        ui.painter().text(
+            rect.left_center() + Vec2::new(28.0, 0.0),
+            egui::Align2::LEFT_CENTER,
+            "Paste image",
+            FontId::proportional(11.0),
+            if response.hovered() {
+                super::TEXT
+            } else {
+                MUTED
+            },
+        );
+        response.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Paste image")
+        });
+        if response
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .on_hover_text("Paste an image from the clipboard · ⌘V in the description")
             .clicked()
         {
+            self.markdown_preview = false;
             self.pending = Some(
                 self.read_clipboard()
                     .unwrap_or_else(|| Err("Copy a picture to your clipboard first.".into())),
@@ -299,28 +364,50 @@ impl Editor {
         Frame::new()
             .fill(mix(CARD, BG, 0.6))
             .stroke(Stroke::new(1.0_f32, BORDER))
-            .corner_radius(7)
+            .corner_radius(egui::CornerRadius {
+                nw: 0,
+                ne: 0,
+                sw: 0,
+                se: 0,
+            })
             .inner_margin(12)
             .show(ui, |ui| {
-                ui.set_width(426.0);
+                let width = ui.available_width();
+                ui.set_width(width);
                 egui::ScrollArea::vertical()
                     .id_salt("issue_description_scroll")
-                    .max_height(if draft.pictures.is_empty() {
-                        131.0
+                    .max_height(if self.markdown_preview {
+                        236.0
+                    } else if draft.pictures.is_empty() {
+                        118.0
                     } else {
                         190.0
                     })
+                    .auto_shrink([false, false])
                     .show(ui, |ui| {
-                        ui.add(
-                            egui::TextEdit::multiline(&mut draft.description)
-                                .id(Id::new("issue_description"))
-                                .font(FontId::proportional(12.0))
-                                .desired_width(426.0)
-                                .desired_rows(if draft.pictures.is_empty() { 7 } else { 2 })
-                                .hint_text("Add context, details, or paste a picture…")
-                                .frame(false)
-                                .margin(Vec2::ZERO),
-                        );
+                        if self.markdown_preview {
+                            super::markdown_preview::show(ui, &draft.description);
+                        } else {
+                            // egui 0.33 leaves the last glyph of intermediate selected
+                            // rows in the normal text color. Keep both colors identical so
+                            // the selection background is the consistent visual cue.
+                            ui.visuals_mut().selection.stroke.color = super::TEXT;
+                            ui.add(
+                                egui::TextEdit::multiline(&mut draft.description)
+                                    .id(Id::new("issue_description"))
+                                    .font(FontId::proportional(13.5))
+                                    .desired_width(width)
+                                    .desired_rows(if draft.pictures.is_empty() { 5 } else { 2 })
+                                    .hint_text(
+                                        RichText::new(
+                                            "Add context, technical notes, or paste a picture...",
+                                        )
+                                        .color(super::SUBTLE),
+                                    )
+                                    .frame(false)
+                                    .margin(Vec2::ZERO),
+                            );
+                        }
                         let mut remove = None;
                         let mut copy = None;
                         if !draft.pictures.is_empty() {
@@ -383,7 +470,8 @@ impl Editor {
                                     tile.right_top() + Vec2::new(-14.0, 14.0),
                                     Vec2::splat(22.0),
                                 );
-                                let over_close = ui.rect_contains_pointer(close_rect);
+                                let over_close =
+                                    !self.markdown_preview && ui.rect_contains_pointer(close_rect);
                                 let copy_rect = egui::Rect::from_center_size(
                                     tile.left_top() + Vec2::new(14.0, 14.0),
                                     Vec2::splat(22.0),
@@ -450,43 +538,48 @@ impl Editor {
                                         egui::Color32::from_gray(210)
                                     },
                                 );
-                                let close = ui
-                                    .interact(
-                                        close_rect,
-                                        Id::new(("remove_issue_picture", &picture.id)),
-                                        egui::Sense::click(),
-                                    )
-                                    .on_hover_cursor(egui::CursorIcon::PointingHand)
-                                    .on_hover_text("Remove picture");
-                                close.widget_info(|| {
-                                    egui::WidgetInfo::labeled(
-                                        egui::WidgetType::Button,
-                                        true,
-                                        format!("Remove picture {}", index + 1),
-                                    )
-                                });
-                                ui.painter().circle_filled(
-                                    close_rect.center(),
-                                    10.0,
-                                    egui::Color32::from_black_alpha(
+                                let remove_clicked = if self.markdown_preview {
+                                    false
+                                } else {
+                                    let close = ui
+                                        .interact(
+                                            close_rect,
+                                            Id::new(("remove_issue_picture", &picture.id)),
+                                            egui::Sense::click(),
+                                        )
+                                        .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                        .on_hover_text("Remove picture");
+                                    close.widget_info(|| {
+                                        egui::WidgetInfo::labeled(
+                                            egui::WidgetType::Button,
+                                            true,
+                                            format!("Remove picture {}", index + 1),
+                                        )
+                                    });
+                                    ui.painter().circle_filled(
+                                        close_rect.center(),
+                                        10.0,
+                                        egui::Color32::from_black_alpha(
+                                            if close.hovered() || over_close {
+                                                230
+                                            } else {
+                                                185
+                                            },
+                                        ),
+                                    );
+                                    super::design::draw(
+                                        ui.painter(),
+                                        close_rect.shrink(4.0),
+                                        Icon::Close,
                                         if close.hovered() || over_close {
-                                            230
+                                            super::TEXT
                                         } else {
-                                            185
+                                            egui::Color32::from_gray(210)
                                         },
-                                    ),
-                                );
-                                super::design::draw(
-                                    ui.painter(),
-                                    close_rect.shrink(4.0),
-                                    Icon::Close,
-                                    if close.hovered() || over_close {
-                                        super::TEXT
-                                    } else {
-                                        egui::Color32::from_gray(210)
-                                    },
-                                );
-                                if close.clicked() {
+                                    );
+                                    close.clicked()
+                                };
+                                if remove_clicked {
                                     remove = Some(index);
                                 } else if copy_button.clicked() {
                                     copy = Some(index);
@@ -523,27 +616,30 @@ impl Editor {
                             );
                         }
                     });
+                if !draft.pictures.is_empty() {
+                    ui.add_space(4.0);
+                    let copied = self.copied.as_ref().is_some_and(|(_, time)| {
+                        time.elapsed() < std::time::Duration::from_secs(2)
+                    });
+                    ui.label(
+                        RichText::new(if copied {
+                            "Image copied to clipboard"
+                        } else {
+                            "Pictures are saved with this issue."
+                        })
+                        .size(9.0)
+                        .color(if copied {
+                            super::COLORS[1]
+                        } else {
+                            MUTED
+                        }),
+                    );
+                    if copied {
+                        ui.ctx()
+                            .request_repaint_after(std::time::Duration::from_secs(2));
+                    }
+                }
             });
-        if !draft.pictures.is_empty() {
-            ui.add_space(4.0);
-            let copied = self
-                .copied
-                .as_ref()
-                .is_some_and(|(_, time)| time.elapsed() < std::time::Duration::from_secs(2));
-            ui.label(
-                RichText::new(if copied {
-                    "Image copied to clipboard"
-                } else {
-                    "Pictures are saved with this issue."
-                })
-                .size(9.0)
-                .color(if copied { super::COLORS[1] } else { MUTED }),
-            );
-            if copied {
-                ui.ctx()
-                    .request_repaint_after(std::time::Duration::from_secs(2));
-            }
-        }
     }
 }
 

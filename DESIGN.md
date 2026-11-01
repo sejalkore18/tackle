@@ -1,0 +1,490 @@
+# Tackle UI design guide
+
+This document describes the existing Tackle interface and the rules for extending
+it. Read it before adding or modifying UI. Preserve the current visual identity,
+interaction behavior, and information hierarchy unless a redesign is explicitly
+requested. Pair this guide with [AGENTS.md](AGENTS.md) for code and data-safety rules.
+
+Measurements below are **egui logical points**, not screenshot pixels or CSS
+pixels. Production applies `ctx.set_zoom_factor(0.9)`; headless tests deliberately
+omit that adjustment. Display scale and zoom affect the final rasterization.
+
+## 1. Design direction
+
+Tackle is a focused desktop workspace for organizing issues. Its aesthetic is a
+dense, quiet, obsidian interface: near-black blue-tinted surfaces, fine borders,
+soft elevation, clear typography, and sparing violet accents. The layout is
+inspired by Linear, with native macOS window behavior and an offline-first workflow.
+
+Use these principles when deciding how a new feature should look:
+
+- **Content leads.** Issue titles, descriptions, and work state have priority over
+  decoration. Use subdued metadata and compact supporting controls.
+- **Depth comes from small differences.** Separate the sidebar, canvas, wells,
+  cards, and overlays with related dark surfaces, hairlines, and measured shadows.
+- **Violet communicates action and selection.** Reserve the strongest filled
+  violet treatment for a screen or dialog's primary action.
+- **Color has a role.** Status, priority, labels, and project identity use stable
+  mappings. Pair color with text or a recognizable symbol.
+- **Compact does not mean crowded.** Keep metadata small and aligned, but give
+  titles, prose, dialogs, and grouped content room to breathe.
+- **Interaction feels continuous.** Preserve short hover transitions, full-card
+  drag previews, and motion back to the saved position when a move is cancelled.
+- **Desktop conventions remain familiar.** Retain native window controls,
+  Command-key shortcuts, predictable focus, and clear Save/Cancel behavior.
+
+New screens should reuse this language. Large decorative gradients, frosted-glass
+panels, oversized promotional headings, arbitrary bright surfaces, and a second
+icon/font family would change the established aesthetic. The existing subtle
+avatar gradient and drag glows are localized effects, not general panel styles.
+
+## 2. Source of truth and UI design patterns
+
+The implementation uses immediate-mode `eframe`/`egui`, with reusable painted
+primitives and feature-specific components. It is not a CSS theme or a retained
+widget hierarchy. Names in the tables refer to real Rust constants/functions;
+additional surface descriptions are documentation labels, not new code tokens.
+
+| Concern | Authoritative implementation |
+| --- | --- |
+| Core colors, global style, fonts, app shell, status/label mapping | [src/main.rs](src/main.rs), especially `configure`, `status_color`, `priority_color`, `label_color` |
+| Icons, text weights, buttons, chips, tabs, dropdown styling | [src/design.rs](src/design.rs) |
+| Timing, easing, hover and drag poses | [src/motion.rs](src/motion.rs) |
+| Board wells, placement feedback, scrolling and drag state | [src/board.rs](src/board.rs) |
+| Grouped issue rows | [src/issue_list.rs](src/issue_list.rs) |
+| Project roadmap and metrics | [src/project_overview.rs](src/project_overview.rs) |
+| Issue modal, properties and subtasks | [src/issue_editor.rs](src/issue_editor.rs) |
+| Description formatting, attachments and Markdown | [src/description_toolbar.rs](src/description_toolbar.rs), [src/description_images.rs](src/description_images.rs), [src/markdown_preview.rs](src/markdown_preview.rs) |
+| Workspace navigation and creation | [src/workspace_switcher.rs](src/workspace_switcher.rs), [src/teamspace_editor.rs](src/teamspace_editor.rs), [src/project_editor.rs](src/project_editor.rs) |
+| Settings and destructive confirmations | [src/settings.rs](src/settings.rs) |
+| Native titlebar integration | [src/window_chrome.rs](src/window_chrome.rs) |
+
+### Component and state patterns
+
+1. **Shared primitives, local composition.** Extend `design.rs` when a visual
+   primitive is shared. Compose feature-specific layout in its existing module.
+   Reuse the nearest existing component before introducing a variant.
+2. **Paint, then apply actions.** Render saved records through borrows, return
+   actions, and apply them in the application coordinator after rendering. Do not
+   write storage from a painter or clone large records on every frame.
+3. **Draft-based dialogs.** Controls edit a draft. Save commits it; Cancel/Escape
+   discards it. Copying an identifier, image, or agent prompt does not save a draft.
+4. **Explicit navigation state.** Navigation belongs to the app's `View`, selected
+   teamspace/project, and dialog state. Avoid a parallel navigation system.
+5. **Stable identity.** Retain widget IDs and scroll-area IDs across frames. IDs
+   govern focus, popup anchoring, interaction tests, and animations.
+6. **Layout and hit regions stay coherent.** Custom painting must have a matching
+   `Response` and interaction rectangle. Animate card paint without moving its
+   underlying layout/click target.
+
+If this guide and implementation diverge, inspect the implementation and current
+renderer output before changing either. Correct documentation drift explicitly;
+do not use an old screenshot as justification for silently redesigning the UI.
+
+## 3. Color palette
+
+### Core tokens
+
+| Rust token | Hex | RGB | Existing role |
+| --- | --- | --- | --- |
+| `BG` | `#0A0C12` | 10, 12, 18 | Main canvas and recessed input areas |
+| `SIDEBAR` | `#08090E` | 8, 9, 14 | Sidebar; global window surface |
+| `CARD` | `#121520` | 18, 21, 32 | Cards, controls, dropdowns, subtle row hover |
+| `BORDER` | `#1B1D26` | 27, 29, 38 | Hairlines, outlines and low-emphasis separators |
+| `TEXT` | `#F1F5F9` | 241, 245, 249 | Primary content and selected labels |
+| `MUTED` | `#94A3B8` | 148, 163, 184 | Secondary text, metadata, inactive icons |
+| `SUBTLE` | `#64748B` | 100, 116, 139 | Tertiary metadata, quiet captions and hints |
+| `ACCENT` | `#818CF8` | 129, 140, 248 | Selection markers, review state, emphasis |
+| `PRIMARY` | `#6A66E8` | 106, 102, 232 | Filled primary action |
+
+Use `TEXT` for information the user must read to complete a task. `SUBTLE` is not
+a substitute for primary labels or actionable error text. This palette documents
+existing values; it is not a claim that every combination has a verified contrast
+rating. Check contrast and legibility when adding new pairings.
+
+### Shared categorical/project palette
+
+`COLORS` is ordered and project colors are selected with `COLORS[color % 6]`.
+Preserve its ordering: existing saved projects store the color index.
+
+| Index | Hex | RGB | Existing association |
+| --- | --- | --- | --- |
+| 0 | `#818CF8` | 129, 140, 248 | Violet; accent, Feature label, review |
+| 1 | `#2DD49B` | 45, 212, 155 | Green; completed work and positive feedback |
+| 2 | `#FBBF24` | 251, 191, 36 | Amber; in-progress work, Docs, filled stars |
+| 3 | `#22D3EE` | 34, 211, 238 | Cyan; Improvement label |
+| 4 | `#FB7185` | 251, 113, 133 | Rose; Design and Bug labels |
+| 5 | `#C4C5CF` | 196, 197, 207 | Neutral project identity option |
+
+A project's chosen color is its identity, not its issue status or priority. Do not
+reinterpret saved project color indexes when introducing a new feature.
+
+### Semantic mappings
+
+| Meaning | Color | Additional cue |
+| --- | --- | --- |
+| Backlog | `MUTED` | Segmented outline circle |
+| In progress | `#FBBF24` | Partially filled circular status symbol |
+| In review | `ACCENT` | Larger filled circular sector |
+| Done | `#2DD49B` | Outlined circle with a check |
+| Urgent priority | `#ED787D` / RGB 237, 120, 125 | Priority bars and priority label/tooltip |
+| High priority | `#F59E0B` / RGB 245, 158, 11 | Priority bars and priority label/tooltip |
+| Medium / Low / None priority | `MUTED` | Two / one / zero active bars respectively |
+| Design / Bug labels | `#FB7185` | Visible label text |
+| Feature label | `ACCENT` | Visible label text |
+| Improvement label | `#22D3EE` | Visible label text |
+| Docs label | `#FBBF24` | Visible label text |
+| Other labels | `MUTED` | Visible label text |
+
+Urgent and High both use three active priority bars; preserve the color and text
+cues rather than inventing a new bar count. Reuse `draw_status`, `status_dot`,
+`design::priority`, `label_color`, and `badge` so mapping stays consistent.
+
+### Additional surfaces and interaction colors
+
+These are existing component-specific values, not replacements for core tokens.
+
+| Surface/state | Value | Where it belongs |
+| --- | --- | --- |
+| Board well / roadmap project frame | `#0D0F17` | Recessed board columns and roadmap cards |
+| Modal body | `#0E1018` | Shared editor modal frame |
+| Issue editor header | `#0B0D14` | Compact issue modal header |
+| Board/List segmented-control housing | `#06070A` | Toolbar view switch |
+| Roadmap progress track | `#050608` | Behind project completion fill |
+| Global hovered widget | `#1A1E2C` | Default egui widget fill |
+| Global hover outline | `#56507A` | Default egui hovered-widget outline |
+| Global active widget | `#23263A` | Default egui active-widget fill |
+| Text selection background | `#3B3658` | Text selection with `ACCENT` outline |
+| Primary action hover/focus | `#7A77F2` | `primary()` button |
+| Primary action pressed | `#5753D2` | `primary()` button |
+| Primary action text | `#FFFFFF` | Filled primary action only |
+| Modal scrim | RGBA 3, 4, 8, 242 | Shared modal backdrop; alpha is on a 0–255 scale |
+| Persistent storage-error banner | `#44252A` | App-level error surface |
+| Settings destructive emphasis | `#E17382` | Deletion labels and destructive accents |
+| Settings delete action fill | `#A63E4E` | Confirmed destructive action |
+| Issue delete action fill | `#AA414D` | Issue-editor destructive action |
+
+Inline errors use egui's `Color32::LIGHT_RED` in several components. Preserve that
+existing treatment when extending those components. Do not replace all destructive
+states with the rose category color: a label category and a destructive action
+carry different meanings.
+
+### Derived colors
+
+`design::mix(a, b, weight)` linearly blends RGB channels and truncates them to
+integers. It returns an opaque color; it is not alpha compositing. Reuse the
+formula where the current UI uses a derived fill instead of approximating its hex.
+
+| Treatment | Existing formula |
+| --- | --- |
+| Selected sidebar row | `mix(SIDEBAR, TEXT, 0.07)` |
+| Selected filter / hovered filter | `mix(BG, TEXT, 0.09)` / `mix(BG, TEXT, 0.04)` |
+| Selected dropdown item | `mix(CARD, ACCENT, 0.18)` |
+| Hovered/active dropdown item | `mix(CARD, TEXT, 0.08)` |
+| Label-chip background | `mix(CARD, label_color, 0.10)` |
+| Label-chip text | `mix(label_color, TEXT, 0.20)` |
+| Shortcut-pill background | `mix(BG, TEXT, 0.04)` |
+
+Do not treat alpha glows, selection fills, category chips, and primary-action
+fills as interchangeable accent treatments.
+
+## 4. Typography
+
+### Families and weights
+
+All fonts are bundled and work offline. Keep their SIL Open Font License files in
+`assets/fonts/` and the application resources.
+
+| Role | Family / bundled file | Rust entry point |
+| --- | --- | --- |
+| Interface text, regular | Plus Jakarta Sans / `PlusJakartaSans-Regular.ttf` | `FontId::proportional(size)` or `RichText::size` |
+| Emphasized content, medium | Plus Jakarta Sans / `PlusJakartaSans-Medium.ttf` | `design::medium(size)` |
+| Headings and stronger labels, semibold | Plus Jakarta Sans / `PlusJakartaSans-SemiBold.ttf` | `design::semibold(size)` |
+| Identifiers, dates, counts, shortcuts, code | JetBrains Mono / `JetBrainsMono-Regular.ttf` | `FontId::monospace(size)` or `RichText::monospace()` |
+
+`configure()` registers named `medium` and `semibold` families. Use those helpers
+for interface weights rather than assuming `.strong()` selects the bundled
+semibold family. Markdown bold is handled by its existing renderer. Keep egui's
+fallback font data and proportional/monospace fallback chains for glyph coverage;
+do not trim them merely because the bundled Latin UI fonts look sufficient.
+
+### Existing type hierarchy
+
+These are representative component roles, not a universal scale to apply blindly.
+
+| Role | Size | Family/weight |
+| --- | --- | --- |
+| Roadmap / settings page title | 24 | Semibold |
+| Issue editor title | 20 | Semibold |
+| Project-creation heading | 18 | Semibold |
+| Roadmap project name | 15 | Semibold |
+| App identity / roadmap metric values | 14 | Semibold |
+| Grouped list issue title | 13.5 | Regular |
+| Default body / sidebar navigation | 13 | Regular |
+| Board issue title | 13 | Medium |
+| Grouped-list status heading | 13 | Semibold |
+| Primary button / modal Cancel label | 12.5 | Regular |
+| Default button / dropdown body and rows | 12 | Regular |
+| Property captions / description heading | 11.5 | Regular |
+| Label-chip text | 11 | Regular |
+| Board issue identifier / list count | 11 | Monospace |
+| Shortcut badges / compact metadata | 10.5 | Monospace |
+| Dropdown section headings | 10 | Monospace |
+| Markdown paragraph | 13.5 | Regular with inline style handling |
+| Markdown code block | 12.5 | Monospace |
+
+Markdown headings use 21, 18, 16, 15, 14, and 13.5 points for levels 1–6. Keep the
+preview's heading/list/code/table hierarchy in its renderer instead of styling
+Markdown blocks like application chrome.
+
+Use sentence case for actions and property names. Small uppercase monospace
+captions are reserved for structural labels such as `WORKSPACE ROADMAP` and
+project/property dropdown sections. Do not make all body text uppercase or use
+monospace for long prose. Truncate compact metadata deliberately; wrap issue titles
+and description content where their existing components do.
+
+## 5. Layout, spacing and density
+
+### Application shell
+
+- Initial native viewport: 1280 × 800; minimum: 1000 × 600. These are viewport
+  settings, distinct from logical layout dimensions after zoom.
+- Sidebar width: 244. Keep workspace switching and creation actions at the top,
+  navigation/projects in the middle, and personal workspace/settings at the bottom.
+- Shared header height: 48. Sidebar and main-content header baselines/borders align.
+- Toolbar height: 44, with 20-point horizontal inset. It holds view tabs, filters,
+  issue count, and search without becoming another page heading.
+- Sidebar navigation rows: 32 high, 5-point radius, 3 × 20 accent selection marker.
+- Board content inset: 20 × 20. List content inset: 24 × 16. Roadmap page inset:
+  70 horizontally and 28 vertically. Match the destination view's existing density.
+
+Native macOS traffic lights retain their AppKit behavior. Their intended center
+is 23 native points from the top; `window_chrome.rs` handles coordinate conversion.
+Use the existing header-inset and drag-region helpers. Do not replace native
+controls with drawn circles or put new actions inside their hit regions. Fullscreen
+uses the existing compact header behavior.
+
+### Spacing and shape vocabulary
+
+The app does not enforce a strict 4- or 8-point grid. Common small gaps are 4, 6,
+7, 8, 10, and 12; larger content padding commonly uses 14, 16, 18, 20, and 24.
+Choose the value used by the closest existing component rather than normalizing
+the whole UI to a new spacing system.
+
+| Element | Current geometry |
+| --- | --- |
+| Global item spacing | 7 horizontally, 5 vertically |
+| Global button padding | 10 horizontally, 6 vertically |
+| Default interaction height | 25 |
+| Default widget radius | 5 |
+| Icon-button hit rectangle | 25 × 25; glyph drawn inside a 5-point inset |
+| Toolbar tabs | 28 high; 6-point radius |
+| Secondary sidebar action | 32 high; 6-point radius |
+| Primary action | Text size plus 30 horizontal / 16 vertical padding; 8-point radius |
+| Chips / shortcut pills | 5-point radius; typically 7 extra vertical points |
+| Dropdown | 8-point radius; 6-point inner margin; 26-point interaction height |
+| Board well | 12-point radius; 12-point inner margin; 14-point column gap |
+| Board issue card | 11-point radius; 14-point inner margin |
+| Grouped list | 12-point outer radius; 40-point status heading; 44-point issue rows |
+| Roadmap project card | 10-point radius; 18 horizontal / 16 vertical padding |
+| Shared editor modal | 14-point radius; 1-point inner margin |
+| Issue property row | 32 high; 70-point caption region |
+
+Hairlines are usually 1 point using `BORDER`. Chip outlines are typically 0.6
+points; some compact controls use 0.5–0.7. Keep those differences local. Borders
+should define surfaces quietly rather than making every item look selected.
+
+### Responsiveness
+
+Board columns have a minimum width of 180 and horizontal scrolling when needed;
+columns retain their own vertical scrolling. Preserve edge scrolling during a drag.
+List rows hide some trailing metadata at narrower widths (the existing threshold
+is 800 points). Do not shrink issue titles to preserve every secondary field.
+
+Issue modals cap their content width at 856 and leave 32 points of horizontal
+viewport clearance. Their body divides into a two-thirds content pane and a
+one-third inspector, with constrained scrollable content so actions remain usable.
+Project creation uses 660-point content width; teamspace and destructive-confirmation
+modals use 480. Reuse the existing small-window behavior and long-label clipping.
+Any new dialog must be checked at the minimum window size and with long names.
+
+## 6. Component treatments
+
+### Navigation, tabs and filters
+
+Selected navigation combines an accent marker, a slightly raised dark fill, and
+primary text. Inactive navigation uses muted text/icons. A hover is lighter than
+resting chrome but does not look like a primary action. Reuse `nav`, `design::tab`,
+and `design::filter_tab`; retain their padding, icon alignment, and selected states.
+
+### Buttons and menus
+
+Use `primary()` for the established flat violet primary action, `icon_button()`
+for compact icon actions, and `design::action_button()` for sidebar actions with
+shortcut badges. Destructive actions use the existing red confirmation treatment.
+Keep labels short and specific: “Create project”, “Save”, “Cancel”, “Paste image”.
+
+Every property menu should use both `design::dropdown_frame()` and
+`design::dropdown_style()`. The menu has a charcoal fill, solid hover/selected
+states, no bright gradient, and compact rows. Common property popups use 200–240
+points of width. Anchor them to the full clickable control, including its label,
+so clicking the middle of a badge reliably opens the picker.
+
+### Cards, lists and roadmap
+
+A board card has a status/identifier row, title, supporting description or subtask
+progress, divider, and label/estimate/assignee footer. Keep identifier/priority
+metadata subordinate to the title. Hover gently changes the fill toward
+`#161A28`, strengthens its outline, and increases elevation.
+
+Grouped lists preserve the same issue identity and semantic colors in a denser
+row presentation. Keep priorities, identifiers, title, labels, dates, and avatars
+aligned; hide optional metadata when space is constrained.
+
+Roadmap cards show the project identity, short description, completion track,
+completed/total count, and active/done metrics. Use project color for completion
+fill and project identity; retain amber active and green done indicators.
+
+### Editors, Markdown and attachments
+
+Issue editing uses a compact header, title/description pane, properties/subtasks
+inspector, and footer actions. Keep Write/Preview, formatting controls, image
+thumbnails, and agent-prompt copying within this hierarchy. Formatting restores
+focus to the description and remains undoable. Inline subtask edits stay in the
+issue draft; Enter or clicking away finishes editing the subtask title.
+
+Use the existing offline Markdown renderer. Preserve source text, inline style,
+code, task-list and table behavior. Images retain aspect ratio, wrap into available
+space, and open a larger preview. Copy exports the full-resolution image; the
+thumbnail's display dimensions must not affect saved or copied data.
+
+### Feedback and destructive flows
+
+Show validation errors close to the affected dialog/control and keep the draft
+open so the user can correct it. Storage errors belong in the app-level error
+surface and must not imply that a failed change was saved. Clipboard feedback is
+local to the triggering control; the agent-prompt copy confirmation lasts 3 seconds.
+
+Workspace/project deletion includes an impact description, typed-name confirmation,
+Cancel, and the existing disabled/enabled destructive action states. Preserve the
+backup requirement and explicit confirmation. Empty states offer a relevant next
+action and retain enough context to distinguish “no data” from “no filter matches”.
+
+## 7. Elevation, iconography and motion
+
+### Elevation
+
+| Element | Existing shadow (offset, blur, black alpha) |
+| --- | --- |
+| Dropdown | (0, 6), 16, 70/255 |
+| Shared modal | (0, 12), 36, 120/255 |
+| Roadmap project card | (0, 2), 6, 32/255 |
+| Board issue card, resting → hovered | Y offset 4 → 14; blur 12 → 28; alpha 140 → 190/255 |
+
+These shadows have zero spread. Avoid adding a large shadow to every recessed
+panel. Small semantic dots and drop targets use localized glows; they should not
+turn into neon panel outlines.
+
+### Iconography and branding
+
+UI icons are custom vectors from `design::Icon` and `design::draw`, built on a
+16-point reference coordinate system with a nominal 1.3-point scaled stroke.
+Common rendered sizes are 12–16 points; 20 and 28 are used where more emphasis is
+needed. Preserve the open, rounded, consistent line style. Add a missing icon to
+the existing vector vocabulary rather than using emoji or a second icon library.
+
+Command-key badges draw the Command symbol as a vector to preserve its alignment
+and width; use the shared shortcut-pill/action-button helpers. Status, priority,
+checks, stars, and the project mark also have their own shared drawing functions.
+
+Use the transparent `assets/Tackle-mark.svg` / `.png` for the sidebar and splash.
+Use `assets/Tackle.svg` / `.png` and `assets/Tackle.icns` for full desktop artwork,
+Dock, and Finder. Preserve their aspect ratios, transparency, editable SVGs,
+resolution, and license files. See the [README](README.md#development) for
+regeneration and lossless recompression commands.
+
+### Motion specification
+
+| Behavior | Existing value |
+| --- | --- |
+| Card hover, lift, reflow and settle | 180 ms |
+| Card easing | Cubic Bézier (0.16, 1, 0.3, 1) |
+| Drop-well transition | 200 ms; CSS `ease` curve (0.25, 0.1, 0.25, 1) |
+| Drag pose | Scale 0.96; rotation −1 degree |
+| Source-card opacity | 0.35 |
+| Floating drag-preview opacity | 0.85 |
+| Destination marker | 2-point accent insertion line with end dots |
+| Brief launch splash | 250 ms in normal builds |
+
+Use monotonic UI time and the existing transition helpers. Interrupted transitions
+continue from the current pose, rather than jumping back to a starting pose.
+Preserve full-card previews, destination highlights, cancellation on Escape/focus
+loss/outside drop, and the return to the saved slot if persistence fails. A painted
+animation must not commit data. Snapshot builds disable egui's general style
+animation for deterministic capture; card motion has dedicated sequence capture.
+
+## 8. Keyboard, focus and accessibility conventions
+
+- Preserve `N` / `⌘N`, `⌘,`, `⌘K`, `⌘1`, `⌘2`, `⌘Return`, and Escape as documented
+  in the [README](README.md#shortcuts). Plain `N` must not interrupt text editing.
+- Keep focus visible and predictable. Opening an input dialog focuses the intended
+  field; toolbar formatting returns focus to the description. Popups and overlays
+  must not make Save/Cancel or close controls unreachable.
+- Give icon actions explanatory hover text and the existing pointer/grab cursor.
+  For custom controls, follow nearby `response.widget_info(...)` usage to provide
+  a meaningful widget label and type. Painting a label alone does not create an
+  accessible interactive control.
+- Preserve readable text, unclipped focus/selection states, and sufficiently large
+  hit regions relative to the glyph. A small icon does not imply a tiny hit target.
+- Use status symbols, labels, counts, and shapes alongside color. Keep destructive
+  actions explicit and error messages actionable.
+
+These are contribution rules and existing conventions, not a claim that the app
+has completed an accessibility audit or implements every platform accessibility
+feature. Test new controls with keyboard input as well as the mouse.
+
+## 9. Recipe for a consistent UI addition
+
+1. Identify the closest existing screen/component and read its source. Choose
+   whether the addition belongs to navigation, workspace content, an editor,
+   properties, or a temporary overlay.
+2. Reuse its surface, spacing, typography, action hierarchy, and semantic color
+   helpers. Keep a local exception local; avoid duplicating raw color literals.
+3. Reuse or extend a shared primitive when there is a real second caller. Put
+   feature-specific rendering in a cohesive module and return actions to the app.
+4. Preserve IDs, focus, keyboard shortcuts, clipping and scrolling. Include
+   empty, hover, selected, disabled, error, and long-content cases as applicable.
+5. Verify draft/Save/Cancel and persistence-failure behavior. UI polish must not
+   change saved issue identity, ordering, or data safety.
+6. Capture relevant renderer scenes with disposable data; inspect at the normal
+   viewport and minimum window size. Compare against the existing UI before
+   accepting an intentional visual change.
+7. Update this guide when an intentional reusable design rule changes, and update
+   the shared implementation in the same change. Keep contributor guidance linked
+   so future UI work finds the rule.
+
+## 10. Visual verification references
+
+Existing reference images live in [assets/previews](assets/previews). Useful scenes
+include [board](assets/previews/board.png), [list](assets/previews/list.png),
+[projects](assets/previews/projects.png), [issue](assets/previews/issue.png),
+[Markdown](assets/previews/markdown.png), [settings](assets/previews/settings.png),
+and [long modal content](assets/previews/modal-long.png). Stored previews can lag
+behind newer intentional changes; current source and fresh captures resolve drift.
+
+Follow the [renderer snapshot workflow](README.md#renderer-snapshots). For example:
+
+```sh
+TACKLE_DATA_DIR=/tmp/tackle-design-review \
+TACKLE_SNAPSHOT_SCENE=issue \
+TACKLE_SNAPSHOT_TO=/tmp/tackle-design-issue.png \
+cargo run --locked --features snapshots
+```
+
+Use absolute output paths and disposable data. Review dropdowns, narrow windows,
+long project/label names, description text, images, empty data, and active filters
+when relevant. Native header changes additionally require
+`TACKLE_NATIVE_CONTROLS_VERIFY=1`; drag changes need the existing sequence scenes.
+Run the code checks in [AGENTS.md](AGENTS.md) for implementation changes, and keep
+checked-in reference previews unchanged for behavior-preserving cleanup unless
+there is an intentional visual update.
