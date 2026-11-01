@@ -79,24 +79,26 @@ impl Picture {
         }
         Ok(bytes)
     }
-    pub fn validate(&self) -> Result<(), String> {
+    fn validated_png(&self) -> Result<Vec<u8>, String> {
         dimensions(self.width as usize, self.height as usize)?;
         if self.id.is_empty() {
             return Err("Saved picture is missing its identifier.".into());
         }
         let bytes = self.png_bytes()?;
-        let size = image::ImageReader::with_format(Cursor::new(bytes), image::ImageFormat::Png)
+        let size = image::ImageReader::with_format(Cursor::new(&bytes), image::ImageFormat::Png)
             .into_dimensions()
             .map_err(|e| format!("Could not read saved picture: {e}"))?;
         if size != (self.width, self.height) {
             return Err("Saved picture dimensions do not match its data.".into());
         }
-        Ok(())
+        Ok(bytes)
+    }
+    pub fn validate(&self) -> Result<(), String> {
+        self.validated_png().map(|_| ())
     }
     pub fn rgba(&self) -> Result<Vec<u8>, String> {
-        self.validate()?;
         let mut reader = image::ImageReader::with_format(
-            Cursor::new(self.png_bytes()?),
+            Cursor::new(self.validated_png()?),
             image::ImageFormat::Png,
         );
         let mut limits = image::Limits::default();
@@ -123,4 +125,35 @@ pub fn validate(pictures: &[Picture]) -> Result<(), String> {
         picture.validate()?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn decoding_rejects_invalid_metadata_and_encoded_data() {
+        let original = Picture::from_rgba(2, 1, &[255, 0, 0, 255, 0, 255, 0, 128]).unwrap();
+        let mut invalid = Vec::new();
+        let mut picture = original.clone();
+        picture.id.clear();
+        invalid.push(picture);
+        let mut picture = original.clone();
+        picture.width = 0;
+        invalid.push(picture);
+        let mut picture = original.clone();
+        picture.width = 1; // Legal dimensions that disagree with the PNG header.
+        invalid.push(picture);
+        let mut picture = original.clone();
+        picture.png_base64 = "invalid base64!".into();
+        invalid.push(picture);
+        let mut picture = original;
+        picture.png_base64 = STANDARD.encode(b"not a PNG");
+        invalid.push(picture);
+
+        for picture in invalid {
+            let error = picture.validate().unwrap_err();
+            assert_eq!(picture.rgba().unwrap_err(), error);
+        }
+    }
 }

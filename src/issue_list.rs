@@ -1,0 +1,147 @@
+use super::{
+    ACCENT, BG, BORDER, CARD, IssueAction as Action, MUTED, SIDEBAR, SUBTLE, TEXT, avatar, badge,
+    design, design::Icon, icon, icon_button, issue_date, mix, primary, status_dot,
+};
+use eframe::egui::{self, Align, Align2, FontId, Frame, Layout, RichText, Stroke, Vec2};
+use tackle::model::{Issue, Project, Status};
+
+pub fn show(ui: &mut egui::Ui, issues: &[&Issue], projects: &[Project]) -> Vec<Action> {
+    let mut actions = Vec::new();
+    if issues.is_empty() {
+        if empty_state(ui) {
+            actions.push(Action::New(Status::Backlog));
+        }
+        return actions;
+    }
+    egui::ScrollArea::vertical().show(ui, |ui| {
+        for status in Status::ALL {
+            let group: Vec<_> = issues.iter().filter(|i| i.status == status).collect();
+            if group.is_empty() {
+                continue;
+            }
+            Frame::new()
+                .fill(mix(BG, SIDEBAR, 0.4))
+                .stroke(Stroke::new(1.0_f32, BORDER))
+                .corner_radius(12)
+                .show(ui, |ui| {
+                    ui.spacing_mut().item_spacing.y = 0.0;
+                    let (heading, _) = ui.allocate_exact_size(
+                        Vec2::new(ui.available_width(), 40.0),
+                        egui::Sense::hover(),
+                    );
+                    ui.scope_builder(
+                        egui::UiBuilder::new()
+                            .max_rect(heading.shrink2(Vec2::new(18.0, 0.0)))
+                            .layout(Layout::left_to_right(Align::Center)),
+                        |ui| {
+                            icon(ui, Icon::ChevronDown, SUBTLE, 12.0);
+                            ui.add_space(4.0);
+                            status_dot(ui, status);
+                            ui.label(RichText::new(status.label()).font(design::semibold(13.0)));
+                            ui.label(
+                                RichText::new(group.len().to_string())
+                                    .monospace()
+                                    .size(11.0)
+                                    .color(SUBTLE),
+                            );
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                if icon_button(ui, Icon::Plus, "Add issue").clicked() {
+                                    actions.push(Action::New(status));
+                                }
+                            });
+                        },
+                    );
+                    for i in group {
+                        let (rect, response) = ui.allocate_exact_size(
+                            Vec2::new(ui.available_width(), 44.0),
+                            egui::Sense::click(),
+                        );
+                        design::hairline(ui.painter(), rect.left_top(), rect.right_top());
+                        if response.hovered() {
+                            ui.painter().rect_filled(rect, 0, CARD);
+                        }
+                        ui.scope_builder(
+                            egui::UiBuilder::new()
+                                .max_rect(rect.shrink2(Vec2::new(20.0, 0.0)))
+                                .layout(Layout::left_to_right(Align::Center)),
+                            |ui| {
+                                design::priority(ui, i.priority);
+                                ui.add_space(12.0);
+                                let key = projects
+                                    .iter()
+                                    .find(|p| p.id == i.project_id)
+                                    .map_or("", |p| p.key.as_str());
+                                let (identifier, _) = ui.allocate_exact_size(
+                                    Vec2::new(64.0, 20.0),
+                                    egui::Sense::hover(),
+                                );
+                                ui.painter().text(
+                                    identifier.left_center(),
+                                    Align2::LEFT_CENTER,
+                                    format!("{key}-{}", i.number),
+                                    FontId::monospace(12.0),
+                                    MUTED,
+                                );
+                                let trailing = if rect.width() > 800.0 { 240.0 } else { 130.0 };
+                                let (title, _) = ui.allocate_exact_size(
+                                    Vec2::new((ui.available_width() - trailing).max(120.0), 28.0),
+                                    egui::Sense::hover(),
+                                );
+                                let mut job = egui::text::LayoutJob::simple(
+                                    i.title.clone(),
+                                    FontId::proportional(13.5),
+                                    TEXT,
+                                    title.width(),
+                                );
+                                job.wrap.max_rows = 1;
+                                let galley = ui.painter().layout_job(job);
+                                ui.painter()
+                                    .with_clip_rect(title.intersect(ui.clip_rect()))
+                                    .galley(
+                                        title.left_center() - Vec2::new(0.0, galley.size().y / 2.0),
+                                        galley,
+                                        TEXT,
+                                    );
+                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                    avatar(ui, &i.assignee, 20.0);
+                                    if rect.width() > 800.0 {
+                                        ui.label(
+                                            RichText::new(issue_date(i))
+                                                .monospace()
+                                                .size(10.5)
+                                                .color(SUBTLE),
+                                        );
+                                    }
+                                    if !i.label.is_empty() {
+                                        badge(ui, &i.label);
+                                    }
+                                });
+                            },
+                        );
+                        if response.clicked() {
+                            actions.push(Action::Open(Box::new((**i).clone())));
+                        }
+                    }
+                });
+            ui.add_space(24.0);
+        }
+    });
+    actions
+}
+fn empty_state(ui: &mut egui::Ui) -> bool {
+    ui.add_space(65.0);
+    ui.vertical_centered(|ui| {
+        ui.label(RichText::new("+").size(38.0).color(ACCENT));
+        ui.add_space(12.0);
+        ui.label(
+            RichText::new("A little space for your next big idea")
+                .size(18.0)
+                .strong(),
+        );
+        ui.add_space(7.0);
+        ui.label(RichText::new("Create an issue, or adjust your search and filters.").color(MUTED));
+        ui.add_space(18.0);
+        primary(ui, "+  Create issue").clicked()
+    })
+    .inner
+}

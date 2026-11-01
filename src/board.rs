@@ -1,5 +1,5 @@
 use super::{
-    ACCENT, BG, BORDER, Issue, MUTED, SUBTLE, Status, TEXT, design,
+    ACCENT, BG, BORDER, Issue, IssueAction as Action, MUTED, Status, TEXT, design,
     design::Icon,
     icon_button, issue_card, issue_card_with_id, mix,
     motion::{self, PaintCapture, Pose, Transition, WellTransition},
@@ -8,16 +8,6 @@ use super::{
 use eframe::egui::{self, Align, Color32, Frame, Id, Layout, Pos2, Rect, RichText, Stroke, Vec2};
 use std::collections::HashMap;
 use tackle::model::Project;
-
-pub enum Action {
-    Open(Box<Issue>),
-    New(Status),
-    Move {
-        id: u64,
-        status: Status,
-        before: Option<u64>,
-    },
-}
 
 #[derive(Default)]
 pub struct State {
@@ -218,7 +208,7 @@ fn edge_speed(position: f32, min: f32, max: f32) -> f32 {
 pub fn show(
     ui: &mut egui::Ui,
     state: &mut State,
-    issues: &[Issue],
+    issues: &[&Issue],
     projects: &[Project],
     statuses: &[Status],
 ) -> Vec<Action> {
@@ -428,7 +418,7 @@ pub fn show(
 fn column(
     ui: &mut egui::Ui,
     state: &mut State,
-    issues: &[Issue],
+    issues: &[&Issue],
     projects: &[Project],
     status: Status,
     index: usize,
@@ -535,7 +525,7 @@ fn column(
                             egui::DragAndDrop::set_payload(&ctx, issue.id);
                         }
                         if response.clicked() && state.drag.is_none() {
-                            actions.push(Action::Open(Box::new(issue.clone())));
+                            actions.push(Action::Open(Box::new((**issue).clone())));
                         }
                         let pose = state.card_pose(&response, issue.id);
                         capture.apply(&ctx, response.rect, pose);
@@ -550,19 +540,6 @@ fn column(
                         }
                         cards.push((issue.id, response.rect));
                         ui.add_space(10.0);
-                    }
-                    ui.add_space(4.0);
-                    if ui
-                        .add(
-                            egui::Button::new(
-                                RichText::new("+  New issue").size(12.0).color(SUBTLE),
-                            )
-                            .frame(false)
-                            .min_size(Vec2::new(ui.available_width(), 28.0)),
-                        )
-                        .clicked()
-                    {
-                        actions.push(Action::New(status));
                     }
                 });
             state.scroll_y[index] = scrolling.state.offset.y;
@@ -585,7 +562,7 @@ fn column(
 }
 fn floating(
     ctx: &egui::Context,
-    issues: &[Issue],
+    issues: &[&Issue],
     projects: &[Project],
     id: u64,
     rect: Rect,

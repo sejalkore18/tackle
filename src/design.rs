@@ -333,15 +333,58 @@ pub fn color_dot(ui: &mut egui::Ui, color: Color32, size: f32) {
     );
 }
 
+// Reserve a full icon width instead of using the smaller fallback Command glyph.
+fn shortcut_label(text: &str) -> String {
+    if let Some(key) = text.strip_prefix('⌘') {
+        format!("  {key}")
+    } else {
+        text.into()
+    }
+}
+
+fn paint_command(ui: &egui::Ui, position: egui::Pos2, height: f32, color: Color32) {
+    let rect = Rect::from_center_size(position, Vec2::splat(height));
+    let loop_size = height / 3.0;
+    let stroke = Stroke::new(1.0_f32, color);
+    for corner in [
+        rect.left_top(),
+        rect.right_top(),
+        rect.left_bottom(),
+        rect.right_bottom(),
+    ] {
+        let center = corner.lerp(rect.center(), 1.0 / 3.0);
+        ui.painter().rect_stroke(
+            Rect::from_center_size(center, Vec2::splat(loop_size)),
+            loop_size / 2.0,
+            stroke,
+            egui::StrokeKind::Inside,
+        );
+    }
+    ui.painter().rect_stroke(
+        rect.shrink(loop_size - stroke.width / 2.0),
+        0,
+        stroke,
+        egui::StrokeKind::Middle,
+    );
+}
+
 pub fn mono_pill(ui: &mut egui::Ui, text: &str, color: Color32) {
-    chip(
+    let rect = chip(
         ui,
-        text,
+        &shortcut_label(text),
         FontId::monospace(10.5),
         color,
         super::mix(super::BG, super::TEXT, 0.04),
         false,
     );
+    if text.starts_with('⌘') {
+        paint_command(
+            ui,
+            rect.left_center() + Vec2::new(10.0, 0.0),
+            10.5 * 0.73,
+            color,
+        );
+    }
 }
 pub fn pill(ui: &mut egui::Ui, text: &str, color: Color32, background: Color32) {
     chip(
@@ -360,7 +403,7 @@ pub fn chip(
     color: Color32,
     background: Color32,
     dot: bool,
-) {
+) -> Rect {
     let galley = ui.painter().layout_no_wrap(text.into(), font, color);
     let size = galley.size() + Vec2::new(if dot { 26.0 } else { 12.0 }, 7.0);
     let (r, _) = ui.allocate_exact_size(size, egui::Sense::hover());
@@ -391,6 +434,7 @@ pub fn chip(
         galley,
         color,
     );
+    r
 }
 
 pub fn tab(ui: &mut egui::Ui, glyph: Icon, text: &str, selected: bool) -> bool {
@@ -525,7 +569,14 @@ pub fn action_button(
     );
     draw(
         ui.painter(),
-        Rect::from_center_size(r.left_center() + Vec2::new(17.0, 0.0), Vec2::splat(14.0)),
+        Rect::from_center_size(
+            if text.is_empty() && shortcut.is_empty() {
+                r.center()
+            } else {
+                r.left_center() + Vec2::new(17.0, 0.0)
+            },
+            Vec2::splat(14.0),
+        ),
         glyph,
         if text.is_empty() {
             super::MUTED
@@ -542,24 +593,34 @@ pub fn action_button(
             super::TEXT,
         );
     }
-    let font = FontId::monospace(10.5);
-    let galley = ui
-        .painter()
-        .layout_no_wrap(shortcut.into(), font, super::MUTED);
-    let key = Rect::from_center_size(
-        r.right_center() - Vec2::new(11.0 + (galley.size().x + 12.0) / 2.0, 0.0),
-        galley.size() + Vec2::new(12.0, 6.0),
-    );
-    ui.painter()
-        .rect_filled(key, 5, super::mix(super::CARD, super::TEXT, 0.04));
-    ui.painter().rect_stroke(
-        key,
-        5,
-        Stroke::new(0.7_f32, super::mix(super::BORDER, super::TEXT, 0.06)),
-        egui::StrokeKind::Inside,
-    );
-    ui.painter()
-        .galley(key.center() - galley.size() / 2.0, galley, super::MUTED);
+    if !shortcut.is_empty() {
+        let font = FontId::monospace(10.5);
+        let galley = ui
+            .painter()
+            .layout_no_wrap(shortcut_label(shortcut), font, super::MUTED);
+        let key = Rect::from_center_size(
+            r.right_center() - Vec2::new(11.0 + (galley.size().x + 12.0) / 2.0, 0.0),
+            galley.size() + Vec2::new(12.0, 6.0),
+        );
+        ui.painter()
+            .rect_filled(key, 5, super::mix(super::CARD, super::TEXT, 0.04));
+        ui.painter().rect_stroke(
+            key,
+            5,
+            Stroke::new(0.7_f32, super::mix(super::BORDER, super::TEXT, 0.06)),
+            egui::StrokeKind::Inside,
+        );
+        if shortcut.starts_with('⌘') {
+            paint_command(
+                ui,
+                key.left_center() + Vec2::new(10.0, 0.0),
+                10.5 * 0.73,
+                super::MUTED,
+            );
+        }
+        ui.painter()
+            .galley(key.center() - galley.size() / 2.0, galley, super::MUTED);
+    }
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 

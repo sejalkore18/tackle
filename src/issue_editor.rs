@@ -171,48 +171,29 @@ impl IssueEditor<'_> {
                             ui.horizontal(|ui| {
                                 icon(ui, Icon::List, SUBTLE, 13.0);
                                 ui.label(RichText::new("Description").size(11.5).color(MUTED));
-                                self.images.mode_switch(ui);
                                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                    Frame::new()
-                                        .fill(BG)
-                                        .stroke(Stroke::new(1.0_f32, BORDER))
-                                        .corner_radius(8)
-                                        .inner_margin(2)
-                                        .show(ui, |ui| {
-                                            ui.horizontal(|ui| {
-                                                self.images.paste_button(ui);
-                                                for (label, marker) in [
-                                                    ("☑", "- [ ] "),
-                                                    ("`", "`"),
-                                                    ("I", "*"),
-                                                    ("B", "**"),
-                                                ] {
-                                                    if ui
-                                                        .add_sized(
-                                                            [22.0, 24.0],
-                                                            egui::Button::new(
-                                                                RichText::new(label)
-                                                                    .size(11.0)
-                                                                    .color(MUTED),
-                                                            )
-                                                            .frame(false),
-                                                        )
-                                                        .clicked()
-                                                    {
-                                                        self.images.markdown_preview = false;
-                                                        format_description(
-                                                            ui,
-                                                            &mut self.draft.description,
-                                                            marker,
-                                                        );
-                                                    }
-                                                }
-                                            });
-                                        });
+                                    ui.allocate_ui_with_layout(
+                                        Vec2::new(96.0, 23.0),
+                                        Layout::left_to_right(Align::Center),
+                                        |ui| {
+                                            self.images.mode_switch(ui);
+                                        },
+                                    );
                                 });
                             });
+                            ui.add_space(6.0);
                             ui.spacing_mut().item_spacing.y = 0.0;
+                            let formatted = super::description_toolbar::show(
+                                ui,
+                                &mut self.draft.description,
+                                self.images,
+                            );
                             self.images.description(ui, self.draft);
+                            if formatted {
+                                ui.memory_mut(|memory| {
+                                    memory.request_focus(Id::new("issue_description"))
+                                });
+                            }
                             Frame::new()
                                 .fill(mix(BG, TEXT, 0.01))
                                 .stroke(Stroke::new(1.0_f32, BORDER))
@@ -348,10 +329,24 @@ impl IssueEditor<'_> {
                         ui.add_space(16.0);
                         let assignee = self.draft.assignee.clone();
                         property(ui, "Assignee", |ui| {
+                            let label = if assignee.is_empty() {
+                                "Unassigned"
+                            } else {
+                                &assignee
+                            };
+                            let width = if assignee.is_empty() {
+                                128.0
+                            } else {
+                                ui.painter()
+                                    .layout_no_wrap(label.into(), FontId::proportional(13.0), TEXT)
+                                    .size()
+                                    .x
+                                    + 44.0
+                            };
                             picker(
                                 ui,
                                 "issue_assignee_picker",
-                                128.0,
+                                width,
                                 |ui| {
                                     avatar(ui, &assignee, 19.0);
                                     ui.add(
@@ -640,6 +635,7 @@ impl IssueEditor<'_> {
                                 },
                             );
                         }
+                        super::issue_prompt::show(ui, self.draft, self.workspace, self.is_new);
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             if primary(
                                 ui,
@@ -707,14 +703,14 @@ fn property(ui: &mut egui::Ui, label: &str, contents: impl FnOnce(&mut egui::Ui)
             contents(ui);
         },
     );
-    if let Some(id) = match label {
-        "Assignee" => Some("issue_assignee_control"),
-        "Label" => Some("issue_label_control"),
-        _ => None,
-    } {
+    if label == "Label" {
         let mut control = value;
         control.min.x = (control.max.x - 128.0).max(control.min.x);
-        ui.interact(control, Id::new(id), egui::Sense::hover());
+        ui.interact(
+            control,
+            Id::new("issue_label_control"),
+            egui::Sense::hover(),
+        );
     }
 }
 
@@ -875,28 +871,6 @@ fn label_badge(ui: &mut egui::Ui, label: &str) -> egui::Response {
         .on_hover_text(format!("Change label: {text}"))
         .on_hover_cursor(egui::CursorIcon::PointingHand)
 }
-fn format_description(ui: &mut egui::Ui, text: &mut String, marker: &str) {
-    let id = Id::new("issue_description");
-    let selected = egui::TextEdit::load_state(ui.ctx(), id)
-        .and_then(|state| state.cursor.char_range())
-        .map(|range| range.as_sorted_char_range());
-    let range = selected.unwrap_or_else(|| text.chars().count()..text.chars().count());
-    let byte = |n: usize| text.char_indices().nth(n).map_or(text.len(), |(i, _)| i);
-    let start = byte(range.start);
-    let end = byte(range.end);
-    let content = if start == end {
-        "text"
-    } else {
-        &text[start..end]
-    };
-    let replacement = if marker == "- [ ] " {
-        format!("- [ ] {content}")
-    } else {
-        format!("{marker}{content}{marker}")
-    };
-    text.replace_range(start..end, &replacement);
-    ui.memory_mut(|m| m.request_focus(id));
-}
 
 fn picker(
     ui: &mut egui::Ui,
@@ -908,6 +882,9 @@ fn picker(
     let width = width.min(ui.available_width()).max(28.0);
     let (_, r) = ui.allocate_space(Vec2::new(width, 28.0));
     let response = ui.interact(r, Id::new(id), egui::Sense::click());
+    if id == "issue_assignee_picker" {
+        ui.interact(r, Id::new("issue_assignee_control"), egui::Sense::hover());
+    }
     ui.painter().rect_filled(
         r,
         8,
@@ -1082,33 +1059,47 @@ fn subtask_section(ui: &mut egui::Ui, draft: &mut Issue) {
                                 }
                                 ui.checkbox(&mut task.done, "");
                             });
-                            let text_width = (ui.available_width() - 33.0).max(1.0);
+                            let edit_id = Id::new(("subtask_edit", draft.id, index));
+                            let editing = ui.memory(|memory| memory.has_focus(edit_id));
+                            let text_width = (ui.available_width() - 66.0).max(1.0);
                             ui.allocate_ui_with_layout(
                                 Vec2::new(text_width, 20.0),
                                 Layout::left_to_right(Align::Center),
                                 |ui| {
                                     ui.set_min_width(text_width);
-                                    let text = RichText::new(&task.text)
-                                        .size(12.0)
-                                        .color(if task.done { SUBTLE } else { TEXT });
-                                    if ui
-                                        .add(
-                                            egui::Label::new(if task.done {
-                                                text.strikethrough()
-                                            } else {
-                                                text
-                                            })
-                                            .wrap()
-                                            .selectable(false)
-                                            .sense(egui::Sense::click()),
-                                        )
-                                        .on_hover_cursor(egui::CursorIcon::PointingHand)
-                                        .clicked()
-                                    {
-                                        task.done = !task.done;
+                                    if editing {
+                                        ui.add_sized(
+                                            [text_width, 24.0],
+                                            egui::TextEdit::singleline(&mut task.text)
+                                                .id(edit_id)
+                                                .font(FontId::proportional(12.0))
+                                                .hint_text(RichText::new("Subtask title").color(SUBTLE))
+                                                .margin(Vec2::new(4.0, 3.0)),
+                                        );
+                                    } else {
+                                        let text = RichText::new(if task.text.is_empty() { "Subtask title" } else { &task.text })
+                                            .size(12.0)
+                                            .color(if task.done || task.text.is_empty() { SUBTLE } else { TEXT });
+                                        if ui.add(
+                                            egui::Label::new(if task.done { text.strikethrough() } else { text })
+                                                .wrap().selectable(false).sense(egui::Sense::click()),
+                                        ).on_hover_text("Click to toggle completion · Use the pencil to edit")
+                                            .on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
+                                        {
+                                            task.done = !task.done;
+                                        }
                                     }
                                 },
                             );
+                            let edit = icon_button(ui, Icon::Compose, "Edit subtask · Enter or click elsewhere to finish");
+                            ui.interact(edit.rect, Id::new(("subtask_edit_button", draft.id, index)), egui::Sense::hover());
+                            if edit.clicked() {
+                                use egui::text::{CCursor, CCursorRange};
+                                let mut state = egui::TextEdit::load_state(ui.ctx(), edit_id).unwrap_or_default();
+                                state.cursor.set_char_range(Some(CCursorRange::two(CCursor::new(0), CCursor::new(task.text.chars().count()))));
+                                state.store(ui.ctx(), edit_id);
+                                ui.memory_mut(|memory| memory.request_focus(edit_id));
+                            }
                             if icon_button(ui, Icon::Trash, "Remove subtask").clicked() {
                                 remove = Some(index);
                             }

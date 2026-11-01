@@ -15,13 +15,14 @@ A native Rust issue tracker for macOS, inspired by Linear. Teamspaces contain pr
 - Drag cards between columns or reorder them within a column. Full-card previews, insertion markers, and edge scrolling help place cards precisely; ordering is saved locally. Cards use the prototype’s 180 ms lift and settle, a faded tilted source, and a soft destination glow. Cancelled or unsaved moves return to their saved slot.
 - Switch between the Kanban board and a grouped issue list.
 - Write Markdown descriptions and switch between **Write** and **Preview** without changing the source. Preview supports headings, emphasis, lists, task lists, quotes, code blocks, links, and tables offline.
-- Add descriptions, priorities, assignees, and labels. Star issues, assign estimates and cycles, and track subtasks in a grouped checklist with completion progress. Press Enter in the inline add field to add a step.
+- Add descriptions, priorities, assignees, and labels. Star issues, assign estimates and cycles, and track subtasks in a grouped checklist with completion progress. Press Enter in the inline add field to add a step. Use a subtask’s pencil to edit its title, then press Enter or click elsewhere to finish; edits stay in the issue draft until Save. New issues default to “You”; choose Unassigned to leave an issue without an assignee.
 - The windowed header integrates native macOS window controls beside the app identity; full screen restores the compact header. Sidebar and content headers share a common baseline. Drag empty header space to move the window.
 - Flat violet action buttons and consistent charcoal dropdowns have solid hover and selected states.
 - A prototype-matched obsidian interface uses recessed board columns, semantic label colors, a grouped list, project roadmaps, and a split-pane issue editor.
 - Select an existing cycle or leave No cycle. Estimate options are No estimate, 1 pt, 2 pts, 3 pts, 5 pts, 8 pts, and 13 pts. Assignee, label, cycle, and estimate menus use selection only. Choices stay in the draft until the issue is saved.
 - See when an issue was created in its properties. New issues display “On creation” until their creation time is recorded. Dates display in your Mac’s local timezone; older issues without a recorded date show “Not recorded”.
 - Paste pictures into an issue description with `⌘V` or **Paste image**. Pictures stay in the draft until you save, and can be removed before saving. Use the copy icon on a thumbnail, **Copy image** in its preview, or `⌘C` while viewing a picture to copy the full-resolution image.
+- Use **Copy agent prompt** in an issue to copy the current draft as a structured task for your AI agent, including its description, subtask completion, priority, estimate, and issue context. Copying does not save the draft. Image attachments are listed and should be attached separately.
 - Search titles, IDs, descriptions, labels, and assignees; filter by priority or “assigned to me”.
 - View project progress and all issues within the selected teamspace.
 - Save every change locally, using atomic file replacement. Failed saves do not change the in-memory workspace.
@@ -66,9 +67,14 @@ Malformed or unsupported files are preserved and put the app into a read-only er
 
 ```sh
 cargo fmt --check
-cargo clippy --all-targets -- -D warnings
+cargo clippy --locked --all-targets --all-features -- -D warnings
 cargo test --locked
+cargo test --locked --all-features
 ```
+
+See [AGENTS.md](AGENTS.md) for architecture, data-safety rules, and contribution guidance.
+Release builds use full LTO and a single codegen unit to reduce executable size;
+this trades some build time for cross-crate optimization while preserving panic unwinding.
 
 Typography uses the supplied Plus Jakarta Sans (regular, medium, and semibold) for the interface and JetBrains Mono for identifiers, dates, metrics, and shortcut badges. Both are bundled for offline use under the SIL Open Font License; their licenses are in `assets/fonts/` and the app resources. Icons are drawn as vectors.
 

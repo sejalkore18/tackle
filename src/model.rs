@@ -50,15 +50,6 @@ impl Priority {
             Self::None => "No priority",
         }
     }
-    pub fn icon(self) -> &'static str {
-        match self {
-            Self::Urgent => "!",
-            Self::High => "H",
-            Self::Medium => "M",
-            Self::Low => "L",
-            Self::None => "—",
-        }
-    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

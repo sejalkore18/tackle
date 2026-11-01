@@ -222,22 +222,41 @@ impl Editor {
         }
     }
     pub fn paste_button(&mut self, ui: &mut egui::Ui) {
-        let response = ui.add(
-            egui::Button::new(RichText::new("    Paste image").size(11.0).color(MUTED))
-                .frame(false)
-                .min_size(Vec2::new(88.0, 24.0)),
+        let (_, rect) = ui.allocate_space(Vec2::new(104.0, 28.0));
+        let response = ui.interact(
+            rect,
+            Id::new("description_paste_image"),
+            egui::Sense::click(),
         );
+        if response.hovered() || response.has_focus() {
+            ui.painter().rect_filled(rect, 5, CARD);
+        }
         super::design::draw(
             ui.painter(),
             egui::Rect::from_center_size(
-                response.rect.left_center() + Vec2::new(9.0, 0.0),
-                Vec2::splat(12.0),
+                rect.left_center() + Vec2::new(14.0, 0.0),
+                Vec2::splat(14.0),
             ),
             Icon::Image,
             super::ACCENT,
         );
+        ui.painter().text(
+            rect.left_center() + Vec2::new(28.0, 0.0),
+            egui::Align2::LEFT_CENTER,
+            "Paste image",
+            FontId::proportional(11.0),
+            if response.hovered() {
+                super::TEXT
+            } else {
+                MUTED
+            },
+        );
+        response.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Paste image")
+        });
         if response
-            .on_hover_text("Copy a picture, then paste here or press ⌘V in the description")
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .on_hover_text("Paste an image from the clipboard · ⌘V in the description")
             .clicked()
         {
             self.markdown_preview = false;
@@ -346,8 +365,8 @@ impl Editor {
             .fill(mix(CARD, BG, 0.6))
             .stroke(Stroke::new(1.0_f32, BORDER))
             .corner_radius(egui::CornerRadius {
-                nw: 12,
-                ne: 12,
+                nw: 0,
+                ne: 0,
                 sw: 0,
                 se: 0,
             })
@@ -597,27 +616,30 @@ impl Editor {
                             );
                         }
                     });
+                if !draft.pictures.is_empty() {
+                    ui.add_space(4.0);
+                    let copied = self.copied.as_ref().is_some_and(|(_, time)| {
+                        time.elapsed() < std::time::Duration::from_secs(2)
+                    });
+                    ui.label(
+                        RichText::new(if copied {
+                            "Image copied to clipboard"
+                        } else {
+                            "Pictures are saved with this issue."
+                        })
+                        .size(9.0)
+                        .color(if copied {
+                            super::COLORS[1]
+                        } else {
+                            MUTED
+                        }),
+                    );
+                    if copied {
+                        ui.ctx()
+                            .request_repaint_after(std::time::Duration::from_secs(2));
+                    }
+                }
             });
-        if !draft.pictures.is_empty() {
-            ui.add_space(4.0);
-            let copied = self
-                .copied
-                .as_ref()
-                .is_some_and(|(_, time)| time.elapsed() < std::time::Duration::from_secs(2));
-            ui.label(
-                RichText::new(if copied {
-                    "Image copied to clipboard"
-                } else {
-                    "Pictures are saved with this issue."
-                })
-                .size(9.0)
-                .color(if copied { super::COLORS[1] } else { MUTED }),
-            );
-            if copied {
-                ui.ctx()
-                    .request_repaint_after(std::time::Duration::from_secs(2));
-            }
-        }
     }
 }
 

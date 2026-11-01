@@ -188,7 +188,7 @@ pub fn show(ui: &mut egui::Ui, workspace: &Workspace, current: u64) -> Option<Ac
             let (_, rect) = ui.allocate_space(Vec2::new(230.0, 34.0));
             let response = ui.interact(rect, Id::new("workspace_create"), Sense::click());
             response.widget_info(|| {
-                egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Create teamspace")
+                egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Create workspace")
             });
             if response.hovered() || response.has_focus() {
                 ui.painter().rect_filled(rect, 6, CARD);
@@ -205,7 +205,7 @@ pub fn show(ui: &mut egui::Ui, workspace: &Workspace, current: u64) -> Option<Ac
             ui.painter().text(
                 rect.left_center() + Vec2::new(44.0, 0.0),
                 Align2::LEFT_CENTER,
-                "Create teamspace",
+                "Create workspace",
                 FontId::proportional(10.5),
                 TEXT,
             );
