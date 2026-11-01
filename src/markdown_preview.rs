@@ -12,25 +12,25 @@ struct InlineStyle {
     code: bool,
     link: Option<String>,
 }
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Debug, PartialEq)]
 struct Run {
     text: String,
     style: InlineStyle,
 }
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Debug, Default, PartialEq)]
 enum Kind {
     #[default]
     Paragraph,
     Heading(u8),
     Code(String),
 }
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Debug, PartialEq)]
 enum Marker {
     Bullet,
     Number(u64),
     Task(bool),
 }
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Debug, Default, PartialEq)]
 struct Line {
     kind: Kind,
     indent: usize,
@@ -38,13 +38,13 @@ struct Line {
     marker: Option<Marker>,
     runs: Vec<Run>,
 }
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Debug, Default, PartialEq)]
 struct Table {
     header: Vec<Vec<Run>>,
     rows: Vec<Vec<Vec<Run>>>,
     row: Vec<Vec<Run>>,
 }
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Debug, PartialEq)]
 enum Block {
     Line(Line),
     Rule,
@@ -214,7 +214,6 @@ fn parse(source: &str) -> Vec<Block> {
     b.blocks
 }
 
-#[derive(Clone)]
 struct Cached {
     source: String,
     blocks: Vec<Block>,

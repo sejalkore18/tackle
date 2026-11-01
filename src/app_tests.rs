@@ -2003,3 +2003,29 @@ fn subtask_titles_edit_in_the_draft_and_preserve_completion_and_issue_identity()
     );
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn project_overview_opens_selected_project_without_changing_saved_data() {
+    let (mut app, ctx, dir) = fixture("project_overview");
+    app.view = View::Projects;
+    let selected = app.state.projects[1].id;
+    let before = std::fs::read(&app.repo.path).unwrap();
+    for _ in 0..4 {
+        frame(&mut app, &ctx, vec![]);
+    }
+    let pos = ctx
+        .read_response(Id::new(("project", selected)))
+        .unwrap()
+        .rect
+        .center();
+    frame(
+        &mut app,
+        &ctx,
+        vec![egui::Event::PointerMoved(pos), pointer(pos, true)],
+    );
+    frame(&mut app, &ctx, vec![pointer(pos, false)]);
+    assert_eq!(app.project, Some(selected));
+    assert!(app.view == View::Board);
+    assert_eq!(std::fs::read(&app.repo.path).unwrap(), before);
+    std::fs::remove_dir_all(dir).unwrap();
+}

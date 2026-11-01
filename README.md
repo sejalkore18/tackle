@@ -73,6 +73,7 @@ cargo test --locked --all-features
 ```
 
 See [AGENTS.md](AGENTS.md) for architecture, data-safety rules, and contribution guidance.
+See [DESIGN.md](DESIGN.md) for the UI design system, exact palette, typography, component patterns, and visual review guidance.
 Release builds use full LTO and a single codegen unit to reduce executable size;
 this trades some build time for cross-crate optimization while preserving panic unwinding.
 
@@ -85,7 +86,12 @@ swift scripts/render-svg.swift assets/Tackle.svg assets/Tackle.png 1024
 swift scripts/render-svg.swift assets/Tackle-mark.svg assets/Tackle-mark.png 512
 swift scripts/make-icon.swift /tmp/Tackle.iconset assets/Tackle.png
 iconutil -c icns /tmp/Tackle.iconset -o assets/Tackle.icns
+python3 scripts/optimize-icons.py assets/Tackle.png assets/Tackle-mark.png assets/Tackle.icns
 ```
+
+The optional optimization step uses Python 3’s standard library to losslessly
+recompress the PNG streams, including those inside the macOS icon. It preserves
+all pixel data, metadata, and icon sizes; Python is not needed to build or run Tackle.
 
 The UI uses [eframe/egui](https://docs.rs/eframe/0.33.3/eframe/). Domain logic and file storage are independent of the UI in `src/model.rs` and `src/storage.rs`.
 

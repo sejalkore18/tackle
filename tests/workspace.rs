@@ -692,3 +692,86 @@ fn version_four_issues_load_without_inventing_detail_metadata() {
     assert_eq!(state.version, 5);
     state.validate().unwrap();
 }
+
+#[test]
+fn validation_resolves_links_by_record_type_and_preserves_error_order() {
+    let state = Workspace::demo();
+    let mut shuffled = state.clone();
+    shuffled.teamspaces.reverse();
+    shuffled.projects.reverse();
+    shuffled.validate().unwrap();
+
+    let mut missing_team = state.clone();
+    missing_team.projects[0].teamspace_id = state.issues[0].id;
+    assert_eq!(
+        missing_team.validate().unwrap_err(),
+        "A project is missing its teamspace."
+    );
+
+    let mut missing_project = state.clone();
+    missing_project.issues[0].project_id = state.teamspaces[0].id;
+    assert_eq!(
+        missing_project.validate().unwrap_err(),
+        "An issue is missing its project."
+    );
+
+    // Invalid IDs are rejected before relationships, as in existing workspace files.
+    missing_team.projects[0].id = state.issues[0].id;
+    assert_eq!(
+        missing_team.validate().unwrap_err(),
+        "Invalid or duplicate record identifier."
+    );
+}
+
+#[test]
+fn project_counts_follow_status_changes_and_preserve_project_identity() {
+    let mut state = Workspace::empty();
+    let team = state.add_teamspace("Team").unwrap();
+    let other = state.add_teamspace("Other").unwrap();
+    let project = state.add_project(team, "Project", "PROJ", "", 0).unwrap();
+    let empty = state.add_project(team, "Empty", "EMPTY", "", 0).unwrap();
+    let foreign = state.add_project(other, "Foreign", "OTHER", "", 0).unwrap();
+    let mut ids = Vec::new();
+    for status in Status::ALL {
+        let mut draft = issue(project, status.label());
+        draft.status = status;
+        ids.push(state.add_issue(draft).unwrap());
+    }
+    state.add_issue(issue(foreign, "Other workspace")).unwrap();
+    let counts = state.issue_counts_by_project();
+    assert_eq!(
+        (
+            counts[&project].total,
+            counts[&project].done,
+            counts[&project].active
+        ),
+        (4, 1, 2)
+    );
+    assert_eq!(counts[&foreign].total, 1);
+    assert!(!counts.contains_key(&empty));
+    state.move_issue(ids[0], Status::Done, None).unwrap();
+    let counts = state.issue_counts_by_project();
+    assert_eq!(
+        (
+            counts[&project].total,
+            counts[&project].done,
+            counts[&project].active
+        ),
+        (4, 2, 2)
+    );
+    let mut moved = state
+        .issues
+        .iter()
+        .find(|issue| issue.id == ids[1])
+        .unwrap()
+        .clone();
+    moved.project_id = foreign; // Editing preserves the issue's original project.
+    moved.status = Status::Backlog;
+    state.update_issue(moved).unwrap();
+    let counts = state.issue_counts_by_project();
+    assert_eq!((counts[&project].total, counts[&project].active), (4, 1));
+    assert_eq!((counts[&foreign].total, counts[&foreign].active), (1, 0));
+    state.delete_project(project).unwrap();
+    assert!(!state.issue_counts_by_project().contains_key(&project));
+    state.validate().unwrap();
+}

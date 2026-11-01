@@ -4,6 +4,13 @@ Tackle is a native, single-user, offline Rust/macOS issue tracker built with
 `eframe`/`egui`. Preserve existing behavior and saved data before pursuing cleanup
 or optimization. Rust 1.88 is the minimum supported version (edition 2024).
 
+## UI consistency
+
+Before adding or modifying UI, read [DESIGN.md](DESIGN.md). Reuse its palette,
+typography, spacing, component treatments, semantic colors, and interaction rules.
+Check the referenced implementation for exact behavior. Update DESIGN.md alongside
+intentional shared design changes; preserve the existing style for other work.
+
 ## Architecture and ownership
 
 - `src/model.rs`: workspace records, identifiers, validation, migrations, issue
@@ -14,10 +21,13 @@ or optimization. Rust 1.88 is the minimum supported version (edition 2024).
   between UI actions and persistence. Avoid adding unrelated feature code here.
 - `src/board.rs` and `src/issue_list.rs`: render saved issues and return actions.
   Borrow issues while painting; clone a complete issue only when creating a draft.
+- `src/project_overview.rs`: borrowed project rendering and navigation actions.
+  Project/issue summaries belong in `model.rs` and should use one pass over issues.
 - `src/*_editor.rs`, `src/settings.rs`, and `src/workspace_switcher.rs`: focused UI
   components. Draft changes remain local until the user saves.
 - `src/description_images.rs` and `src/markdown_preview.rs`: clipboard/picture
-  editing and offline Markdown rendering, respectively.
+  editing and offline Markdown rendering, respectively. Parsed Markdown is shared
+  through `Arc`; avoid adding deep clones of the parsed document.
 - `src/design.rs` and `src/motion.rs`: shared visual primitives and animation.
   Reuse these to keep spacing, colors, icons, dropdowns, and motion consistent.
 - `src/window_chrome.rs`: macOS AppKit integration. Keep native code behind target
@@ -71,6 +81,9 @@ clarify ownership; avoid speculative frameworks and unrelated rewrites.
   (for example panic unwinding or text coverage) merely for a smaller executable.
 - Remove assets only after checking source references, scripts, bundle resources,
   documentation, and license obligations. Keep editable branding source assets.
+  After regenerating icons, run `scripts/optimize-icons.py` as documented in the
+  README. Optimization must preserve pixel data, color metadata, and every ICNS
+  representation; never reduce resolution or change colors to shrink the bundle.
 
 ## Verification and delivery
 

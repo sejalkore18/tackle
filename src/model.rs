@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Status {
@@ -136,6 +136,14 @@ fn timestamp_now() -> Result<i64, String> {
         .map_err(|e| format!("Could not read the current time: {e}"))?
         .as_secs();
     i64::try_from(seconds).map_err(|_| "The current time is outside the supported range.".into())
+}
+
+/// Counts derived from saved issues, keyed by their stable project identifiers.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct IssueCounts {
+    pub total: usize,
+    pub done: usize,
+    pub active: usize,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -386,6 +394,20 @@ impl Workspace {
         Ok(())
     }
 
+    pub fn issue_counts_by_project(&self) -> HashMap<u64, IssueCounts> {
+        let mut counts = HashMap::<_, IssueCounts>::new();
+        for issue in &self.issues {
+            let count = counts.entry(issue.project_id).or_default();
+            count.total += 1;
+            count.done += usize::from(issue.status == Status::Done);
+            count.active += usize::from(matches!(
+                issue.status,
+                Status::InProgress | Status::InReview
+            ));
+        }
+        counts
+    }
+
     pub fn validate(&self) -> Result<(), String> {
         if !matches!(self.version, 1..=5) {
             return Err("This data file was created by an unsupported version of Tackle.".into());
@@ -402,8 +424,14 @@ impl Workspace {
                 return Err("Invalid or duplicate record identifier.".into());
             }
         }
+        let teamspaces: HashSet<_> = self.teamspaces.iter().map(|team| team.id).collect();
+        let projects: HashMap<_, _> = self
+            .projects
+            .iter()
+            .map(|project| (project.id, project))
+            .collect();
         for p in &self.projects {
-            if !self.teamspaces.iter().any(|t| t.id == p.teamspace_id) {
+            if !teamspaces.contains(&p.teamspace_id) {
                 return Err("A project is missing its teamspace.".into());
             }
         }
@@ -436,10 +464,8 @@ impl Workspace {
             if self.version == 1 && !i.pictures.is_empty() {
                 return Err("Pictures require workspace format 2.".into());
             }
-            let p = self
-                .projects
-                .iter()
-                .find(|p| p.id == i.project_id)
+            let p = projects
+                .get(&i.project_id)
                 .ok_or("An issue is missing its project.")?;
             if i.title.trim().is_empty()
                 || i.number == 0
