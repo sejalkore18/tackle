@@ -76,6 +76,12 @@ pub struct Project {
     pub color: usize,
     pub next_issue: u64,
 }
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct Subtask {
+    pub text: String,
+    pub done: bool,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Issue {
     pub id: u64,
@@ -93,6 +99,21 @@ pub struct Issue {
     pub priority: Priority,
     pub assignee: String,
     pub label: String,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub starred: bool,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub estimate: u32,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub cycle: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub subtasks: Vec<Subtask>,
+}
+
+fn is_false(value: &bool) -> bool {
+    !value
+}
+fn is_zero(value: &u32) -> bool {
+    *value == 0
 }
 
 impl Issue {
@@ -217,6 +238,20 @@ impl Workspace {
             return Err("Give your issue a title.".into());
         }
         crate::pictures::validate(&issue.pictures)?;
+        if issue
+            .subtasks
+            .iter()
+            .any(|task| task.text.trim().is_empty())
+        {
+            return Err("Give each sub-issue a title.".into());
+        }
+        if issue.starred
+            || issue.estimate > 0
+            || !issue.cycle.is_empty()
+            || !issue.subtasks.is_empty()
+        {
+            self.version = self.version.max(5);
+        }
         let created_at = timestamp_now()?;
         let project = self
             .projects
@@ -243,6 +278,20 @@ impl Workspace {
             return Err("Give your issue a title.".into());
         }
         crate::pictures::validate(&issue.pictures)?;
+        if issue
+            .subtasks
+            .iter()
+            .any(|task| task.text.trim().is_empty())
+        {
+            return Err("Give each sub-issue a title.".into());
+        }
+        if issue.starred
+            || issue.estimate > 0
+            || !issue.cycle.is_empty()
+            || !issue.subtasks.is_empty()
+        {
+            self.version = self.version.max(5);
+        }
         let has_pictures = !issue.pictures.is_empty();
         let existing = self
             .issues
@@ -347,7 +396,7 @@ impl Workspace {
     }
 
     pub fn validate(&self) -> Result<(), String> {
-        if !matches!(self.version, 1..=4) {
+        if !matches!(self.version, 1..=5) {
             return Err("This data file was created by an unsupported version of Tackle.".into());
         }
         let mut ids = HashSet::new();
@@ -383,6 +432,14 @@ impl Workspace {
                     || chrono::DateTime::from_timestamp(time, 0).is_none())
             {
                 return Err("Invalid issue completion date or workspace format.".into());
+            }
+            if self.version < 5
+                && (i.starred || i.estimate > 0 || !i.cycle.is_empty() || !i.subtasks.is_empty())
+            {
+                return Err("Issue details require workspace format 5.".into());
+            }
+            if i.subtasks.iter().any(|task| task.text.trim().is_empty()) {
+                return Err("Give each sub-issue a title.".into());
             }
             crate::pictures::validate(&i.pictures)?;
             if self.version == 1 && !i.pictures.is_empty() {
@@ -493,7 +550,7 @@ impl Workspace {
             ),
         ];
         for (title, status, priority, assignee, label) in cards {
-            s.add_issue(Issue { id: 0, project_id: p, number: 0, title: title.into(), created_at: None, completed_at: None, pictures: vec![], description: "This is a sample issue. Edit it, move it across the board, or create something of your own.\n\nYour changes are saved automatically on this Mac.".into(), status, priority, assignee: assignee.into(), label: label.into() }).unwrap();
+            s.add_issue(Issue { id: 0, project_id: p, number: 0, title: title.into(), created_at: None, completed_at: None, pictures: vec![], description: "This is a sample issue. Edit it, move it across the board, or create something of your own.\n\nYour changes are saved automatically on this Mac.".into(), status, priority, assignee: assignee.into(), label: label.into(), starred: false, estimate: 0, cycle: String::new(), subtasks: vec![] }).unwrap();
         }
         s.add_issue(Issue {
             id: 0,
@@ -508,8 +565,47 @@ impl Workspace {
             priority: Priority::Medium,
             assignee: "You".into(),
             label: "Design".into(),
+            starred: false,
+            estimate: 0,
+            cycle: String::new(),
+            subtasks: vec![],
         })
         .unwrap();
+        let descriptions = [
+            "Make every action accessible from the keyboard, with intuitive shortcuts and effortless focus management.",
+            "Stream real-time local events, status transitions, and commit references into a clean chronological timeline.",
+            "Bring project goals, milestones, and progress together in one focused overview.",
+            "Allow granular control over native notifications and quiet hours.",
+            "Help every new teammate find their flow with thoughtful, practical documentation.",
+            "Surface the right issue immediately with responsive local search and useful filters.",
+            "Build a cohesive collection of accessible, reusable interface components.",
+            "Create a welcoming, frictionless sign-in experience.",
+            "Initialize native macOS window shell, local persistence, and the application structure.",
+            "Establish core aesthetic tenets: crisp typography, purposeful motion, and focus.",
+            "An interactive introduction to Tackle on the web.",
+        ];
+        for (index, issue) in s.issues.iter_mut().enumerate() {
+            issue.description = descriptions[index].into();
+            issue.starred = [0, 2, 5].contains(&index);
+            issue.estimate = [3, 5, 3, 2, 2, 5, 8, 3, 5, 2, 3][index];
+            issue.cycle = "Cycle 14 · Active".into();
+            if [0, 2, 5, 6, 7].contains(&index) {
+                let count = if [0, 5].contains(&index) { 3 } else { 2 };
+                let done = if index == 2 { 1 } else { 2 };
+                issue.subtasks = (0..count)
+                    .map(|n| Subtask {
+                        text: [
+                            "Define acceptance criteria",
+                            "Build and refine the experience",
+                            "Verify keyboard interactions",
+                        ][n]
+                            .into(),
+                        done: n < done,
+                    })
+                    .collect();
+            }
+        }
+        s.version = 5;
         s
     }
 }

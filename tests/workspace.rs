@@ -17,6 +17,10 @@ fn issue(project_id: u64, title: &str) -> Issue {
         priority: Priority::High,
         assignee: "You".into(),
         label: "Bug".into(),
+        starred: false,
+        estimate: 0,
+        cycle: String::new(),
+        subtasks: vec![],
     }
 }
 
@@ -88,9 +92,9 @@ fn disk_roundtrip_and_invalid_state_does_not_replace_saved_data() {
 #[test]
 fn schema_and_duplicate_identifiers_are_rejected() {
     let mut state = Workspace::demo();
-    state.version = 5;
+    state.version = 6;
     assert!(state.validate().is_err());
-    state.version = 4;
+    state.version = 5;
     state.issues[0].id = state.projects[0].id;
     assert!(state.validate().is_err());
 }
@@ -214,7 +218,7 @@ fn pictures_roundtrip_with_workspace_and_upgrade_without_losing_existing_records
     let mut edited = state.issues[0].clone();
     edited.pictures.push(picture);
     state.update_issue(edited).unwrap();
-    assert_eq!(state.version, 4);
+    assert_eq!(state.version, 5);
     let dir = std::env::temp_dir().join(format!("tackle-pictures-{}", std::process::id()));
     let repo = Repository::new(dir.join("workspace.json"));
     repo.save(&state).unwrap();
@@ -286,7 +290,7 @@ fn creation_time_is_assigned_once_and_survives_edits_moves_and_reload() {
             .created_at,
         Some(created)
     );
-    assert_eq!(loaded.version, 4);
+    assert_eq!(loaded.version, 5);
     let saved = std::fs::read(&repo.path).unwrap();
     let mut broken = loaded.clone();
     broken.issues[0].created_at = Some(-1);
@@ -307,6 +311,12 @@ fn legacy_workspace_dates_remain_unknown_and_pictures_are_preserved() {
                 .push(tackle::pictures::Picture::from_rgba(1, 1, &[255, 0, 0, 255]).unwrap());
         }
         let mut legacy = serde_json::to_value(&original).unwrap();
+        for issue in legacy["issues"].as_array_mut().unwrap() {
+            let object = issue.as_object_mut().unwrap();
+            for key in ["starred", "estimate", "cycle", "subtasks"] {
+                object.remove(key);
+            }
+        }
         legacy["version"] = version.into();
         for issue in legacy["issues"].as_array_mut().unwrap() {
             issue.as_object_mut().unwrap().remove("created_at");
@@ -561,6 +571,12 @@ fn completion_times_follow_status_changes_without_being_reset_by_reorders_or_edi
 #[test]
 fn legacy_done_issues_do_not_get_invented_completion_dates() {
     let mut value = serde_json::to_value(Workspace::demo()).unwrap();
+    for issue in value["issues"].as_array_mut().unwrap() {
+        let object = issue.as_object_mut().unwrap();
+        for key in ["starred", "estimate", "cycle", "subtasks"] {
+            object.remove(key);
+        }
+    }
     value["version"] = 3.into();
     for issue in value["issues"].as_array_mut().unwrap() {
         issue.as_object_mut().unwrap().remove("completed_at");
@@ -600,4 +616,79 @@ fn legacy_done_issues_do_not_get_invented_completion_dates() {
     );
     assert_eq!(loaded.version, 4);
     loaded.validate().unwrap();
+}
+
+#[test]
+fn detailed_issue_metadata_roundtrips_and_preserves_identity() {
+    use tackle::model::Subtask;
+    let mut state = Workspace::empty();
+    let team = state.add_teamspace("Local").unwrap();
+    let project = state.add_project(team, "App", "APP", "", 0).unwrap();
+    let id = state
+        .add_issue(issue(project, "Ship the redesigned editor"))
+        .unwrap();
+    assert_eq!(state.version, 4);
+    let mut draft = state.issues[0].clone();
+    let created = draft.created_at;
+    draft.starred = true;
+    draft.estimate = 8;
+    draft.cycle = "Cycle 2".into();
+    draft.subtasks = vec![
+        Subtask {
+            text: "Verify keyboard controls".into(),
+            done: false,
+        },
+        Subtask {
+            text: "Compare reference screenshots".into(),
+            done: true,
+        },
+    ];
+    state.update_issue(draft).unwrap();
+    assert_eq!(state.version, 5);
+    let dir = std::env::temp_dir().join(format!("tackle-issue-details-{}", std::process::id()));
+    let repo = Repository::new(dir.join("workspace.json"));
+    repo.save(&state).unwrap();
+    let mut loaded = repo.load().unwrap().unwrap();
+    let mut edited = loaded.issues[0].clone();
+    assert!(edited.starred);
+    assert_eq!(edited.estimate, 8);
+    assert_eq!(edited.cycle, "Cycle 2");
+    assert!(!edited.subtasks[0].done);
+    assert!(edited.subtasks[1].done);
+    edited.subtasks[0].done = true;
+    edited.starred = false;
+    loaded.update_issue(edited).unwrap();
+    repo.save(&loaded).unwrap();
+    let saved = repo.load().unwrap().unwrap();
+    assert!(saved.issues[0].subtasks.iter().all(|t| t.done));
+    assert!(!saved.issues[0].starred);
+    assert_eq!(saved.issues[0].id, id);
+    assert_eq!(saved.issues[0].number, 1);
+    assert_eq!(saved.issues[0].created_at, created);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn version_four_issues_load_without_inventing_detail_metadata() {
+    let mut legacy = serde_json::to_value(Workspace::demo()).unwrap();
+    legacy["version"] = 4.into();
+    for item in legacy["issues"].as_array_mut().unwrap() {
+        for key in ["starred", "estimate", "cycle", "subtasks"] {
+            item.as_object_mut().unwrap().remove(key);
+        }
+    }
+    let mut state: Workspace = serde_json::from_value(legacy.clone()).unwrap();
+    state.validate().unwrap();
+    assert!(
+        state
+            .issues
+            .iter()
+            .all(|i| !i.starred && i.estimate == 0 && i.cycle.is_empty() && i.subtasks.is_empty())
+    );
+    assert_eq!(serde_json::to_value(&state).unwrap(), legacy);
+    let mut edited = state.issues[0].clone();
+    edited.starred = true;
+    state.update_issue(edited).unwrap();
+    assert_eq!(state.version, 5);
+    state.validate().unwrap();
 }

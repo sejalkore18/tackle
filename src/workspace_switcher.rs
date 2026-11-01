@@ -1,5 +1,5 @@
 use super::{ACCENT, BORDER, CARD, COLORS, MUTED, SIDEBAR, TEXT, design, mix};
-use eframe::egui::{self, Align2, FontId, Frame, Id, Rect, RichText, Sense, Stroke, Vec2};
+use eframe::egui::{self, Align2, FontId, Id, Rect, RichText, Sense, Stroke, Vec2};
 use tackle::model::Workspace;
 
 pub enum Action {
@@ -16,7 +16,7 @@ pub fn show(ui: &mut egui::Ui, workspace: &Workspace, current: u64) -> Option<Ac
         .position(|t| t.id == current)
         .unwrap_or(0);
     let color = COLORS[index % COLORS.len()];
-    let (_, rect) = ui.allocate_space(Vec2::new(ui.available_width(), 52.0));
+    let (_, rect) = ui.allocate_space(Vec2::new(ui.available_width(), 46.0));
     let response = ui.interact(rect, Id::new("workspace_switch"), Sense::click());
     response.widget_info(|| {
         egui::WidgetInfo::labeled(
@@ -47,24 +47,31 @@ pub fn show(ui: &mut egui::Ui, workspace: &Workspace, current: u64) -> Option<Ac
     );
     monogram(
         ui,
-        Rect::from_center_size(rect.left_center() + Vec2::new(25.0, 0.0), Vec2::splat(30.0)),
+        Rect::from_center_size(rect.left_center() + Vec2::new(23.0, 0.0), Vec2::splat(28.0)),
         name,
         color,
     );
-    let text_left = rect.left() + 49.0;
+    let text_left = rect.left() + 47.0;
     name_at(
         ui,
         name,
-        egui::pos2(text_left, rect.top() + 11.0),
+        egui::pos2(text_left, rect.top() + 8.0),
         rect.right() - 26.0,
-        11.5,
+        12.5,
         TEXT,
     );
     ui.painter().text(
-        egui::pos2(text_left, rect.top() + 29.0),
+        egui::pos2(text_left, rect.top() + 25.0),
         Align2::LEFT_TOP,
-        "Workspace",
-        FontId::proportional(9.0),
+        format!(
+            "Workspace · {} projects",
+            workspace
+                .projects
+                .iter()
+                .filter(|p| p.teamspace_id == current)
+                .count()
+        ),
+        FontId::proportional(10.5),
         MUTED,
     );
     let c = rect.right_center() - Vec2::new(14.0, 0.0);
@@ -81,19 +88,8 @@ pub fn show(ui: &mut egui::Ui, workspace: &Workspace, current: u64) -> Option<Ac
     popup
         .width(244.0)
         .gap(6.0)
-        .frame(
-            Frame::new()
-                .fill(SIDEBAR)
-                .stroke(Stroke::new(1.0_f32, BORDER))
-                .corner_radius(10)
-                .inner_margin(7)
-                .shadow(egui::epaint::Shadow {
-                    offset: [0, 8],
-                    blur: 24,
-                    spread: 0,
-                    color: egui::Color32::from_black_alpha(90),
-                }),
-        )
+        .frame(design::dropdown_frame())
+        .style(design::dropdown_style)
         .show(|ui| {
             ui.set_width(230.0);
             ui.add_space(5.0);
@@ -127,7 +123,7 @@ pub fn show(ui: &mut egui::Ui, workspace: &Workspace, current: u64) -> Option<Ac
                                 rect,
                                 6,
                                 if selected {
-                                    mix(SIDEBAR, ACCENT, 0.1)
+                                    mix(CARD, ACCENT, 0.18)
                                 } else {
                                     CARD
                                 },
@@ -225,7 +221,7 @@ pub fn show(ui: &mut egui::Ui, workspace: &Workspace, current: u64) -> Option<Ac
 }
 
 fn monogram(ui: &egui::Ui, rect: Rect, name: &str, color: egui::Color32) {
-    ui.painter().rect_filled(rect, 7, mix(SIDEBAR, color, 0.18));
+    ui.painter().rect_filled(rect, 7, mix(SIDEBAR, color, 0.20));
     ui.painter().rect_stroke(
         rect,
         7,

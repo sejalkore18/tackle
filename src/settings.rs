@@ -27,7 +27,7 @@ pub fn button(ui: &mut egui::Ui, selected: bool) -> bool {
     }
     design::draw(
         ui.painter(),
-        rect.shrink(5.0),
+        rect.shrink(3.5),
         Icon::Settings,
         if selected { ACCENT } else { MUTED },
     );
