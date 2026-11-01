@@ -11,7 +11,7 @@ A native Rust issue tracker for macOS, inspired by Linear. Teamspaces contain pr
 - Open Settings with the gear beside Personal workspace or `⌘,`. Delete the selected workspace after typing its name; its projects and issues are removed together. A complete backup is saved first in the `backups/` folder beside `workspace.json`.
 - Create, edit, and delete issues with stable project identifiers (PLT-1, PLT-2…).
 - Track Backlog → In progress → In review → Done.
-- Open Today for a workspace-wide board with In progress, In review, and issues completed today. Dragging updates the same issues on their project boards. The date follows your Mac’s timezone and rolls over at local midnight. Older Done issues without recorded completion times remain on their project boards.
+- Open Today for a workspace-wide board with In progress, In review, and issues completed today. Dragging updates the same issues on their project boards. The date follows your Mac’s timezone and rolls over at local midnight. Older Done issues, including those without recorded completion times, are available by clearing the Done column filter on Board or List.
 - Drag cards between columns or reorder them within a column. Full-card previews, insertion markers, and edge scrolling help place cards precisely; ordering is saved locally. Cards use the prototype’s 180 ms lift and settle, a faded tilted source, and a soft destination glow. Cancelled or unsaved moves return to their saved slot.
 - Switch between the Kanban board and a grouped issue list.
 - Write Markdown descriptions and switch between **Write** and **Preview** without changing the source. Preview supports headings, emphasis, lists, task lists, quotes, code blocks, links, and tables offline.
@@ -23,7 +23,10 @@ A native Rust issue tracker for macOS, inspired by Linear. Teamspaces contain pr
 - See when an issue was created in its properties. New issues display “On creation” until their creation time is recorded. Dates display in your Mac’s local timezone; older issues without a recorded date show “Not recorded”.
 - Paste pictures into an issue description with `⌘V` or **Paste image**. Pictures stay in the draft until you save, and can be removed before saving. Use the copy icon on a thumbnail, **Copy image** in its preview, or `⌘C` while viewing a picture to copy the full-resolution image.
 - Use **Copy agent prompt** in an issue to copy the current draft as a structured task for your AI agent, including its description, subtask completion, priority, estimate, and issue context. Copying does not save the draft. Image attachments are listed and should be attached separately.
-- Search titles, IDs, descriptions, labels, and assignees; filter by priority or “assigned to me”.
+- Search titles, IDs, descriptions, labels, and assignees. **Filters** combines statuses, priorities, assignee (including Unassigned), custom labels, cycles, projects, stars, estimate bounds, creation/completion dates, pictures, and subtask progress. Select multiple statuses/priorities to match any of those values; different fields must all match. Apply commits filter changes; Cancel or Escape discards them. Page filters reset when navigating to a different project/workspace.
+- The active-filter row beneath the toolbar shows page and column rules as badges. Click a badge to edit its filter, or × to remove only that rule. Badges scroll horizontally when needed. Page and column editors share grouped controls, semantic selection chips, paired property fields, and a fixed action footer.
+- Each Board column and List status group has its own filters, applied after page filters. **Done defaults to Last 7 days**, including today and the previous six local calendar dates. Choose This week (Monday through today), Today, Last 30 days, an inclusive date range (blank endpoints are unbounded), Unknown date, or All time. Dated windows exclude unknown legacy dates; they never invent completion dates. **Show all → Apply** removes a column's restrictions and reveals its history. Hidden counts describe issues excluded by column filters after page filters/search.
+- Column filters are remembered per project and per workspace-wide view, shared between Board and List. Today retains its existing workspace-wide, completed-today semantics and ignores column filters. View preferences are stored separately in `view-filters.json`; issue records, IDs, ordering, and workspace format are unchanged. Filtering never archives or deletes an issue.
 - View project progress and all issues within the selected teamspace.
 - Save every change locally, using atomic file replacement. Failed saves do not change the in-memory workspace.
 
@@ -106,7 +109,7 @@ TACKLE_SNAPSHOT_TO="$PWD/board.png" \
 cargo run --locked --features snapshots
 ```
 
-Scenes: `today`, `settings`, `delete-project`, `delete-workspace`, `board`, `image`, `workspace`, `drag`, `list`, `projects`, `issue`, `subtasks`, `cycle-dropdown`, `estimate-dropdown`, `splash`, `icons`, `label-dropdown`, `markdown`, `modal-long`, `new-issue`, `project`, and `teamspace`. The snapshot build exits after saving a settled frame. Checked examples are in `assets/previews/`.
+Scenes: `filter-badges`, `filter-dropdown-checked`, `filter-dropdown`, `column-filter`, `filtered-history`, `today`, `settings`, `delete-project`, `delete-workspace`, `board`, `image`, `workspace`, `drag`, `list`, `projects`, `issue`, `subtasks`, `cycle-dropdown`, `estimate-dropdown`, `splash`, `icons`, `label-dropdown`, `markdown`, `modal-long`, `new-issue`, `project`, and `teamspace`. Add `TACKLE_SNAPSHOT_SMALL=1` to capture at the minimum 1000 × 600 window size. The snapshot build exits after saving a settled frame. Checked examples are in `assets/previews/`.
 
 
 To record a deterministic drag-and-drop animation for visual review, the snapshot build can capture 75 frames at a simulated 60 fps into a directory:

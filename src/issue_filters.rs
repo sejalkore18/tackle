@@ -1,0 +1,749 @@
+use crate::{
+    ACCENT, BG, BORDER, CARD, MUTED, SUBTLE, TEXT, design, filter_preferences::status_index,
+};
+use eframe::egui::{self, Align, Color32, Frame, Id, Layout, Margin, Rect, RichText, Stroke, Vec2};
+use tackle::model::{
+    DateFilter, DateWindow, IssueFilter, Priority, Status, SubtaskFilter, Workspace,
+};
+
+mod badges;
+pub use badges::{BadgeAction, Scope, badge_row};
+
+const PANEL_WIDTH: f32 = 520.0;
+const DATE_WINDOWS: [(DateWindow, &str); 7] = [
+    (DateWindow::Any, "All time"),
+    (DateWindow::Today, "Today"),
+    (DateWindow::ThisWeek, "This week"),
+    (DateWindow::Last7Days, "Last 7 days"),
+    (DateWindow::Last30Days, "Last 30 days"),
+    (DateWindow::Unknown, "Unknown date"),
+    (DateWindow::Custom, "Date range…"),
+];
+
+#[derive(Clone)]
+struct Draft {
+    filter: IssueFilter,
+    estimates: [String; 2],
+}
+impl Draft {
+    fn new(filter: IssueFilter) -> Self {
+        let estimates = [filter.estimate_min, filter.estimate_max]
+            .map(|value| value.map_or(String::new(), |n| n.to_string()));
+        Self { filter, estimates }
+    }
+    fn validate(&mut self) -> Result<(), String> {
+        let mut bounds = [None; 2];
+        for (index, input) in self.estimates.iter().enumerate() {
+            if !input.trim().is_empty() {
+                bounds[index] = Some(input.trim().parse::<u32>().map_err(|_| {
+                    "Estimate bounds must be positive whole numbers or zero.".to_string()
+                })?);
+            }
+        }
+        self.filter.estimate_min = bounds[0];
+        self.filter.estimate_max = bounds[1];
+        self.filter.validate()
+    }
+}
+
+pub struct Columns<'a> {
+    pub filters: &'a [IssueFilter; 4],
+    pub totals: [usize; 4],
+    pub workspace: &'a Workspace,
+    pub teamspace: u64,
+    pub scope: &'a str,
+}
+
+impl Columns<'_> {
+    pub fn control(
+        &self,
+        ui: &mut egui::Ui,
+        status: Status,
+        visible: usize,
+    ) -> Option<IssueFilter> {
+        let index = status_index(status);
+        let filter = &self.filters[index];
+        let hidden = self.totals[index].saturating_sub(visible);
+        let mut label = if filter.completed.window != DateWindow::Any {
+            date_label(filter.completed.window).to_owned()
+        } else if filter.active_count() > 0 {
+            format!("{} filters", filter.active_count())
+        } else {
+            "All time".into()
+        };
+        if hidden > 0 {
+            label.push_str(&format!(" · {hidden} hidden"));
+        }
+        popup(
+            ui,
+            Id::new(("column_filter", self.scope, status.label())),
+            &label,
+            filter,
+            self.workspace,
+            self.teamspace,
+            Some(status),
+        )
+    }
+}
+
+pub fn popup(
+    ui: &mut egui::Ui,
+    id: Id,
+    label: &str,
+    current: &IssueFilter,
+    workspace: &Workspace,
+    teamspace: u64,
+    column: Option<Status>,
+) -> Option<IssueFilter> {
+    let button = ui.add(
+        egui::Button::new(
+            RichText::new(if column.is_some() {
+                format!("{label}    ")
+            } else {
+                format!("      {label}    ")
+            })
+            .size(11.5)
+            .color(if current.active_count() > 0 {
+                ACCENT
+            } else {
+                MUTED
+            }),
+        )
+        .min_size(Vec2::new(0.0, 28.0)),
+    );
+    if column.is_none() {
+        design::draw(
+            ui.painter(),
+            Rect::from_center_size(
+                button.rect.left_center() + Vec2::new(12.0, 0.0),
+                Vec2::splat(12.0),
+            ),
+            design::Icon::Filter,
+            MUTED,
+        );
+    }
+    design::draw(
+        ui.painter(),
+        Rect::from_center_size(
+            button.rect.right_center() - Vec2::new(10.0, 0.0),
+            Vec2::splat(10.0),
+        ),
+        design::Icon::ChevronDown,
+        MUTED,
+    );
+    ui.interact(button.rect, id, egui::Sense::hover());
+    button.clone().on_hover_text(if column.is_some() {
+        "Filter this column. Changes are remembered for this view. Issues stay in your workspace."
+    } else {
+        "Combine filters to narrow this page. Column filters also apply."
+    });
+    let draft_id = id.with("draft");
+    let open_id = id.with("open");
+    let frame = ui.ctx().cumulative_frame_nr();
+    let (was_open, last_seen, mut anchor) = ui
+        .ctx()
+        .data_mut(|data| data.get_temp::<(bool, u64, Option<Rect>)>(open_id))
+        .unwrap_or((false, 0, None));
+    let mut open = was_open && last_seen.saturating_add(1) >= frame;
+    let requested = ui
+        .ctx()
+        .data_mut(|data| data.remove_temp::<bool>(id.with("request_open")))
+        .unwrap_or(false);
+    if button.clicked() || requested {
+        open = requested || !open;
+        anchor = ui
+            .ctx()
+            .data_mut(|data| data.remove_temp::<Option<Rect>>(id.with("request_anchor")))
+            .flatten();
+        ui.ctx()
+            .data_mut(|data| data.insert_temp(draft_id, Draft::new(current.clone())));
+    }
+    let mut result = None;
+    let nested_open = egui::Popup::is_any_open(ui.ctx());
+    egui::Popup::menu(&button)
+        .id(id.with("popup"))
+        // A badge stays in view even when its column/group is scrolled offscreen.
+        .anchor(anchor.map_or_else(
+            || egui::PopupAnchor::from(&button),
+            egui::PopupAnchor::ParentRect,
+        ))
+        // The parent must not consume egui's single memory-backed popup slot:
+        // nested property pickers use that slot while the draft remains open.
+        .open_bool(&mut open)
+        .close_behavior(if nested_open {
+            egui::PopupCloseBehavior::IgnoreClicks
+        } else {
+            egui::PopupCloseBehavior::CloseOnClickOutside
+        })
+        .frame(design::dropdown_frame().inner_margin(0).corner_radius(12))
+        .style(design::dropdown_style)
+        .show(|ui| {
+            ui.set_width(PANEL_WIDTH);
+            ui.spacing_mut().item_spacing.y = 0.0;
+            let mut draft = ui
+                .ctx()
+                .data_mut(|data| data.get_temp::<Draft>(draft_id))
+                .unwrap_or_else(|| Draft::new(current.clone()));
+            panel_header(ui, id, column, draft.filter.active_count());
+            divider(ui);
+            Frame::new()
+                .inner_margin(Margin::symmetric(16, 14))
+                .show(ui, |ui| {
+                    egui::ScrollArea::vertical()
+                        .id_salt(id.with("scroll"))
+                        .max_height((ui.ctx().content_rect().height() - 280.0).clamp(180.0, 520.0))
+                        .auto_shrink([false, true])
+                        .show(ui, |ui| {
+                            ui.push_id(id, |ui| {
+                                fields(
+                                    ui,
+                                    &mut draft.filter,
+                                    workspace,
+                                    teamspace,
+                                    column.is_some(),
+                                    &mut draft.estimates,
+                                )
+                            });
+                        });
+                });
+            divider(ui);
+            Frame::new()
+                .inner_margin(Margin::symmetric(16, 12))
+                .show(ui, |ui| {
+                    ui.spacing_mut().item_spacing.y = 8.0;
+                    if let Err(error) = draft.validate() {
+                        ui.label(RichText::new(error).size(11.0).color(Color32::LIGHT_RED));
+                    }
+                    ui.horizontal(|ui| {
+                        if ui
+                            .add(
+                                egui::Button::new(
+                                    RichText::new(if column.is_some() {
+                                        "Show all"
+                                    } else {
+                                        "Clear"
+                                    })
+                                    .size(11.5)
+                                    .color(MUTED),
+                                )
+                                .frame(false),
+                            )
+                            .clicked()
+                        {
+                            draft = Draft::new(IssueFilter::default());
+                        }
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            let apply = ui
+                                .add_enabled_ui(draft.validate().is_ok(), |ui| {
+                                    crate::primary(ui, "Apply")
+                                })
+                                .inner;
+                            ui.interact(apply.rect, id.with("apply"), egui::Sense::hover());
+                            if apply.clicked() {
+                                result = Some(draft.filter.clone());
+                                ui.close();
+                            }
+                            if ui.button("Cancel").clicked() {
+                                ui.close();
+                            }
+                        });
+                    });
+                });
+            ui.interact(ui.min_rect(), id.with("bounds"), egui::Sense::hover());
+            ui.ctx().data_mut(|data| data.insert_temp(draft_id, draft));
+        });
+    ui.ctx()
+        .data_mut(|data| data.insert_temp(open_id, (open, frame, anchor)));
+    result
+}
+
+fn panel_header(ui: &mut egui::Ui, id: Id, column: Option<Status>, active: usize) {
+    Frame::new().inner_margin(16).show(ui, |ui| {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 12.0;
+            let (mark, _) = ui.allocate_exact_size(Vec2::splat(34.0), egui::Sense::hover());
+            ui.painter()
+                .rect_filled(mark, 8, design::mix(CARD, ACCENT, 0.10));
+            if let Some(status) = column {
+                crate::draw_status(ui.painter(), mark.shrink(9.0), status);
+            } else {
+                design::draw(ui.painter(), mark.shrink(9.0), design::Icon::Filter, ACCENT);
+            }
+            let title_width =
+                (ui.available_width() - if active > 0 { 118.0 } else { 43.0 }).max(200.0);
+            ui.allocate_ui_with_layout(
+                Vec2::new(title_width, 34.0),
+                Layout::top_down(Align::Min),
+                |ui| {
+                    ui.spacing_mut().item_spacing.y = 4.0;
+                    ui.label(
+                        RichText::new(column.map_or_else(
+                            || "Advanced filters".into(),
+                            |status| format!("{} filters", status.label()),
+                        ))
+                        .font(design::semibold(15.0))
+                        .color(TEXT),
+                    );
+                    ui.label(
+                        RichText::new(if column.is_some() {
+                            "Saved for this column in the current view"
+                        } else {
+                            "A focused view of your issues"
+                        })
+                        .size(11.0)
+                        .color(MUTED),
+                    );
+                },
+            );
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let close = design::icon_button(ui, design::Icon::Close, "Discard filter changes");
+                ui.interact(close.rect, id.with("cancel"), egui::Sense::hover());
+                if close.clicked() {
+                    ui.close();
+                }
+                if active > 0 {
+                    design::mono_pill(ui, &format!("{active} active"), ACCENT);
+                }
+            });
+        });
+    });
+}
+
+fn divider(ui: &mut egui::Ui) {
+    let (rect, _) =
+        ui.allocate_exact_size(Vec2::new(ui.available_width(), 1.0), egui::Sense::hover());
+    design::hairline(ui.painter(), rect.left_center(), rect.right_center());
+}
+
+fn section(ui: &mut egui::Ui, label: &str) {
+    ui.horizontal(|ui| {
+        ui.label(RichText::new(label).monospace().size(10.0).color(SUBTLE));
+        let hint = match label { "WORKFLOW" => Some("Match any selected option"), "DATES" => Some("Local timezone"), _ => None };
+        if let Some(hint) = hint {
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.label(RichText::new(hint).size(10.0).color(SUBTLE)).on_hover_text(if label == "DATES" {
+                    "Weeks begin Monday. Dated windows exclude unknown dates. Date ranges include both endpoints."
+                } else { "Select multiple statuses or priorities to match any of them. All other conditions must match." });
+            });
+        }
+    });
+    ui.add_space(6.0);
+}
+
+fn fields(
+    ui: &mut egui::Ui,
+    filter: &mut IssueFilter,
+    workspace: &Workspace,
+    teamspace: u64,
+    column: bool,
+    estimates: &mut [String; 2],
+) {
+    ui.spacing_mut().item_spacing = Vec2::new(6.0, 4.0);
+    section(ui, "WORKFLOW");
+    if !column {
+        caption(ui, "Status", !filter.statuses.is_empty());
+        ui.horizontal_wrapped(|ui| {
+            for status in Status::ALL {
+                let selected = filter.statuses.contains(&status);
+                if choice(ui, status.label(), selected, Choice::Status(status)).clicked() {
+                    toggle(&mut filter.statuses, status);
+                }
+            }
+        });
+        ui.add_space(8.0);
+    }
+    caption(ui, "Priority", !filter.priorities.is_empty());
+    ui.horizontal_wrapped(|ui| {
+        for priority in Priority::ALL {
+            let selected = filter.priorities.contains(&priority);
+            if choice(ui, priority.label(), selected, Choice::Priority(priority)).clicked() {
+                toggle(&mut filter.priorities, priority);
+            }
+        }
+    });
+    ui.add_space(14.0);
+    section(ui, "DATES");
+    ui.columns(2, |columns| {
+        date_picker(&mut columns[0], "Created", &mut filter.created);
+        date_picker(&mut columns[1], "Completed", &mut filter.completed);
+    });
+    ui.add_space(14.0);
+    section(ui, "PEOPLE & ORGANIZATION");
+    let projects: Vec<_> = workspace
+        .projects
+        .iter()
+        .filter(|p| p.teamspace_id == teamspace)
+        .collect();
+    let project_ids: std::collections::HashSet<_> = projects.iter().map(|p| p.id).collect();
+    let issues: Vec<_> = workspace
+        .issues
+        .iter()
+        .filter(|i| project_ids.contains(&i.project_id))
+        .collect();
+    ui.columns(2, |columns| {
+        string_picker(
+            &mut columns[0],
+            "Assignee",
+            &mut filter.assignee,
+            "Unassigned",
+            issues.iter().map(|i| i.assignee.as_str()),
+        );
+        string_picker(
+            &mut columns[1],
+            "Label",
+            &mut filter.label,
+            "No label",
+            issues.iter().map(|i| i.label.as_str()),
+        );
+    });
+    ui.add_space(8.0);
+    ui.columns(2, |columns| {
+        string_picker(
+            &mut columns[0],
+            "Cycle",
+            &mut filter.cycle,
+            "No cycle",
+            issues.iter().map(|i| i.cycle.as_str()),
+        );
+        field(&mut columns[1], "Project", filter.project.is_some(), |ui| {
+            let selected = filter.project.map_or("Any project".into(), |id| {
+                projects
+                    .iter()
+                    .find(|p| p.id == id)
+                    .map_or_else(|| format!("Missing project #{id}"), |p| p.name.clone())
+            });
+            picker(ui, "Project", &selected, filter.project.is_some(), |ui| {
+                ui.selectable_value(&mut filter.project, None, "Any project");
+                for p in &projects {
+                    ui.selectable_value(&mut filter.project, Some(p.id), &p.name);
+                }
+            });
+        });
+    });
+    ui.add_space(14.0);
+    section(ui, "DETAILS");
+    ui.columns(2, |columns| {
+        bool_picker(
+            &mut columns[0],
+            "Starred",
+            &mut filter.starred,
+            "Starred",
+            "Not starred",
+        );
+        bool_picker(
+            &mut columns[1],
+            "Pictures",
+            &mut filter.pictures,
+            "Has pictures",
+            "No pictures",
+        );
+    });
+    ui.add_space(8.0);
+    ui.columns(2, |columns| {
+        field(
+            &mut columns[0],
+            "Subtasks",
+            filter.subtasks != SubtaskFilter::Any,
+            |ui| {
+                let values = [
+                    (SubtaskFilter::Any, "Any progress"),
+                    (SubtaskFilter::None, "No subtasks"),
+                    (SubtaskFilter::Incomplete, "Has incomplete"),
+                    (SubtaskFilter::Complete, "All complete"),
+                ];
+                let text = values
+                    .iter()
+                    .find(|(value, _)| *value == filter.subtasks)
+                    .map_or("Any progress", |(_, label)| *label);
+                picker(
+                    ui,
+                    "Subtasks",
+                    text,
+                    filter.subtasks != SubtaskFilter::Any,
+                    |ui| {
+                        for (value, label) in values {
+                            ui.selectable_value(&mut filter.subtasks, value, label);
+                        }
+                    },
+                );
+            },
+        );
+        field(
+            &mut columns[1],
+            "Estimate",
+            filter.estimate_min.is_some() || filter.estimate_max.is_some(),
+            |ui| {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 6.0;
+                    let width = (ui.available_width() - 20.0) / 2.0;
+                    estimate(ui, &mut estimates[0], "Min", width);
+                    ui.label(RichText::new("–").color(SUBTLE));
+                    estimate(ui, &mut estimates[1], "Max", width);
+                });
+            },
+        );
+    });
+}
+
+fn caption(ui: &mut egui::Ui, label: &str, active: bool) {
+    ui.label(
+        RichText::new(label)
+            .font(design::medium(11.0))
+            .color(if active { TEXT } else { MUTED }),
+    );
+}
+
+fn field(ui: &mut egui::Ui, label: &str, active: bool, contents: impl FnOnce(&mut egui::Ui)) {
+    ui.push_id(label, |ui| {
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 5.0;
+            caption(ui, label, active);
+            contents(ui);
+        });
+    });
+}
+
+fn picker(
+    ui: &mut egui::Ui,
+    label: &str,
+    text: &str,
+    active: bool,
+    contents: impl FnOnce(&mut egui::Ui),
+) {
+    let response = ui
+        .scope(|ui| {
+            let widgets = &mut ui.visuals_mut().widgets;
+            widgets.inactive.weak_bg_fill = BG;
+            widgets.inactive.bg_fill = BG;
+            widgets.inactive.bg_stroke = Stroke::new(
+                1.0_f32,
+                if active {
+                    design::mix(BORDER, ACCENT, 0.35)
+                } else {
+                    BORDER
+                },
+            );
+            widgets.inactive.corner_radius = egui::CornerRadius::same(6);
+            widgets.hovered.bg_stroke = Stroke::new(1.0_f32, design::mix(BORDER, ACCENT, 0.5));
+            ui.spacing_mut().button_padding = Vec2::new(10.0, 8.0);
+            egui::ComboBox::from_id_salt(label)
+                .selected_text(RichText::new(text).size(11.5).color(if active {
+                    TEXT
+                } else {
+                    MUTED
+                }))
+                .width(ui.available_width())
+                .height(240.0)
+                .truncate()
+                .icon(|ui, rect, _, _| {
+                    design::draw(
+                        ui.painter(),
+                        rect.shrink(2.0),
+                        design::Icon::ChevronDown,
+                        MUTED,
+                    )
+                })
+                .popup_style(picker_style.into())
+                .show_ui(ui, |ui| {
+                    ui.set_max_width(280.0);
+                    ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
+                    contents(ui);
+                })
+                .response
+        })
+        .inner;
+    ui.interact(
+        response.rect,
+        Id::new(("filter_choice", label)),
+        egui::Sense::hover(),
+    );
+}
+
+fn picker_style(style: &mut egui::Style) {
+    design::dropdown_style(style);
+    let frame = design::dropdown_frame();
+    style.spacing.menu_margin = frame.inner_margin;
+    style.visuals.menu_corner_radius = frame.corner_radius;
+    style.visuals.popup_shadow = frame.shadow;
+    style.visuals.window_fill = frame.fill;
+    style.visuals.window_stroke = frame.stroke;
+}
+
+enum Choice {
+    Status(Status),
+    Priority(Priority),
+}
+fn choice(ui: &mut egui::Ui, label: &str, selected: bool, kind: Choice) -> egui::Response {
+    let color = match kind {
+        Choice::Status(status) => crate::status_color(status),
+        Choice::Priority(priority) => crate::priority_color(priority),
+    };
+    let galley = ui.painter().layout_no_wrap(
+        label.into(),
+        design::medium(11.0),
+        if selected { TEXT } else { MUTED },
+    );
+    let (rect, _) = ui.allocate_exact_size(
+        Vec2::new(galley.size().x + 34.0, 28.0),
+        egui::Sense::hover(),
+    );
+    let field = match kind {
+        Choice::Status(_) => "Status",
+        Choice::Priority(_) => "Priority",
+    };
+    let response = ui.interact(
+        rect,
+        Id::new(("filter_option", field, label)),
+        egui::Sense::click(),
+    );
+    let fill = if selected {
+        design::mix(CARD, color, 0.13)
+    } else if response.hovered() {
+        design::mix(CARD, TEXT, 0.04)
+    } else {
+        BG
+    };
+    ui.painter().rect_filled(rect, 6, fill);
+    ui.painter().rect_stroke(
+        rect,
+        6,
+        Stroke::new(
+            1.0_f32,
+            if selected || response.has_focus() {
+                design::mix(BORDER, color, 0.65)
+            } else {
+                BORDER
+            },
+        ),
+        egui::StrokeKind::Inside,
+    );
+    let mark = Rect::from_center_size(rect.left_center() + Vec2::new(13.0, 0.0), Vec2::splat(13.0));
+    match kind {
+        Choice::Status(status) => crate::draw_status(ui.painter(), mark, status),
+        Choice::Priority(priority) => design::draw_priority(ui.painter(), mark, priority),
+    }
+    ui.painter().galley(
+        rect.left_center() + Vec2::new(25.0, -galley.size().y / 2.0),
+        galley,
+        TEXT,
+    );
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(
+            egui::WidgetType::SelectableLabel,
+            ui.is_enabled(),
+            selected,
+            label,
+        )
+    });
+    response.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+fn toggle<T: Copy + PartialEq>(values: &mut Vec<T>, value: T) {
+    if values.contains(&value) {
+        values.retain(|item| *item != value);
+    } else {
+        values.push(value);
+    }
+}
+
+fn string_picker<'a>(
+    ui: &mut egui::Ui,
+    label: &str,
+    value: &mut Option<String>,
+    empty: &str,
+    values: impl Iterator<Item = &'a str>,
+) {
+    let mut values: std::collections::BTreeSet<_> = values.filter(|s| !s.is_empty()).collect();
+    if label == "Assignee" {
+        values.insert("You");
+    }
+    if let Some(current) = value.as_deref().filter(|s| !s.is_empty()) {
+        values.insert(current);
+    }
+    let values: Vec<String> = values.into_iter().map(str::to_owned).collect();
+    field(ui, label, value.is_some(), |ui| {
+        let text = value.as_deref().map_or_else(
+            || format!("Any {}", label.to_lowercase()),
+            |s| {
+                if s.is_empty() {
+                    empty.to_owned()
+                } else {
+                    s.to_owned()
+                }
+            },
+        );
+        picker(ui, label, &text, value.is_some(), |ui| {
+            ui.selectable_value(value, None, "Any");
+            ui.selectable_value(value, Some(String::new()), empty);
+            for option in values {
+                ui.selectable_value(value, Some(option.clone()), option);
+            }
+        });
+    });
+}
+
+fn bool_picker(ui: &mut egui::Ui, label: &str, value: &mut Option<bool>, yes: &str, no: &str) {
+    field(ui, label, value.is_some(), |ui| {
+        picker(
+            ui,
+            label,
+            value.map_or("Any", |v| if v { yes } else { no }),
+            value.is_some(),
+            |ui| {
+                ui.selectable_value(value, None, "Any");
+                ui.selectable_value(value, Some(true), yes);
+                ui.selectable_value(value, Some(false), no);
+            },
+        );
+    });
+}
+
+fn estimate(ui: &mut egui::Ui, text: &mut String, label: &str, width: f32) {
+    let response = ui.add_sized(
+        [width, 31.0],
+        egui::TextEdit::singleline(text)
+            .id_salt(label)
+            .hint_text(label)
+            .font(egui::FontId::proportional(11.5))
+            .margin(Vec2::new(9.0, 8.0)),
+    );
+    ui.interact(
+        response.rect,
+        Id::new(("filter_estimate", label)),
+        egui::Sense::hover(),
+    );
+}
+
+fn date_label(window: DateWindow) -> &'static str {
+    DATE_WINDOWS
+        .iter()
+        .find(|(value, _)| *value == window)
+        .map_or("All time", |(_, label)| *label)
+}
+fn date_picker(ui: &mut egui::Ui, label: &str, value: &mut DateFilter) {
+    field(ui, label, value.window != DateWindow::Any, |ui| {
+        picker(
+            ui,
+            label,
+            date_label(value.window),
+            value.window != DateWindow::Any,
+            |ui| {
+                for (window, text) in DATE_WINDOWS {
+                    ui.selectable_value(&mut value.window, window, text);
+                }
+            },
+        );
+        if value.window == DateWindow::Custom {
+            for (endpoint, text) in [("From", &mut value.from), ("Through", &mut value.through)] {
+                ui.add(
+                    egui::TextEdit::singleline(text)
+                        .id_salt(endpoint)
+                        .hint_text(format!("{endpoint} YYYY-MM-DD"))
+                        .desired_width(ui.available_width())
+                        .font(egui::FontId::proportional(11.0))
+                        .margin(Vec2::new(9.0, 8.0)),
+                );
+            }
+        }
+    });
+}

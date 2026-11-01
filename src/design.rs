@@ -20,6 +20,7 @@ pub enum Icon {
     Calendar,
     Settings,
     Copy,
+    Filter,
 }
 
 pub fn mix(a: Color32, b: Color32, weight: f32) -> Color32 {
@@ -52,6 +53,11 @@ pub fn draw(p: &egui::Painter, rect: Rect, icon: Icon, color: Color32) {
         );
     };
     match icon {
+        Icon::Filter => {
+            line([-6.0, -4.5], [6.0, -4.5]);
+            line([-4.0, 0.0], [4.0, 0.0]);
+            line([-1.5, 4.5], [1.5, 4.5]);
+        }
         Icon::Sidebar => {
             box_at(-6.0, -5.0, 12.0, 10.0);
             line([-2.0, -5.0], [-2.0, 5.0]);
@@ -487,6 +493,11 @@ pub fn tab(ui: &mut egui::Ui, glyph: Icon, text: &str, selected: bool) -> bool {
 
 pub fn priority(ui: &mut egui::Ui, priority: super::Priority) {
     let (rect, response) = ui.allocate_exact_size(Vec2::new(16.0, 14.0), egui::Sense::hover());
+    draw_priority(ui.painter(), rect, priority);
+    response.on_hover_text(priority.label());
+}
+
+pub fn draw_priority(painter: &egui::Painter, rect: Rect, priority: super::Priority) {
     let active = match priority {
         super::Priority::Urgent | super::Priority::High => 3,
         super::Priority::Medium => 2,
@@ -499,7 +510,7 @@ pub fn priority(ui: &mut egui::Ui, priority: super::Priority) {
             rect.left_bottom() + Vec2::new(bar as f32 * 3.7, -height - 2.0),
             Vec2::new(2.2, height),
         );
-        ui.painter().rect_filled(
+        painter.rect_filled(
             r,
             1,
             if bar < active {
@@ -509,7 +520,6 @@ pub fn priority(ui: &mut egui::Ui, priority: super::Priority) {
             },
         );
     }
-    response.on_hover_text(priority.label());
 }
 
 pub fn check(ui: &mut egui::Ui, color: Color32, size: f32) {

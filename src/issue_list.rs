@@ -5,9 +5,14 @@ use super::{
 use eframe::egui::{self, Align, Align2, FontId, Frame, Layout, RichText, Stroke, Vec2};
 use tackle::model::{Issue, Project, Status};
 
-pub fn show(ui: &mut egui::Ui, issues: &[&Issue], projects: &[Project]) -> Vec<Action> {
+pub fn show(
+    ui: &mut egui::Ui,
+    issues: &[&Issue],
+    projects: &[Project],
+    filters: &crate::issue_filters::Columns<'_>,
+) -> Vec<Action> {
     let mut actions = Vec::new();
-    if issues.is_empty() {
+    if issues.is_empty() && filters.totals.iter().all(|total| *total == 0) {
         if empty_state(ui) {
             actions.push(Action::New(Status::Backlog));
         }
@@ -16,7 +21,11 @@ pub fn show(ui: &mut egui::Ui, issues: &[&Issue], projects: &[Project]) -> Vec<A
     egui::ScrollArea::vertical().show(ui, |ui| {
         for status in Status::ALL {
             let group: Vec<_> = issues.iter().filter(|i| i.status == status).collect();
-            if group.is_empty() {
+            if group.is_empty()
+                && filters.totals[crate::filter_preferences::status_index(status)] == 0
+                && filters.filters[crate::filter_preferences::status_index(status)].active_count()
+                    == 0
+            {
                 continue;
             }
             Frame::new()
@@ -48,9 +57,25 @@ pub fn show(ui: &mut egui::Ui, issues: &[&Issue], projects: &[Project]) -> Vec<A
                                 if icon_button(ui, Icon::Plus, "Add issue").clicked() {
                                     actions.push(Action::New(status));
                                 }
+                                if let Some(filter) = filters.control(ui, status, group.len()) {
+                                    actions.push(Action::ColumnFilter {
+                                        status,
+                                        filter: Box::new(filter),
+                                    });
+                                }
                             });
                         },
                     );
+                    if group.is_empty() {
+                        ui.label(
+                            RichText::new(
+                                "No matching issues. Adjust this group's filters to see more.",
+                            )
+                            .size(12.0)
+                            .color(MUTED),
+                        );
+                        ui.add_space(12.0);
+                    }
                     for i in group {
                         let (rect, response) = ui.allocate_exact_size(
                             Vec2::new(ui.available_width(), 44.0),

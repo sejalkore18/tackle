@@ -65,21 +65,47 @@ impl Repository {
     }
     pub fn save(&self, state: &Workspace) -> Result<(), String> {
         state.validate()?;
-        let parent = self.path.parent().unwrap_or(Path::new("."));
-        fs::create_dir_all(parent).map_err(|e| format!("Could not create data folder: {e}"))?;
         let bytes = serde_json::to_vec_pretty(state).map_err(|e| e.to_string())?;
-        let temp = self.path.with_extension("json.tmp");
-        let result = (|| -> std::io::Result<()> {
-            let mut file = File::create(&temp)?;
-            file.write_all(&bytes)?;
-            file.sync_all()?;
-            fs::rename(&temp, &self.path)?;
-            Ok(())
-        })();
-        if let Err(e) = result {
-            let _ = fs::remove_file(&temp);
-            return Err(format!("Could not save changes: {e}"));
-        }
-        Ok(())
+        atomic_save(&self.path, &bytes)
     }
+
+    /// View preferences are separate from the versioned workspace records.
+    pub fn load_view_preferences<T: serde::de::DeserializeOwned>(
+        &self,
+    ) -> Result<Option<T>, String> {
+        let path = self.path.with_file_name("view-filters.json");
+        match fs::read(&path) {
+            Ok(bytes) => serde_json::from_slice(&bytes)
+                .map(Some)
+                .map_err(|e| format!("Could not read view filters: {e}")),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(format!("Could not open view filters: {e}")),
+        }
+    }
+
+    pub fn save_view_preferences<T: serde::Serialize>(
+        &self,
+        preferences: &T,
+    ) -> Result<(), String> {
+        let bytes = serde_json::to_vec_pretty(preferences).map_err(|e| e.to_string())?;
+        atomic_save(&self.path.with_file_name("view-filters.json"), &bytes)
+    }
+}
+
+fn atomic_save(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    let parent = path.parent().unwrap_or(Path::new("."));
+    fs::create_dir_all(parent).map_err(|e| format!("Could not create data folder: {e}"))?;
+    let temp = path.with_extension("json.tmp");
+    let result = (|| -> std::io::Result<()> {
+        let mut file = File::create(&temp)?;
+        file.write_all(bytes)?;
+        file.sync_all()?;
+        fs::rename(&temp, path)?;
+        Ok(())
+    })();
+    if let Err(e) = result {
+        let _ = fs::remove_file(&temp);
+        return Err(format!("Could not save changes: {e}"));
+    }
+    Ok(())
 }
