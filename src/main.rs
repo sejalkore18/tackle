@@ -13,6 +13,7 @@ mod issue_editor;
 mod issue_filters;
 mod issue_list;
 mod issue_prompt;
+mod keyboard;
 mod markdown_preview;
 mod motion;
 mod project_editor;
@@ -72,6 +73,7 @@ enum IssueAction {
 }
 
 enum Dialog {
+    Shortcuts,
     DeleteProject {
         id: u64,
         confirmation: String,
@@ -91,6 +93,11 @@ enum Dialog {
         key: String,
         description: String,
         color: usize,
+    },
+    EditProject {
+        id: u64,
+        name: String,
+        description: String,
     },
     Issue {
         draft: Issue,
@@ -115,6 +122,8 @@ struct Tackle {
     dialog_error: String,
     error: String,
     focus_search: bool,
+    focus_dialog: bool,
+    dialog_return_focus: Option<Id>,
     board_state: board::State,
     picture_editor: description_images::Editor,
     settings_message: String,
@@ -184,6 +193,8 @@ impl Tackle {
             dialog_error: String::new(),
             error,
             focus_search: false,
+            focus_dialog: false,
+            dialog_return_focus: None,
             board_state: board::State::default(),
             picture_editor: description_images::Editor::new(&cc.egui_ctx),
             settings_message: String::new(),
@@ -200,6 +211,7 @@ impl Tackle {
             let mut app = app;
             match std::env::var("TACKLE_SNAPSHOT_SCENE").as_deref() {
                 Ok("issue")
+                | Ok("keyboard")
                 | Ok("label-dropdown")
                 | Ok("assignee-dropdown")
                 | Ok("status-dropdown")
@@ -321,6 +333,24 @@ impl Tackle {
                     }
                 }
                 Ok("settings") => app.view = View::Settings,
+                Ok("delete-project-after-issue") | Ok("delete-workspace-after-issue") => {
+                    app.view = View::Settings;
+                    app.show_dialog(Dialog::Issue {
+                        draft: app.state.issues[0].clone(),
+                        is_new: false,
+                        confirm_delete: false,
+                    });
+                }
+                Ok(scene @ ("shortcuts" | "shortcuts-editor" | "shortcuts-controls")) => {
+                    app.show_dialog(Dialog::Shortcuts);
+                    let tab = match scene {
+                        "shortcuts-editor" => 1_usize,
+                        "shortcuts-controls" => 2,
+                        _ => 0,
+                    };
+                    cc.egui_ctx
+                        .data_mut(|data| data.insert_temp(Id::new("keyboard_reference_tab"), tab));
+                }
                 Ok("delete-project") => {
                     app.view = View::Settings;
                     if let Some(id) = app.project {
@@ -341,6 +371,18 @@ impl Tackle {
                     });
                 }
                 Ok("projects") => app.view = View::Projects,
+                Ok(scene @ ("project-edit" | "project-edit-long")) => {
+                    app.view = View::Projects;
+                    if let Some(project) = app.state.projects.first_mut() {
+                        if scene == "project-edit-long" {
+                            project.name =
+                                "Platform infrastructure and developer experience".repeat(3);
+                            project.description = "Project goals and milestones.\n\nDetailed notes for the next release.\n".repeat(12);
+                        }
+                        let id = project.id;
+                        app.edit_project(id);
+                    }
+                }
                 Ok("list") => {
                     app.project = None;
                     app.view = View::List;
@@ -368,6 +410,7 @@ impl Tackle {
         self.dialog_error.clear();
         self.picture_editor.reset();
         self.dialog = Some(dialog);
+        self.focus_dialog = true;
     }
     fn new_issue(&mut self, status: Status) {
         if self.teamspace == 0 {
@@ -576,6 +619,7 @@ impl Tackle {
                 confirmation: String::new(),
                 focus_name: true,
             }),
+            Some(settings::Action::Shortcuts) => self.show_dialog(Dialog::Shortcuts),
             Some(settings::Action::Create) => self.show_dialog(Dialog::Teamspace {
                 name: String::new(),
                 focus_name: true,
@@ -598,7 +642,7 @@ impl Tackle {
                 let drag = ui.interact(
                     title,
                     Id::new("sidebar_title_drag"),
-                    egui::Sense::click_and_drag(),
+                    egui::Sense::CLICK | egui::Sense::DRAG,
                 );
                 titlebar_drag(ctx, &drag);
                 ui.interact(
@@ -663,7 +707,7 @@ impl Tackle {
                                 self.new_issue(self.new_issue_status());
                             }
                             if design::action_button(ui, Icon::Search, "", "", 32.0)
-                                .on_hover_text("Search · ⌘K")
+                                .on_hover_text("Search · ⌘F")
                                 .clicked()
                             {
                                 self.focus_search = true;
@@ -826,7 +870,7 @@ impl Tackle {
                                     {
                                         self.focus_search = true;
                                     }
-                                    design::mono_pill(ui, "⌘K", MUTED);
+                                    design::mono_pill(ui, "⌘F", MUTED);
                                 });
                             });
                         });
@@ -861,7 +905,7 @@ impl Tackle {
         let drag = ui.interact(
             rect,
             Id::new("main_title_drag"),
-            egui::Sense::click_and_drag(),
+            egui::Sense::CLICK | egui::Sense::DRAG,
         );
         titlebar_drag(ui.ctx(), &drag);
         ui.interact(rect, Id::new("main_header_bounds"), egui::Sense::hover());
@@ -1183,8 +1227,24 @@ impl Tackle {
         Ok(())
     }
     fn projects(&mut self, ui: &mut egui::Ui) {
-        if let Some(id) = project_overview::show(ui, &self.state, self.teamspace) {
-            self.select_project(Some(id));
+        match project_overview::show(ui, &self.state, self.teamspace) {
+            Some(project_overview::Action::Open(id)) => self.select_project(Some(id)),
+            Some(project_overview::Action::Edit(id)) => self.edit_project(id),
+            None => {}
+        }
+    }
+    fn edit_project(&mut self, id: u64) {
+        if let Some(project) = self
+            .state
+            .projects
+            .iter()
+            .find(|project| project.id == id && project.teamspace_id == self.teamspace)
+        {
+            self.show_dialog(Dialog::EditProject {
+                id,
+                name: project.name.clone(),
+                description: project.description.clone(),
+            });
         }
     }
     fn dialogs(&mut self, ctx: &egui::Context) {
@@ -1192,12 +1252,58 @@ impl Tackle {
             return;
         };
         let mut close = false;
-        let mut save = false;
+        // Consume dialog commands before painting: egui treats every Return as
+        // activation of the focused button, even when Command is held.
+        let picture_open = self.picture_editor.preview_is_open();
+        let mut save = !picture_open
+            && !egui::Popup::is_any_open(ctx)
+            && ctx.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::Enter));
         let mut delete = false;
         let mut navigate = None;
+        if self.focus_dialog {
+            self.dialog_return_focus = ctx.memory(|memory| memory.focused());
+        }
+        let initial_focus = self
+            .focus_dialog
+            .then(|| match &dialog {
+                Dialog::Issue { .. } => Some(Id::new("issue_title")),
+                Dialog::Project { .. } | Dialog::EditProject { .. } => {
+                    Some(Id::new("project_name"))
+                }
+                _ => None,
+            })
+            .flatten();
+        self.focus_dialog = false;
+        if !picture_open
+            && !egui::Popup::is_any_open(ctx)
+            && let Dialog::Issue { is_new, .. } = &dialog
+        {
+            for (key, id, _) in keyboard::ISSUE_FIELDS {
+                if (*id != "issue_project" || *is_new)
+                    && ctx.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, *key))
+                {
+                    if *id == "issue_description" {
+                        self.picture_editor.markdown_preview = false;
+                    }
+                    ctx.memory_mut(|memory| memory.request_focus(Id::new(id)));
+                }
+            }
+            if !is_new {
+                for (key, direction) in [(egui::Key::ArrowUp, -1), (egui::Key::ArrowDown, 1)] {
+                    if ctx.input_mut(|input| {
+                        input.consume_key(egui::Modifiers::COMMAND | egui::Modifiers::SHIFT, key)
+                    }) {
+                        navigate = Some(direction);
+                        ctx.memory_mut(|memory| memory.move_focus(egui::FocusDirection::None));
+                    }
+                }
+            }
+        }
         let modal_width = match &dialog {
             Dialog::Issue { .. } => 856.0_f32.min(ctx.content_rect().width() - 32.0),
             Dialog::Project { .. } => 660.0,
+            Dialog::EditProject { .. } => 560.0,
+            Dialog::Shortcuts => 680.0,
             Dialog::Teamspace { .. }
             | Dialog::DeleteWorkspace { .. }
             | Dialog::DeleteProject { .. } => 480.0,
@@ -1220,7 +1326,23 @@ impl Tackle {
             .show(ctx, |ui| {
                 ui.set_width(modal_width);
                 ui.spacing_mut().button_padding = Vec2::new(11.0, 7.0);
+                // Static captions are not extra Tab stops in forms.
+                ui.style_mut().interaction.selectable_labels = false;
+                if let Some(id) = initial_focus {
+                    ui.memory_mut(|memory| memory.request_focus(id));
+                }
                 match &mut dialog {
+                    Dialog::EditProject {
+                        name, description, ..
+                    } => {
+                        let actions =
+                            project_editor::edit_details(ui, name, description, &self.dialog_error);
+                        close |= actions.close;
+                        save |= actions.save;
+                    }
+                    Dialog::Shortcuts => {
+                        close |= Frame::new().inner_margin(24).show(ui, keyboard::help).inner;
+                    }
                     Dialog::DeleteProject {
                         id,
                         confirmation,
@@ -1301,18 +1423,18 @@ impl Tackle {
                         close |= actions.close;
                         save |= actions.save;
                         delete |= actions.delete;
-                        navigate = actions.navigate;
+                        navigate = navigate.or(actions.navigate);
                     }
                 }
             });
+        // A newly opened egui Area has a non-interactive sizing pass. Request
+        // again after painting so initial focus survives that first pass.
+        if let Some(id) = initial_focus {
+            ctx.memory_mut(|memory| memory.request_focus(id));
+        }
         let picture_open = self.picture_editor.show_preview(ctx);
         if !picture_open && response.should_close() {
             close = true;
-        }
-        if !picture_open
-            && ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Enter))
-        {
-            save = true;
         }
         if let Some(direction) = navigate {
             if let Dialog::Issue { draft, .. } = &dialog {
@@ -1328,6 +1450,7 @@ impl Tackle {
                                 confirm_delete: false,
                             };
                             self.picture_editor.reset();
+                            ctx.memory_mut(|memory| memory.request_focus(Id::new("issue_title")));
                         }
                     }
                     Err(error) => self.dialog_error = error,
@@ -1345,6 +1468,12 @@ impl Tackle {
             }
         } else if save {
             let result = match &dialog {
+                Dialog::EditProject {
+                    id,
+                    name,
+                    description,
+                } => self.commit(|state| state.update_project_details(*id, name, description)),
+                Dialog::Shortcuts => Ok(()),
                 Dialog::DeleteProject {
                     id, confirmation, ..
                 } => self.delete_project(*id, confirmation),
@@ -1399,24 +1528,61 @@ impl Tackle {
             self.dialog = Some(dialog);
         } else {
             self.picture_editor.reset();
+            if let Some(id) = self.dialog_return_focus {
+                ctx.memory_mut(|memory| memory.request_focus(id));
+            }
         }
     }
 }
 
 impl Tackle {
     fn render(&mut self, ctx: &egui::Context) {
-        if self.dialog.is_none() && !self.board_state.is_dragging() {
-            if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::N))
-                || (!ctx.wants_keyboard_input()
-                    && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::N)))
+        let restore_focus = self.dialog.is_none();
+        if self.dialog.is_none()
+            && !self.board_state.is_dragging()
+            && !egui::Popup::is_any_open(ctx)
+        {
+            if ctx.input_mut(|i| {
+                i.consume_key(
+                    egui::Modifiers::COMMAND | egui::Modifiers::SHIFT,
+                    egui::Key::N,
+                )
+            }) {
+                self.show_dialog(Dialog::Project {
+                    name: String::new(),
+                    key: String::new(),
+                    description: String::new(),
+                    color: 0,
+                });
+            } else if ctx.input_mut(|i| {
+                i.consume_key(
+                    egui::Modifiers::COMMAND | egui::Modifiers::ALT,
+                    egui::Key::N,
+                )
+            }) {
+                self.show_dialog(Dialog::Teamspace {
+                    name: String::new(),
+                    focus_name: true,
+                });
+            } else if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::N)) {
+                self.new_issue(self.new_issue_status());
+            } else if !ctx.memory(|memory| memory.has_focus(Id::new("search")))
+                && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::N))
             {
+                // A plain-key shortcut can also carry a text event. Do not type
+                // the shortcut itself into the newly focused title field.
+                ctx.input_mut(|input| {
+                    input.events.retain(|event| {
+                    !matches!(event, egui::Event::Text(text) if text == "n" || text == "N")
+                })
+                });
                 self.new_issue(self.new_issue_status());
             }
             if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Comma)) {
                 self.view = View::Settings;
                 self.settings_message.clear();
             }
-            if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::K)) {
+            if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::F)) {
                 if matches!(self.view, View::Settings | View::Projects) {
                     self.view = View::Board;
                 }
@@ -1427,6 +1593,58 @@ impl Tackle {
             }
             if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Num2)) {
                 self.view = View::List;
+            }
+            if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Num3)) {
+                self.open_today();
+            }
+            if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Num4)) {
+                self.view = View::Projects;
+            }
+            if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Slash)) {
+                self.show_dialog(Dialog::Shortcuts);
+            }
+            if self.dialog.is_none() && matches!(self.view, View::Board | View::List | View::Today)
+            {
+                let issues = self.filtered_issues();
+                let action = keyboard::issue_move(ctx, &issues, self.view == View::List);
+                if let Some(action) = action {
+                    self.apply_issue_actions(vec![action]);
+                }
+                if ctx.memory(|memory| memory.has_focus(Id::new("search"))) {
+                    let open = ctx.input_mut(|input| {
+                        input.consume_key(egui::Modifiers::NONE, egui::Key::Enter)
+                    });
+                    let focus = ctx.input_mut(|input| {
+                        input.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown)
+                    });
+                    if (open || focus)
+                        && let Some(issue) = self
+                            .filtered_issues()
+                            .into_iter()
+                            .min_by_key(|issue| filter_preferences::status_index(issue.status))
+                    {
+                        if open {
+                            self.show_dialog(Dialog::Issue {
+                                draft: issue.clone(),
+                                is_new: false,
+                                confirm_delete: false,
+                            });
+                        } else {
+                            let id = Id::new((
+                                if self.view == View::List {
+                                    "issue_list"
+                                } else {
+                                    "issue_click"
+                                },
+                                issue.id,
+                            ));
+                            ctx.memory_mut(|memory| {
+                                memory.request_focus(id);
+                                memory.move_focus(egui::FocusDirection::None);
+                            });
+                        }
+                    }
+                }
             }
         }
         if self.sidebar_open {
@@ -1517,6 +1735,14 @@ impl Tackle {
                 }
             });
         self.dialogs(ctx);
+        // egui retains the previous modal layer for one pass after closing.
+        // Restore once more after the underlying controls become interactive.
+        if restore_focus
+            && self.dialog.is_none()
+            && let Some(id) = self.dialog_return_focus.take()
+        {
+            ctx.memory_mut(|memory| memory.request_focus(id));
+        }
         let show_splash = self
             .splash_until
             .is_some_and(|until| std::time::Instant::now() < until);
@@ -1677,6 +1903,44 @@ impl eframe::App for Tackle {
         #[cfg(feature = "snapshots")]
         {
             let dropdown_scene = std::env::var("TACKLE_SNAPSHOT_SCENE").unwrap_or_default();
+            if self.snapshot_frames == 5 {
+                match dropdown_scene.as_str() {
+                    "delete-project-after-issue" => {
+                        if let Some(id) = self.project {
+                            self.show_dialog(Dialog::DeleteProject {
+                                id,
+                                confirmation: String::new(),
+                                focus_name: true,
+                            });
+                        }
+                    }
+                    "delete-workspace-after-issue" => self.show_dialog(Dialog::DeleteWorkspace {
+                        id: self.teamspace,
+                        confirmation: String::new(),
+                        focus_name: true,
+                    }),
+                    _ => {}
+                }
+            }
+            if dropdown_scene == "keyboard" {
+                input.focused = true;
+                let key = match self.snapshot_frames {
+                    3 => Some((egui::Key::Num3, egui::Modifiers::COMMAND)),
+                    5 => Some((egui::Key::Space, egui::Modifiers::NONE)),
+                    8 => Some((egui::Key::ArrowDown, egui::Modifiers::NONE)),
+                    _ => None,
+                };
+                if let Some((key, modifiers)) = key {
+                    input.events.push(egui::Event::Key {
+                        key,
+                        physical_key: None,
+                        pressed: true,
+                        repeat: false,
+                        modifiers,
+                    });
+                }
+                return;
+            }
             if dropdown_scene == "subtasks" && self.snapshot_frames == 7 {
                 input
                     .events
@@ -1947,6 +2211,7 @@ fn primary(ui: &mut egui::Ui, text: &str) -> egui::Response {
     ui.painter().rect_filled(rect, 8, fill);
     ui.painter()
         .galley(rect.center() - galley.size() / 2.0, galley, Color32::WHITE);
+    keyboard::focus(ui, &response);
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 fn nav(
@@ -2021,6 +2286,7 @@ fn nav(
             SUBTLE,
         );
     }
+    keyboard::focus(ui, &response);
     response
         .on_hover_cursor(egui::CursorIcon::PointingHand)
         .clicked()
@@ -2389,8 +2655,11 @@ fn issue_card_with_id(
         ],
         Stroke::new(0.5_f32, mix(BORDER, TEXT, 0.06)),
     );
-    ui.interact(r, id, egui::Sense::click_and_drag())
-        .on_hover_cursor(egui::CursorIcon::Grab)
+    let response = ui.interact(r, id, egui::Sense::click_and_drag());
+    keyboard::focus(ui, &response);
+    response
+        .widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &issue.title));
+    response.on_hover_cursor(egui::CursorIcon::Grab)
 }
 
 fn main() -> eframe::Result {

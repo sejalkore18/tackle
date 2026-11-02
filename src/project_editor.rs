@@ -140,6 +140,7 @@ impl ProjectEditor<'_> {
                                 .show(ui, |ui| {
                                     ui.add(
                                         egui::TextEdit::multiline(self.description)
+                                            .lock_focus(false)
                                             .id(Id::new("project_description"))
                                             .font(FontId::proportional(11.5))
                                             .desired_width(348.0)
@@ -331,6 +332,117 @@ impl ProjectEditor<'_> {
     }
 }
 
+pub fn edit_details(
+    ui: &mut egui::Ui,
+    name: &mut String,
+    description: &mut String,
+    error: &str,
+) -> Actions {
+    let mut actions = Actions::default();
+    ui.set_width(560.0);
+    ui.spacing_mut().item_spacing = Vec2::ZERO;
+    Frame::new()
+        .inner_margin(Margin::symmetric(24, 18))
+        .show(ui, |ui| {
+            ui.set_width(512.0);
+            ui.horizontal(|ui| {
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 5.0;
+                    ui.label(RichText::new("Edit project").font(design::semibold(18.0)));
+                    ui.label(
+                        RichText::new("Update the project name and description.")
+                            .size(10.5)
+                            .color(MUTED),
+                    );
+                });
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    actions.close = icon_button(ui, Icon::Close, "Close · Escape").clicked();
+                });
+            });
+        });
+    rule(ui);
+    Frame::new().inner_margin(24).show(ui, |ui| {
+        ui.set_width(512.0);
+        ui.spacing_mut().item_spacing.y = 7.0;
+        heading(ui, "Project name");
+        ui.add_sized(
+            [512.0, 38.0],
+            egui::TextEdit::singleline(name)
+                .id(Id::new("project_name"))
+                .font(FontId::proportional(12.0))
+                .hint_text(RichText::new("Project name").color(MUTED))
+                .margin(Vec2::new(11.0, 10.0)),
+        );
+        ui.add_space(9.0);
+        ui.horizontal(|ui| {
+            heading(ui, "Description");
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.label(RichText::new("Optional").size(9.0).color(MUTED));
+            });
+        });
+        Frame::new()
+            .fill(mix(CARD, BG, 0.65))
+            .stroke(Stroke::new(1.0_f32, BORDER))
+            .corner_radius(8)
+            .inner_margin(11)
+            .show(ui, |ui| {
+                ui.set_width(490.0);
+                egui::ScrollArea::vertical()
+                    .id_salt("project_details_description_scroll")
+                    .max_height(132.0)
+                    .show(ui, |ui| {
+                        ui.add(
+                            egui::TextEdit::multiline(description)
+                                .lock_focus(false)
+                                .id(Id::new("project_description"))
+                                .font(FontId::proportional(11.5))
+                                .desired_width(490.0)
+                                .desired_rows(6)
+                                .frame(false)
+                                .margin(Vec2::ZERO)
+                                .hint_text(
+                                    RichText::new("What is this project working toward?")
+                                        .color(MUTED),
+                                ),
+                        );
+                    });
+            });
+        if !error.is_empty() {
+            ui.add(
+                egui::Label::new(RichText::new(error).size(11.0).color(Color32::LIGHT_RED)).wrap(),
+            );
+        }
+    });
+    rule(ui);
+    Frame::new()
+        .inner_margin(Margin::symmetric(24, 14))
+        .show(ui, |ui| {
+            ui.set_width(512.0);
+            ui.spacing_mut().item_spacing.x = 8.0;
+            ui.horizontal(|ui| {
+                design::mono_pill(ui, "⌘↵", MUTED);
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    let save = primary(ui, "Save changes");
+                    ui.interact(
+                        save.rect,
+                        Id::new("save_project_details"),
+                        egui::Sense::hover(),
+                    );
+                    actions.save = save.clicked();
+                    let cancel =
+                        ui.add(egui::Button::new("Cancel").min_size(Vec2::new(64.0, 30.0)));
+                    ui.interact(
+                        cancel.rect,
+                        Id::new("cancel_project_details"),
+                        egui::Sense::hover(),
+                    );
+                    actions.close |= cancel.clicked();
+                });
+            });
+        });
+    actions
+}
+
 fn preview_label(ui: &mut egui::Ui, text: &str, font: FontId, color: Color32, rows: usize) {
     let mut job = egui::text::LayoutJob::simple(text.into(), font, color, ui.available_width());
     job.wrap.max_rows = rows;
@@ -351,7 +463,8 @@ fn heading(ui: &mut egui::Ui, text: &str) {
 }
 
 fn rule(ui: &mut egui::Ui) {
-    let (rect, _) = ui.allocate_exact_size(Vec2::new(660.0, 1.0), egui::Sense::hover());
+    let (rect, _) =
+        ui.allocate_exact_size(Vec2::new(ui.available_width(), 1.0), egui::Sense::hover());
     ui.painter().line_segment(
         [rect.left_center(), rect.right_center()],
         Stroke::new(1.0_f32, BORDER),

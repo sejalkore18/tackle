@@ -27,7 +27,7 @@ A native Rust issue tracker for macOS, inspired by Linear. Teamspaces contain pr
 - The active-filter row beneath the toolbar shows page and column rules as badges. Click a badge to edit its filter, or × to remove only that rule. Badges scroll horizontally when needed. Page and column editors share grouped controls, semantic selection chips, paired property fields, and a fixed action footer.
 - Each Board column and List status group has its own filters, applied after page filters. **Done defaults to Last 7 days**, including today and the previous six local calendar dates. Choose This week (Monday through today), Today, Last 30 days, an inclusive date range (blank endpoints are unbounded), Unknown date, or All time. Dated windows exclude unknown legacy dates; they never invent completion dates. **Show all → Apply** removes a column's restrictions and reveals its history. Hidden counts describe issues excluded by column filters after page filters/search.
 - Column filters are remembered per project and per workspace-wide view, shared between Board and List. Today retains its existing workspace-wide, completed-today semantics and ignores column filters. View preferences are stored separately in `view-filters.json`; issue records, IDs, ordering, and workspace format are unchanged. Filtering never archives or deletes an issue.
-- View project progress and all issues within the selected teamspace.
+- View project progress and all issues within the selected teamspace. On the Projects page, choose **Edit** on a project card to change its name and description. Tab between fields, then **Save changes** or `⌘Return` to save; Cancel or Escape discards the draft. Project keys and issue numbers stay stable.
 - Save every change locally, using atomic file replacement. Failed saves do not change the in-memory workspace.
 
 This version is single-user and offline. Teamspaces organize local data; they do not invite people or synchronize across computers. Assignee names are labels, not user accounts. A small editable sample workspace appears on first launch.
@@ -59,12 +59,45 @@ Malformed or unsupported files are preserved and put the app into a read-only er
 
 ## Shortcuts
 
-- `N` or `⌘N`: new issue (`N` only outside text fields)
-- `⌘,`: settings
-- `⌘K`: search
-- `⌘1` / `⌘2`: board / list
-- `⌘Return`: save a dialog
-- `Escape`: cancel a drag or close a dialog without saving
+Open **Keyboard shortcuts** from Settings or press `⌘/` for the in-app reference.
+The reference groups shortcuts into Workspace, Issue editor, and Controls.
+Switch sections with `⌘1` / `⌘2` / `⌘3` or Tab then Return. Scroll with `↑` / `↓`,
+`Page Up` / `Page Down`, or `Home` / `End`.
+Global shortcuts apply outside dialogs and menus. Inside an issue editor, `⌘1`–`⌘9`
+focus fields instead of switching views. New issue and project dialogs focus their
+first input. Closing a dialog returns focus to the control that opened it.
+
+| Shortcut | Action |
+| --- | --- |
+| `N` / `⌘N` | Create issue (`N` only outside text fields) |
+| `⌘⇧N` / `⌘⌥N` | Create project / workspace |
+| `⌘F` | Focus search |
+| `↓` / `Return` in search | Focus / open the first matching issue |
+| `⌘1` / `⌘2` | Board / List |
+| `⌘3` / `⌘4` | Today / Projects |
+| `⌘,` / `⌘/` | Settings / keyboard reference |
+| `Tab` / `⇧Tab` | Next / previous control; stays in the active modal |
+| `Return` / `Space` | Activate a focused button, issue, or menu choice |
+| Arrow keys | Move focus spatially; `↑` / `↓` traverse property menu choices |
+| `⌘⌥↑` / `⌘⌥↓` on an issue | Reorder within its status group |
+| `⌘⌥←` / `⌘⌥→` on an issue | Move to the previous / next status |
+| `⌘Return` | Save a dialog (close property menus first) |
+| `⌘⇧↑` / `⌘⇧↓` in an existing issue | Save and open previous / next visible issue |
+| `Escape` | Close the active menu or image preview, cancel a dialog, or cancel a drag |
+
+Issue editor field shortcuts: `⌘1` title, `⌘2` description (switches to Write),
+`⌘3` status, `⌘4` priority, `⌘5` assignee, `⌘6` label, `⌘7` project (new issues),
+`⌘8` cycle, `⌘9` estimate. Press `Return` or `Space` to open a focused property
+menu, use `↑` / `↓` or `Tab` / `⇧Tab` to choose, then `Return` / `Space` to apply.
+`Escape` dismisses the menu and restores its trigger without closing the editor.
+
+Tab order starts at the title, continues through the description controls,
+attachments and subtasks, then properties and footer actions, and wraps through
+header actions. `⇧Tab` reverses the order. Description and project multiline inputs
+use Tab for navigation; Return inserts a newline. Subtask inputs use Return to add
+or finish editing. Standard text selection, copy/paste, and undo shortcuts remain
+available. Creation dates are automatic; existing issue project/number identifiers
+remain read-only. All edits stay in the draft until saved.
 
 ## Development
 
@@ -109,7 +142,7 @@ TACKLE_SNAPSHOT_TO="$PWD/board.png" \
 cargo run --locked --features snapshots
 ```
 
-Scenes: `filter-badges`, `filter-dropdown-checked`, `filter-dropdown`, `column-filter`, `filtered-history`, `today`, `settings`, `delete-project`, `delete-workspace`, `board`, `image`, `workspace`, `drag`, `list`, `projects`, `issue`, `subtasks`, `cycle-dropdown`, `estimate-dropdown`, `splash`, `icons`, `label-dropdown`, `markdown`, `modal-long`, `new-issue`, `project`, and `teamspace`. Add `TACKLE_SNAPSHOT_SMALL=1` to capture at the minimum 1000 × 600 window size. The snapshot build exits after saving a settled frame. Checked examples are in `assets/previews/`.
+Scenes: `keyboard` (keyboard-opened status menu and focus outline), `shortcuts`, `shortcuts-editor`, `shortcuts-controls`, `filter-badges`, `filter-dropdown-checked`, `filter-dropdown`, `column-filter`, `filtered-history`, `today`, `settings`, `delete-project`, `delete-workspace`, `delete-project-after-issue`, `delete-workspace-after-issue`, `board`, `image`, `workspace`, `drag`, `list`, `projects`, `issue`, `subtasks`, `cycle-dropdown`, `estimate-dropdown`, `splash`, `icons`, `label-dropdown`, `markdown`, `modal-long`, `new-issue`, `project`, `project-edit`, `project-edit-long`, and `teamspace`. Add `TACKLE_SNAPSHOT_SMALL=1` to capture at the minimum 1000 × 600 window size. The snapshot build exits after saving a settled frame. Checked examples are in `assets/previews/`.
 
 
 To record a deterministic drag-and-drop animation for visual review, the snapshot build can capture 75 frames at a simulated 60 fps into a directory:

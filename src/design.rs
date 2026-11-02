@@ -223,6 +223,8 @@ pub fn icon_button(ui: &mut egui::Ui, glyph: Icon, label: &str) -> egui::Respons
             super::MUTED
         },
     );
+    super::keyboard::focus(ui, &response);
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, label));
     response
         .on_hover_text(label)
         .on_hover_cursor(egui::CursorIcon::PointingHand)
@@ -486,6 +488,7 @@ pub fn tab(ui: &mut egui::Ui, glyph: Icon, text: &str, selected: bool) -> bool {
         label,
         color,
     );
+    super::keyboard::focus(ui, &response);
     response
         .on_hover_cursor(egui::CursorIcon::PointingHand)
         .clicked()
@@ -631,6 +634,8 @@ pub fn action_button(
         ui.painter()
             .galley(key.center() - galley.size() / 2.0, galley, super::MUTED);
     }
+    super::keyboard::focus(ui, &response);
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, text));
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
@@ -667,6 +672,7 @@ pub fn filter_tab(ui: &mut egui::Ui, text: &str, dot: Option<Color32>, selected:
         galley,
         color,
     );
+    super::keyboard::focus(ui, &response);
     response
         .on_hover_cursor(egui::CursorIcon::PointingHand)
         .clicked()

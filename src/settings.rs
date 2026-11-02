@@ -8,6 +8,7 @@ use tackle::model::Workspace;
 const RED: egui::Color32 = egui::Color32::from_rgb(225, 115, 130);
 
 pub enum Action {
+    Shortcuts,
     Delete(u64),
     DeleteProject(u64),
     Create,
@@ -31,6 +32,7 @@ pub fn button(ui: &mut egui::Ui, selected: bool) -> bool {
         Icon::Settings,
         if selected { ACCENT } else { MUTED },
     );
+    super::keyboard::focus(ui, &response);
     response
         .on_hover_cursor(egui::CursorIcon::PointingHand)
         .on_hover_text("Settings · ⌘,")
@@ -64,6 +66,16 @@ pub fn show(
         "Settings",
         FontId::proportional(12.0),
         MUTED,
+    );
+    ui.scope_builder(
+        egui::UiBuilder::new()
+            .max_rect(header.shrink2(Vec2::new(24.0, 8.0)))
+            .layout(Layout::right_to_left(Align::Center)),
+        |ui| {
+            if ui.button("Keyboard shortcuts · ⌘/").clicked() {
+                action = Some(Action::Shortcuts);
+            }
+        },
     );
     design::hairline(ui.painter(), header.left_bottom(), header.right_bottom());
     egui::ScrollArea::vertical()
@@ -402,33 +414,36 @@ fn confirm_delete(
         .show(ui, |ui| {
             ui.set_width(432.0);
             ui.spacing_mut().item_spacing.x = 8.0;
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let enabled = typed.trim() == name && target.name.is_some();
-                let response = ui.add_enabled(
-                    enabled,
-                    egui::Button::new(
-                        RichText::new(format!("Delete {kind}")).color(egui::Color32::WHITE),
-                    )
-                    .fill(egui::Color32::from_rgb(166, 62, 78))
-                    .min_size(Vec2::new(138.0, 32.0)),
-                );
-                ui.interact(
-                    response.rect,
-                    Id::new(format!("confirm_delete_{kind}")),
-                    egui::Sense::hover(),
-                );
-                if response.clicked() {
-                    actions.delete = true;
-                }
-                let cancel = ui.add(egui::Button::new("Cancel").min_size(Vec2::new(64.0, 32.0)));
-                ui.interact(
-                    cancel.rect,
-                    Id::new(format!("cancel_delete_{kind}")),
-                    egui::Sense::hover(),
-                );
-                if cancel.clicked() {
-                    actions.close = true;
-                }
+            ui.horizontal(|ui| {
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    let enabled = typed.trim() == name && target.name.is_some();
+                    let response = ui.add_enabled(
+                        enabled,
+                        egui::Button::new(
+                            RichText::new(format!("Delete {kind}")).color(egui::Color32::WHITE),
+                        )
+                        .fill(egui::Color32::from_rgb(166, 62, 78))
+                        .min_size(Vec2::new(138.0, 32.0)),
+                    );
+                    ui.interact(
+                        response.rect,
+                        Id::new(format!("confirm_delete_{kind}")),
+                        egui::Sense::hover(),
+                    );
+                    if response.clicked() {
+                        actions.delete = true;
+                    }
+                    let cancel =
+                        ui.add(egui::Button::new("Cancel").min_size(Vec2::new(64.0, 32.0)));
+                    ui.interact(
+                        cancel.rect,
+                        Id::new(format!("cancel_delete_{kind}")),
+                        egui::Sense::hover(),
+                    );
+                    if cancel.clicked() {
+                        actions.close = true;
+                    }
+                });
             });
         });
     actions

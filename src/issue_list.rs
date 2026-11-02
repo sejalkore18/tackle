@@ -2,7 +2,7 @@ use super::{
     ACCENT, BG, BORDER, CARD, IssueAction as Action, MUTED, SIDEBAR, SUBTLE, TEXT, avatar, badge,
     design, design::Icon, icon, icon_button, issue_date, mix, primary, status_dot,
 };
-use eframe::egui::{self, Align, Align2, FontId, Frame, Layout, RichText, Stroke, Vec2};
+use eframe::egui::{self, Align, Align2, FontId, Frame, Id, Layout, RichText, Stroke, Vec2};
 use tackle::model::{Issue, Project, Status};
 
 pub fn show(
@@ -77,10 +77,9 @@ pub fn show(
                         ui.add_space(12.0);
                     }
                     for i in group {
-                        let (rect, response) = ui.allocate_exact_size(
-                            Vec2::new(ui.available_width(), 44.0),
-                            egui::Sense::click(),
-                        );
+                        let (_, rect) = ui.allocate_space(Vec2::new(ui.available_width(), 44.0));
+                        let response =
+                            ui.interact(rect, Id::new(("issue_list", i.id)), egui::Sense::click());
                         design::hairline(ui.painter(), rect.left_top(), rect.right_top());
                         if response.hovered() {
                             ui.painter().rect_filled(rect, 0, CARD);
@@ -143,6 +142,10 @@ pub fn show(
                                 });
                             },
                         );
+                        super::keyboard::focus(ui, &response);
+                        response.widget_info(|| {
+                            egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &i.title)
+                        });
                         if response.clicked() {
                             actions.push(Action::Open(Box::new((**i).clone())));
                         }

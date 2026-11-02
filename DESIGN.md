@@ -304,8 +304,9 @@ is 800 points). Do not shrink issue titles to preserve every secondary field.
 Issue modals cap their content width at 856 and leave 32 points of horizontal
 viewport clearance. Their body divides into a two-thirds content pane and a
 one-third inspector, with constrained scrollable content so actions remain usable.
-Project creation uses 660-point content width; teamspace and destructive-confirmation
-modals use 480. Reuse the existing small-window behavior and long-label clipping.
+Project creation uses 660-point content width; project detail editing uses 560 with
+a bounded description area and a compact Save/Cancel footer. Teamspace and
+destructive-confirmation modals use 480. Reuse the existing small-window behavior and long-label clipping.
 Any new dialog must be checked at the minimum window size and with long names.
 
 ## 6. Component treatments
@@ -370,7 +371,11 @@ row presentation. Keep priorities, identifiers, title, labels, dates, and avatar
 aligned; hide optional metadata when space is constrained.
 
 Roadmap cards show the project identity, short description, completion track,
-completed/total count, and active/done metrics. Use project color for completion
+completed/total count, and active/done metrics. Each card has an explicit Edit action
+for its name and description; clicking the rest of the card opens its issues. Long
+names and descriptions truncate in the card with full-text hover hints. Edit
+opens a local draft, with the name focused and Tab moving to the description. The
+project key, color, and issue numbering remain stable. Use project color for completion
 fill and project identity; retain amber active and green done indicators.
 
 ### Editors, Markdown and attachments
@@ -453,8 +458,26 @@ animation for deterministic capture; card motion has dedicated sequence capture.
 
 ## 8. Keyboard, focus and accessibility conventions
 
-- Preserve `N` / `⌘N`, `⌘,`, `⌘K`, `⌘1`, `⌘2`, `⌘Return`, and Escape as documented
+- Preserve `N` / `⌘N`, `⌘,`, `⌘F`, `⌘1`, `⌘2`, `⌘Return`, and Escape as documented
   in the [README](README.md#shortcuts). Plain `N` must not interrupt text editing.
+- The complete shortcut map lives in [README.md](README.md#shortcuts) and the
+  in-app reference (`⌘/`, also available in Settings). The reference uses a
+  680-point modal, a persistent title/close row, Workspace / Issue editor / Controls
+  tabs, grouped bordered wells, 34-point rows, and right-aligned shared shortcut
+  badges. Keep the modifier legend and scroll hint visible below the scroll area.
+  `⌘1`–`⌘3` switch reference tabs; Page Up/Down, Home/End and Up/Down scroll it.
+  Global commands are scoped
+  outside overlays. Issue editors use `⌘1`–`⌘9` for field focus; `⌘⇧↑` / `⌘⇧↓`
+  save and navigate. Search supports Down to focus and Return to open its first result.
+- Tab and Shift-Tab traverse actionable controls inside the active modal. Static
+  captions and window drag regions are not Tab stops. Multiline form inputs use
+  Tab for navigation. New forms focus the first field, and closing restores the
+  opener's focus. Property menus trap Tab/Shift-Tab and Up/Down within choices;
+  selection or Escape returns focus to the trigger. Enter/Space activates focused
+  controls. Keyboard issue moves use the same commit path as dragging.
+- Custom painted controls use `keyboard::focus` for a 1-point violet inset outline
+  and scroll newly focused controls into view. Keep the existing palette and
+  geometry; do not depend on hover to communicate focus.
 - Keep focus visible and predictable. Opening an input dialog focuses the intended
   field; toolbar formatting returns focus to the description. Popups and overlays
   must not make Save/Cancel or close controls unreachable.

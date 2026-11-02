@@ -1,7 +1,7 @@
 use super::{
     ACCENT, BG, BORDER, COLORS, Issue, MUTED, Priority, SUBTLE, Status, TEXT, Workspace, avatar,
     design::{self, Icon, icon, icon_button},
-    issue_date, mix, primary, status_dot,
+    issue_date, keyboard, mix, primary, status_dot,
 };
 use eframe::egui::{self, Align, FontId, Frame, Id, Layout, Margin, RichText, Stroke, Vec2};
 
@@ -66,30 +66,26 @@ impl IssueEditor<'_> {
                         self.is_new,
                     );
                     if self.is_new {
-                        egui::Popup::menu(&project_badge)
-                            .frame(design::dropdown_frame())
-                            .style(design::dropdown_style)
-                            .width(240.0)
-                            .show(|ui| {
-                                design::dropdown_heading(ui, "PROJECT");
-                                for project in self
-                                    .workspace
-                                    .projects
-                                    .iter()
-                                    .filter(|project| project.teamspace_id == self.teamspace)
+                        keyboard::property_menu(ui, &project_badge, 240.0, |ui| {
+                            design::dropdown_heading(ui, "PROJECT");
+                            for project in self
+                                .workspace
+                                .projects
+                                .iter()
+                                .filter(|project| project.teamspace_id == self.teamspace)
+                            {
+                                if keyboard::menu_value(
+                                    ui,
+                                    &mut self.draft.project_id,
+                                    project.id,
+                                    &project.name,
+                                )
+                                .clicked()
                                 {
-                                    if ui
-                                        .selectable_value(
-                                            &mut self.draft.project_id,
-                                            project.id,
-                                            &project.name,
-                                        )
-                                        .clicked()
-                                    {
-                                        ui.close();
-                                    }
+                                    ui.close();
                                 }
-                            });
+                            }
+                        });
                     }
                     ui.add_space(9.0);
                     ui.label(RichText::new("/").color(SUBTLE));
@@ -104,8 +100,8 @@ impl IssueEditor<'_> {
                         }
                         design::mono_pill(ui, "Esc", MUTED);
                         ui.add_space(10.0);
-                        let (r, response) =
-                            ui.allocate_exact_size(Vec2::splat(25.0), egui::Sense::click());
+                        let (r, _) =
+                            ui.allocate_exact_size(Vec2::splat(25.0), egui::Sense::hover());
                         design::star(
                             ui.painter(),
                             r.shrink(5.0),
@@ -116,7 +112,8 @@ impl IssueEditor<'_> {
                             },
                             self.draft.starred,
                         );
-                        ui.interact(r, Id::new("issue_star"), egui::Sense::hover());
+                        let response = ui.interact(r, Id::new("issue_star"), egui::Sense::click());
+                        keyboard::focus(ui, &response);
                         if response.on_hover_text("Star issue").clicked() {
                             self.draft.starred = !self.draft.starred;
                         }
@@ -285,13 +282,13 @@ impl IssueEditor<'_> {
                                 },
                                 |ui| {
                                     for status in Status::ALL {
-                                        if ui
-                                            .selectable_value(
-                                                &mut self.draft.status,
-                                                status,
-                                                status.label(),
-                                            )
-                                            .clicked()
+                                        if keyboard::menu_value(
+                                            ui,
+                                            &mut self.draft.status,
+                                            status,
+                                            status.label(),
+                                        )
+                                        .clicked()
                                         {
                                             ui.close();
                                         }
@@ -312,13 +309,13 @@ impl IssueEditor<'_> {
                                 },
                                 |ui| {
                                     for priority in Priority::ALL {
-                                        if ui
-                                            .selectable_value(
-                                                &mut self.draft.priority,
-                                                priority,
-                                                priority.label(),
-                                            )
-                                            .clicked()
+                                        if keyboard::menu_value(
+                                            ui,
+                                            &mut self.draft.priority,
+                                            priority,
+                                            priority.label(),
+                                        )
+                                        .clicked()
                                         {
                                             ui.close();
                                         }
@@ -360,13 +357,13 @@ impl IssueEditor<'_> {
                                 },
                                 |ui| {
                                     for name in ["", "You", "Alex", "Sam"] {
-                                        if ui
-                                            .selectable_value(
-                                                &mut self.draft.assignee,
-                                                name.into(),
-                                                if name.is_empty() { "Unassigned" } else { name },
-                                            )
-                                            .clicked()
+                                        if keyboard::menu_value(
+                                            ui,
+                                            &mut self.draft.assignee,
+                                            name.into(),
+                                            if name.is_empty() { "Unassigned" } else { name },
+                                        )
+                                        .clicked()
                                         {
                                             ui.close();
                                         }
@@ -378,28 +375,23 @@ impl IssueEditor<'_> {
                         let label = self.draft.label.clone();
                         property(ui, "Label", |ui| {
                             let response = label_badge(ui, &label);
-                            egui::Popup::menu(&response)
-                                .frame(design::dropdown_frame())
-                                .style(design::dropdown_style)
-                                .width(200.0)
-                                .show(|ui| {
-                                    ui.set_min_width(188.0);
-                                    design::dropdown_heading(ui, "LABEL");
-                                    for label in
-                                        ["Design", "Feature", "Improvement", "Docs", "Bug", ""]
+                            keyboard::property_menu(ui, &response, 200.0, |ui| {
+                                ui.set_min_width(188.0);
+                                design::dropdown_heading(ui, "LABEL");
+                                for label in ["Design", "Feature", "Improvement", "Docs", "Bug", ""]
+                                {
+                                    if keyboard::menu_value(
+                                        ui,
+                                        &mut self.draft.label,
+                                        label.into(),
+                                        if label.is_empty() { "No label" } else { label },
+                                    )
+                                    .clicked()
                                     {
-                                        if ui
-                                            .selectable_value(
-                                                &mut self.draft.label,
-                                                label.into(),
-                                                if label.is_empty() { "No label" } else { label },
-                                            )
-                                            .clicked()
-                                        {
-                                            ui.close();
-                                        }
+                                        ui.close();
                                     }
-                                });
+                                }
+                            });
                         });
                         ui.add_space(16.0);
                         property(ui, "Project", |ui| {
@@ -414,29 +406,25 @@ impl IssueEditor<'_> {
                                 self.is_new,
                             );
                             if self.is_new {
-                                egui::Popup::menu(&response)
-                                    .frame(design::dropdown_frame())
-                                    .style(design::dropdown_style)
-                                    .width(240.0)
-                                    .show(|ui| {
-                                        design::dropdown_heading(ui, "PROJECT");
-                                        for project in
-                                            self.workspace.projects.iter().filter(|project| {
-                                                project.teamspace_id == self.teamspace
-                                            })
+                                keyboard::property_menu(ui, &response, 240.0, |ui| {
+                                    design::dropdown_heading(ui, "PROJECT");
+                                    for project in
+                                        self.workspace.projects.iter().filter(|project| {
+                                            project.teamspace_id == self.teamspace
+                                        })
+                                    {
+                                        if keyboard::menu_value(
+                                            ui,
+                                            &mut self.draft.project_id,
+                                            project.id,
+                                            &project.name,
+                                        )
+                                        .clicked()
                                         {
-                                            if ui
-                                                .selectable_value(
-                                                    &mut self.draft.project_id,
-                                                    project.id,
-                                                    &project.name,
-                                                )
-                                                .clicked()
-                                            {
-                                                ui.close();
-                                            }
+                                            ui.close();
                                         }
-                                    });
+                                    }
+                                });
                             }
                         });
                         ui.add_space(
@@ -454,7 +442,7 @@ impl IssueEditor<'_> {
                                 cycle.is_empty(),
                                 |ui| {
                                     let no_cycle =
-                                        ui.selectable_label(cycle.is_empty(), "No cycle");
+                                        keyboard::menu_label(ui, cycle.is_empty(), "No cycle");
                                     ui.interact(
                                         no_cycle.rect,
                                         Id::new("issue_no_cycle"),
@@ -485,7 +473,8 @@ impl IssueEditor<'_> {
                                         .max_height(180.0)
                                         .show(ui, |ui| {
                                             for name in cycles {
-                                                let row = ui.selectable_label(cycle == name, name);
+                                                let row =
+                                                    keyboard::menu_label(ui, cycle == name, name);
                                                 ui.interact(
                                                     row.rect,
                                                     Id::new(("issue_cycle_choice", name)),
@@ -528,8 +517,11 @@ impl IssueEditor<'_> {
                                                         if value == 1 { "pt" } else { "pts" }
                                                     )
                                                 };
-                                                let row =
-                                                    ui.selectable_label(estimate == value, label);
+                                                let row = keyboard::menu_label(
+                                                    ui,
+                                                    estimate == value,
+                                                    label,
+                                                );
                                                 ui.interact(
                                                     row.rect,
                                                     Id::new(("issue_estimate_choice", value)),
@@ -792,8 +784,10 @@ fn project_badge(
             name,
         )
     });
+    keyboard::focus(ui, &response);
     let response = response.on_hover_text(name);
     if clickable {
+        keyboard::focus(ui, &response);
         response.on_hover_cursor(egui::CursorIcon::PointingHand)
     } else {
         response
@@ -824,6 +818,7 @@ fn identifier_badge(ui: &mut egui::Ui, key: &str) -> egui::Response {
         Icon::Copy,
         SUBTLE,
     );
+    keyboard::focus(ui, &response);
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 fn label_badge(ui: &mut egui::Ui, label: &str) -> egui::Response {
@@ -867,6 +862,7 @@ fn label_badge(ui: &mut egui::Ui, label: &str) -> egui::Response {
     response.widget_info(|| {
         egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("Label: {text}"))
     });
+    keyboard::focus(ui, &response);
     response
         .on_hover_text(format!("Change label: {text}"))
         .on_hover_cursor(egui::CursorIcon::PointingHand)
@@ -908,24 +904,21 @@ fn picker(
             render(ui);
         },
     );
-    egui::Popup::menu(&response)
-        .frame(design::dropdown_frame())
-        .style(design::dropdown_style)
-        .width(200.0)
-        .show(|ui| {
-            ui.set_min_width(188.0);
-            design::dropdown_heading(
-                ui,
-                match id {
-                    "status" => "STATUS",
-                    "priority" => "PRIORITY",
-                    "issue_cycle" => "CYCLE",
-                    "issue_estimate" => "ESTIMATE",
-                    _ => "ASSIGNEE",
-                },
-            );
-            menu(ui);
-        });
+    keyboard::property_menu(ui, &response, 200.0, |ui| {
+        ui.set_min_width(188.0);
+        design::dropdown_heading(
+            ui,
+            match id {
+                "status" => "STATUS",
+                "priority" => "PRIORITY",
+                "issue_cycle" => "CYCLE",
+                "issue_estimate" => "ESTIMATE",
+                _ => "ASSIGNEE",
+            },
+        );
+        menu(ui);
+    });
+    keyboard::focus(ui, &response);
     response.on_hover_cursor(egui::CursorIcon::PointingHand);
 }
 
@@ -1060,6 +1053,7 @@ fn subtask_section(ui: &mut egui::Ui, draft: &mut Issue) {
                                 ui.checkbox(&mut task.done, "");
                             });
                             let edit_id = Id::new(("subtask_edit", draft.id, index));
+                            ui.memory_mut(|memory| memory.interested_in_focus(edit_id, ui.layer_id()));
                             let editing = ui.memory(|memory| memory.has_focus(edit_id));
                             let text_width = (ui.available_width() - 66.0).max(1.0);
                             ui.allocate_ui_with_layout(
