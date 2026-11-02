@@ -25,6 +25,50 @@ fn issue(project_id: u64, title: &str) -> Issue {
 }
 
 #[test]
+fn editing_project_details_preserves_identity_issues_and_numbering() {
+    let mut state = Workspace::demo();
+    let original = state.projects[0].clone();
+    let mut expected = serde_json::to_value(&state).unwrap();
+    assert!(
+        state
+            .update_project_details(original.id, "  ", "Changed")
+            .is_err()
+    );
+    assert!(
+        state
+            .update_project_details(u64::MAX, "Unknown", "Changed")
+            .is_err()
+    );
+    assert_eq!(serde_json::to_value(&state).unwrap(), expected);
+    state
+        .update_project_details(
+            original.id,
+            "  Renamed platform  ",
+            "  New context\n\nMore detail.  ",
+        )
+        .unwrap();
+    expected["projects"][0]["name"] = "Renamed platform".into();
+    expected["projects"][0]["description"] = "New context\n\nMore detail.".into();
+    assert_eq!(serde_json::to_value(&state).unwrap(), expected);
+    state.validate().unwrap();
+    let next = state.add_issue(issue(original.id, "Next issue")).unwrap();
+    assert_eq!(
+        state
+            .issues
+            .iter()
+            .find(|issue| issue.id == next)
+            .unwrap()
+            .number,
+        original.next_issue
+    );
+    let restored: Workspace =
+        serde_json::from_value(serde_json::to_value(&state).unwrap()).unwrap();
+    restored.validate().unwrap();
+    assert_eq!(restored.projects[0].name, "Renamed platform");
+    assert_eq!(restored.projects[0].key, original.key);
+}
+
+#[test]
 fn teamspaces_isolate_projects_and_project_keys() {
     let mut s = Workspace::empty();
     let a = s.add_teamspace("  Design  ").unwrap();

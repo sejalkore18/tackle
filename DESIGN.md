@@ -304,8 +304,9 @@ is 800 points). Do not shrink issue titles to preserve every secondary field.
 Issue modals cap their content width at 856 and leave 32 points of horizontal
 viewport clearance. Their body divides into a two-thirds content pane and a
 one-third inspector, with constrained scrollable content so actions remain usable.
-Project creation uses 660-point content width; teamspace and destructive-confirmation
-modals use 480. Reuse the existing small-window behavior and long-label clipping.
+Project creation uses 660-point content width; project detail editing uses 560 with
+a bounded description area and a compact Save/Cancel footer. Teamspace and
+destructive-confirmation modals use 480. Reuse the existing small-window behavior and long-label clipping.
 Any new dialog must be checked at the minimum window size and with long names.
 
 ## 6. Component treatments
@@ -370,7 +371,11 @@ row presentation. Keep priorities, identifiers, title, labels, dates, and avatar
 aligned; hide optional metadata when space is constrained.
 
 Roadmap cards show the project identity, short description, completion track,
-completed/total count, and active/done metrics. Use project color for completion
+completed/total count, and active/done metrics. Each card has an explicit Edit action
+for its name and description; clicking the rest of the card opens its issues. Long
+names and descriptions truncate in the card with full-text hover hints. Edit
+opens a local draft, with the name focused and Tab moving to the description. The
+project key, color, and issue numbering remain stable. Use project color for completion
 fill and project identity; retain amber active and green done indicators.
 
 ### Editors, Markdown and attachments

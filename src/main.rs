@@ -94,6 +94,11 @@ enum Dialog {
         description: String,
         color: usize,
     },
+    EditProject {
+        id: u64,
+        name: String,
+        description: String,
+    },
     Issue {
         draft: Issue,
         is_new: bool,
@@ -366,6 +371,18 @@ impl Tackle {
                     });
                 }
                 Ok("projects") => app.view = View::Projects,
+                Ok(scene @ ("project-edit" | "project-edit-long")) => {
+                    app.view = View::Projects;
+                    if let Some(project) = app.state.projects.first_mut() {
+                        if scene == "project-edit-long" {
+                            project.name =
+                                "Platform infrastructure and developer experience".repeat(3);
+                            project.description = "Project goals and milestones.\n\nDetailed notes for the next release.\n".repeat(12);
+                        }
+                        let id = project.id;
+                        app.edit_project(id);
+                    }
+                }
                 Ok("list") => {
                     app.project = None;
                     app.view = View::List;
@@ -1210,8 +1227,24 @@ impl Tackle {
         Ok(())
     }
     fn projects(&mut self, ui: &mut egui::Ui) {
-        if let Some(id) = project_overview::show(ui, &self.state, self.teamspace) {
-            self.select_project(Some(id));
+        match project_overview::show(ui, &self.state, self.teamspace) {
+            Some(project_overview::Action::Open(id)) => self.select_project(Some(id)),
+            Some(project_overview::Action::Edit(id)) => self.edit_project(id),
+            None => {}
+        }
+    }
+    fn edit_project(&mut self, id: u64) {
+        if let Some(project) = self
+            .state
+            .projects
+            .iter()
+            .find(|project| project.id == id && project.teamspace_id == self.teamspace)
+        {
+            self.show_dialog(Dialog::EditProject {
+                id,
+                name: project.name.clone(),
+                description: project.description.clone(),
+            });
         }
     }
     fn dialogs(&mut self, ctx: &egui::Context) {
@@ -1234,7 +1267,9 @@ impl Tackle {
             .focus_dialog
             .then(|| match &dialog {
                 Dialog::Issue { .. } => Some(Id::new("issue_title")),
-                Dialog::Project { .. } => Some(Id::new("project_name")),
+                Dialog::Project { .. } | Dialog::EditProject { .. } => {
+                    Some(Id::new("project_name"))
+                }
                 _ => None,
             })
             .flatten();
@@ -1267,6 +1302,7 @@ impl Tackle {
         let modal_width = match &dialog {
             Dialog::Issue { .. } => 856.0_f32.min(ctx.content_rect().width() - 32.0),
             Dialog::Project { .. } => 660.0,
+            Dialog::EditProject { .. } => 560.0,
             Dialog::Shortcuts => 680.0,
             Dialog::Teamspace { .. }
             | Dialog::DeleteWorkspace { .. }
@@ -1296,6 +1332,14 @@ impl Tackle {
                     ui.memory_mut(|memory| memory.request_focus(id));
                 }
                 match &mut dialog {
+                    Dialog::EditProject {
+                        name, description, ..
+                    } => {
+                        let actions =
+                            project_editor::edit_details(ui, name, description, &self.dialog_error);
+                        close |= actions.close;
+                        save |= actions.save;
+                    }
                     Dialog::Shortcuts => {
                         close |= Frame::new().inner_margin(24).show(ui, keyboard::help).inner;
                     }
@@ -1424,6 +1468,11 @@ impl Tackle {
             }
         } else if save {
             let result = match &dialog {
+                Dialog::EditProject {
+                    id,
+                    name,
+                    description,
+                } => self.commit(|state| state.update_project_details(*id, name, description)),
                 Dialog::Shortcuts => Ok(()),
                 Dialog::DeleteProject {
                     id, confirmation, ..

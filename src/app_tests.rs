@@ -2553,6 +2553,198 @@ fn subtask_titles_edit_in_the_draft_and_preserve_completion_and_issue_identity()
 }
 
 #[test]
+fn projects_page_edits_the_clicked_project_with_keyboard_fields_and_persists_details() {
+    let (mut app, ctx, dir) = fixture("edit_project_details");
+    app.view = View::Projects;
+    let project = app.state.projects[1].clone();
+    let selected = app.project;
+    let mut expected = serde_json::to_value(&app.state).unwrap();
+    for _ in 0..4 {
+        frame(&mut app, &ctx, vec![]);
+    }
+    let pos = ctx
+        .read_response(Id::new(("edit_project", project.id)))
+        .unwrap()
+        .rect
+        .center();
+    frame(
+        &mut app,
+        &ctx,
+        vec![egui::Event::PointerMoved(pos), pointer(pos, true)],
+    );
+    frame(&mut app, &ctx, vec![pointer(pos, false)]);
+    frame(&mut app, &ctx, vec![]);
+    assert!(app.view == View::Projects);
+    assert_eq!(app.project, selected);
+    assert!(
+        matches!(&app.dialog, Some(Dialog::EditProject { id, name, description })
+        if *id == project.id && name == &project.name && description == &project.description)
+    );
+    assert!(ctx.memory(|memory| memory.has_focus(Id::new("project_name"))));
+    press(&mut app, &ctx, egui::Key::A, egui::Modifiers::COMMAND);
+    frame(
+        &mut app,
+        &ctx,
+        vec![egui::Event::Text("  Website launch  ".into())],
+    );
+    press(&mut app, &ctx, egui::Key::Tab, egui::Modifiers::NONE);
+    assert!(ctx.memory(|memory| memory.has_focus(Id::new("project_description"))));
+    press(&mut app, &ctx, egui::Key::A, egui::Modifiers::COMMAND);
+    frame(
+        &mut app,
+        &ctx,
+        vec![egui::Event::Text(
+            "  Launch plan\n\nUpdated goals.  ".into(),
+        )],
+    );
+    press(&mut app, &ctx, egui::Key::Enter, egui::Modifiers::COMMAND);
+    assert!(app.dialog.is_none(), "{}", app.dialog_error);
+    assert!(app.view == View::Projects);
+    expected["projects"][1]["name"] = "Website launch".into();
+    expected["projects"][1]["description"] = "Launch plan\n\nUpdated goals.".into();
+    assert_eq!(serde_json::to_value(&app.state).unwrap(), expected);
+    assert_eq!(
+        serde_json::to_value(app.repo.load().unwrap().unwrap()).unwrap(),
+        expected
+    );
+    app.edit_project(project.id);
+    assert!(
+        matches!(&app.dialog, Some(Dialog::EditProject { name, description, .. })
+        if name == "Website launch" && description == "Launch plan\n\nUpdated goals.")
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn cancelling_invalid_or_failed_project_edits_preserves_workspace_and_disk() {
+    let (mut app, ctx, dir) = fixture("edit_project_failure");
+    app.view = View::Projects;
+    let id = app.state.projects[0].id;
+    let before = serde_json::to_value(&app.state).unwrap();
+    let disk = std::fs::read(&app.repo.path).unwrap();
+    app.edit_project(id);
+    if let Some(Dialog::EditProject {
+        name, description, ..
+    }) = &mut app.dialog
+    {
+        *name = "Unsaved name".into();
+        *description = "Unsaved description".into();
+    }
+    frame(&mut app, &ctx, vec![]);
+    press(&mut app, &ctx, egui::Key::Escape, egui::Modifiers::NONE);
+    assert!(app.dialog.is_none());
+    assert_eq!(serde_json::to_value(&app.state).unwrap(), before);
+    app.edit_project(id);
+    if let Some(Dialog::EditProject { name, .. }) = &mut app.dialog {
+        *name = "  ".into();
+    }
+    save_dialog(&mut app, &ctx);
+    assert!(app.dialog.is_some());
+    assert_eq!(app.dialog_error, "Give your project a name.");
+    if let Some(Dialog::EditProject {
+        name, description, ..
+    }) = &mut app.dialog
+    {
+        *name = "Keep this draft".into();
+        *description = "Recoverable details".into();
+    }
+    std::fs::write(dir.join("blocked"), b"occupied").unwrap();
+    app.repo = Repository::new(dir.join("blocked/workspace.json"));
+    save_dialog(&mut app, &ctx);
+    assert!(
+        matches!(&app.dialog, Some(Dialog::EditProject { id: draft_id, name, description })
+        if *draft_id == id && name == "Keep this draft" && description == "Recoverable details")
+    );
+    assert!(!app.dialog_error.is_empty());
+    assert_eq!(serde_json::to_value(&app.state).unwrap(), before);
+    assert_eq!(std::fs::read(dir.join("workspace.json")).unwrap(), disk);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn project_edit_is_keyboard_reachable_and_long_details_fit_minimum_window() {
+    let (mut app, ctx, dir) = fixture("project_edit_layout");
+    app.state.projects[0].name = "Platform infrastructure and developer experience ".repeat(3);
+    app.state.projects[0].description = "Detailed project goals and milestones.\n".repeat(20);
+    app.view = View::Projects;
+    let id = app.state.projects[0].id;
+    for _ in 0..4 {
+        frame(&mut app, &ctx, vec![]);
+    }
+    let edit_rect = ctx
+        .read_response(Id::new(("edit_project", id)))
+        .unwrap()
+        .rect;
+    ctx.memory_mut(|memory| memory.request_focus(Id::new(("project", id))));
+    let mut found = false;
+    for _ in 0..20 {
+        press(&mut app, &ctx, egui::Key::Tab, egui::Modifiers::NONE);
+        if ctx
+            .memory(|memory| memory.focused())
+            .and_then(|focused| ctx.read_response(focused))
+            .is_some_and(|response| response.rect == edit_rect)
+        {
+            found = true;
+            break;
+        }
+    }
+    assert!(found, "Tab must reach the project's Edit button");
+    press(&mut app, &ctx, egui::Key::Enter, egui::Modifiers::NONE);
+    assert!(
+        matches!(&app.dialog, Some(Dialog::EditProject { id: draft_id, .. }) if *draft_id == id)
+    );
+    for size in [Vec2::new(1000.0, 600.0), Vec2::new(1480.0, 940.0)] {
+        app.edit_project(id);
+        if let Some(Dialog::EditProject {
+            name, description, ..
+        }) = &mut app.dialog
+        {
+            *name = "Platform infrastructure and developer experience ".repeat(3);
+            *description = "Long project notes\n\nMilestones and plans\n".repeat(20);
+        }
+        app.dialog_error =
+            "The project could not be saved. Check the folder permissions and try again.".into();
+        for _ in 0..4 {
+            let _ = ctx.run(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+                    ..Default::default()
+                },
+                |ctx| app.render(ctx),
+            );
+        }
+        let card = ctx.read_response(Id::new(("project", id))).unwrap().rect;
+        let edit = ctx
+            .read_response(Id::new(("edit_project", id)))
+            .unwrap()
+            .rect;
+        assert!(
+            card.right() <= size.x && edit.bottom() < size.y,
+            "{card:?}, {edit:?} in {size:?}"
+        );
+        let modal = ctx
+            .memory(|memory| memory.area_rect(Id::new("editor")))
+            .unwrap();
+        assert!(
+            modal.top() >= 0.0 && modal.bottom() <= size.y,
+            "{modal:?} in {size:?}"
+        );
+        let name = ctx.read_response(Id::new("project_name")).unwrap().rect;
+        let save = ctx
+            .read_response(Id::new("save_project_details"))
+            .unwrap()
+            .rect;
+        let cancel = ctx
+            .read_response(Id::new("cancel_project_details"))
+            .unwrap()
+            .rect;
+        assert!(name.bottom() < save.top());
+        assert!(cancel.right() < save.left() && save.bottom() < modal.bottom());
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn project_overview_opens_selected_project_without_changing_saved_data() {
     let (mut app, ctx, dir) = fixture("project_overview");
     app.view = View::Projects;

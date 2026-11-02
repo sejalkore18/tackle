@@ -235,6 +235,25 @@ impl Workspace {
         });
         Ok(id)
     }
+    pub fn update_project_details(
+        &mut self,
+        id: u64,
+        name: &str,
+        description: &str,
+    ) -> Result<(), String> {
+        let name = name.trim();
+        if name.is_empty() {
+            return Err("Give your project a name.".into());
+        }
+        let project = self
+            .projects
+            .iter_mut()
+            .find(|project| project.id == id)
+            .ok_or("Project no longer exists.")?;
+        project.name = name.into();
+        project.description = description.trim().into();
+        Ok(())
+    }
     pub fn add_issue(&mut self, mut issue: Issue) -> Result<u64, String> {
         if issue.title.trim().is_empty() {
             return Err("Give your issue a title.".into());
