@@ -453,8 +453,26 @@ animation for deterministic capture; card motion has dedicated sequence capture.
 
 ## 8. Keyboard, focus and accessibility conventions
 
-- Preserve `N` / `⌘N`, `⌘,`, `⌘K`, `⌘1`, `⌘2`, `⌘Return`, and Escape as documented
+- Preserve `N` / `⌘N`, `⌘,`, `⌘F`, `⌘1`, `⌘2`, `⌘Return`, and Escape as documented
   in the [README](README.md#shortcuts). Plain `N` must not interrupt text editing.
+- The complete shortcut map lives in [README.md](README.md#shortcuts) and the
+  in-app reference (`⌘/`, also available in Settings). The reference uses a
+  680-point modal, a persistent title/close row, Workspace / Issue editor / Controls
+  tabs, grouped bordered wells, 34-point rows, and right-aligned shared shortcut
+  badges. Keep the modifier legend and scroll hint visible below the scroll area.
+  `⌘1`–`⌘3` switch reference tabs; Page Up/Down, Home/End and Up/Down scroll it.
+  Global commands are scoped
+  outside overlays. Issue editors use `⌘1`–`⌘9` for field focus; `⌘⇧↑` / `⌘⇧↓`
+  save and navigate. Search supports Down to focus and Return to open its first result.
+- Tab and Shift-Tab traverse actionable controls inside the active modal. Static
+  captions and window drag regions are not Tab stops. Multiline form inputs use
+  Tab for navigation. New forms focus the first field, and closing restores the
+  opener's focus. Property menus trap Tab/Shift-Tab and Up/Down within choices;
+  selection or Escape returns focus to the trigger. Enter/Space activates focused
+  controls. Keyboard issue moves use the same commit path as dragging.
+- Custom painted controls use `keyboard::focus` for a 1-point violet inset outline
+  and scroll newly focused controls into view. Keep the existing palette and
+  geometry; do not depend on hover to communicate focus.
 - Keep focus visible and predictable. Opening an input dialog focuses the intended
   field; toolbar formatting returns focus to the description. Popups and overlays
   must not make Save/Cancel or close controls unreachable.

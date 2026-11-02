@@ -25,6 +25,8 @@ fn fixture(name: &str) -> (Tackle, egui::Context, std::path::PathBuf) {
         dialog_error: String::new(),
         error: String::new(),
         focus_search: false,
+        focus_dialog: false,
+        dialog_return_focus: None,
         board_state: board::State::default(),
         picture_editor: description_images::Editor::default(),
         settings_message: String::new(),
@@ -57,6 +59,465 @@ fn card(ctx: &egui::Context, id: u64) -> egui::Rect {
     ctx.read_response(Id::new(("issue_click", id)))
         .expect("card rendered")
         .rect
+}
+
+fn key(key: egui::Key, modifiers: egui::Modifiers) -> egui::Event {
+    egui::Event::Key {
+        key,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers,
+    }
+}
+
+fn press(app: &mut Tackle, ctx: &egui::Context, key_code: egui::Key, modifiers: egui::Modifiers) {
+    frame(app, ctx, vec![key(key_code, modifiers)]);
+    frame(app, ctx, vec![]);
+}
+
+#[test]
+fn keyboard_creates_issue_edits_properties_and_saves_without_activating_focused_control() {
+    let (mut app, ctx, dir) = fixture("keyboard_create");
+    frame(&mut app, &ctx, vec![]);
+    press(&mut app, &ctx, egui::Key::N, egui::Modifiers::COMMAND);
+    assert!(ctx.memory(|memory| memory.has_focus(Id::new("issue_title"))));
+    frame(
+        &mut app,
+        &ctx,
+        vec![egui::Event::Text("Keyboard issue".into())],
+    );
+    press(&mut app, &ctx, egui::Key::Num2, egui::Modifiers::COMMAND);
+    frame(
+        &mut app,
+        &ctx,
+        vec![egui::Event::Text("Keyboard description".into())],
+    );
+    press(&mut app, &ctx, egui::Key::Num3, egui::Modifiers::COMMAND);
+    press(&mut app, &ctx, egui::Key::Enter, egui::Modifiers::NONE);
+    assert!(egui::Popup::is_any_open(&ctx));
+    press(&mut app, &ctx, egui::Key::ArrowDown, egui::Modifiers::NONE);
+    press(&mut app, &ctx, egui::Key::Enter, egui::Modifiers::NONE);
+    assert!(!egui::Popup::is_any_open(&ctx));
+    assert!(ctx.memory(|memory| memory.has_focus(Id::new("status"))));
+    let Dialog::Issue { draft, .. } = app.dialog.as_ref().unwrap() else {
+        panic!()
+    };
+    assert_eq!(draft.status, Status::InProgress);
+    ctx.memory_mut(|memory| memory.request_focus(Id::new("issue_star")));
+    press(&mut app, &ctx, egui::Key::Enter, egui::Modifiers::COMMAND);
+    assert!(app.dialog.is_none());
+    let saved = app
+        .state
+        .issues
+        .iter()
+        .find(|issue| issue.title == "Keyboard issue")
+        .unwrap();
+    assert_eq!(saved.description, "Keyboard description");
+    assert_eq!(saved.status, Status::InProgress);
+    assert!(
+        !saved.starred,
+        "Save must not activate the focused star button"
+    );
+    assert_eq!(
+        serde_json::to_value(app.repo.load().unwrap().unwrap()).unwrap(),
+        serde_json::to_value(&app.state).unwrap()
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn keyboard_search_uses_command_f_and_plain_n_does_not_interrupt_typing() {
+    let (mut app, ctx, dir) = fixture("keyboard_search");
+    frame(&mut app, &ctx, vec![]);
+    press(&mut app, &ctx, egui::Key::K, egui::Modifiers::COMMAND);
+    assert!(!ctx.memory(|memory| memory.has_focus(Id::new("search"))));
+    press(&mut app, &ctx, egui::Key::F, egui::Modifiers::COMMAND);
+    assert!(ctx.memory(|memory| memory.has_focus(Id::new("search"))));
+    frame(
+        &mut app,
+        &ctx,
+        vec![
+            key(egui::Key::N, egui::Modifiers::NONE),
+            egui::Event::Text("n".into()),
+        ],
+    );
+    assert_eq!(app.search, "n");
+    assert!(app.dialog.is_none());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn issue_modal_tabs_both_directions_through_fields_and_keeps_focus_inside() {
+    let (mut app, ctx, dir) = fixture("keyboard_tab");
+    frame(&mut app, &ctx, vec![]);
+    press(&mut app, &ctx, egui::Key::N, egui::Modifiers::COMMAND);
+    let mut visited = std::collections::HashSet::new();
+    for _ in 0..90 {
+        if let Some(id) = ctx.memory(|memory| memory.focused()) {
+            visited.insert(id);
+            let response = ctx.read_response(id).expect("focused widget rendered");
+            assert_eq!(
+                response.layer_id,
+                egui::Modal::default_area(Id::new("editor")).layer()
+            );
+        }
+        press(&mut app, &ctx, egui::Key::Tab, egui::Modifiers::NONE);
+    }
+    for (_, id, _) in keyboard::ISSUE_FIELDS {
+        assert!(visited.contains(&Id::new(id)), "Tab never reached {id}");
+    }
+    press(&mut app, &ctx, egui::Key::Num2, egui::Modifiers::COMMAND);
+    press(&mut app, &ctx, egui::Key::Tab, egui::Modifiers::NONE);
+    let next = ctx.memory(|memory| memory.focused());
+    assert_ne!(next, Some(Id::new("issue_description")));
+    press(&mut app, &ctx, egui::Key::Tab, egui::Modifiers::SHIFT);
+    assert!(ctx.memory(|memory| memory.has_focus(Id::new("issue_description"))));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn keyboard_opens_original_issue_and_escape_restores_its_focus() {
+    let (mut app, ctx, dir) = fixture("keyboard_open");
+    let id = app.filtered_issues()[0].id;
+    frame(&mut app, &ctx, vec![]);
+    let card_id = Id::new(("issue_click", id));
+    ctx.memory_mut(|memory| memory.request_focus(card_id));
+    press(&mut app, &ctx, egui::Key::Enter, egui::Modifiers::NONE);
+    let Dialog::Issue { draft, .. } = app.dialog.as_ref().unwrap() else {
+        panic!()
+    };
+    assert_eq!(draft.id, id);
+    press(&mut app, &ctx, egui::Key::Num4, egui::Modifiers::COMMAND);
+    press(&mut app, &ctx, egui::Key::Space, egui::Modifiers::NONE);
+    press(&mut app, &ctx, egui::Key::Escape, egui::Modifiers::NONE);
+    assert!(
+        app.dialog.is_some(),
+        "First Escape closes only the property menu"
+    );
+    assert!(ctx.memory(|memory| memory.has_focus(Id::new("priority"))));
+    press(&mut app, &ctx, egui::Key::Space, egui::Modifiers::NONE);
+    let title = ctx
+        .read_response(Id::new("issue_title"))
+        .unwrap()
+        .rect
+        .center();
+    frame(
+        &mut app,
+        &ctx,
+        vec![egui::Event::PointerMoved(title), pointer(title, true)],
+    );
+    frame(&mut app, &ctx, vec![pointer(title, false)]);
+    assert!(!egui::Popup::is_any_open(&ctx));
+    assert!(
+        ctx.memory(|memory| memory.has_focus(Id::new("issue_title"))),
+        "Clicking outside a menu must keep focus on the clicked field"
+    );
+    press(&mut app, &ctx, egui::Key::Escape, egui::Modifiers::NONE);
+    assert!(app.dialog.is_none());
+    assert!(ctx.memory(|memory| memory.has_focus(card_id)));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn keyboard_can_select_every_editable_issue_property() {
+    let (mut app, ctx, dir) = fixture("keyboard_properties");
+    for issue in &mut app.state.issues {
+        issue.cycle.clear();
+    }
+    app.state.issues[0].cycle = "Sprint 1".into();
+    frame(&mut app, &ctx, vec![]);
+    press(&mut app, &ctx, egui::Key::N, egui::Modifiers::COMMAND);
+    frame(
+        &mut app,
+        &ctx,
+        vec![egui::Event::Text("Property tour".into())],
+    );
+    for key_code in [
+        egui::Key::Num4,
+        egui::Key::Num5,
+        egui::Key::Num6,
+        egui::Key::Num7,
+        egui::Key::Num8,
+        egui::Key::Num9,
+    ] {
+        press(&mut app, &ctx, key_code, egui::Modifiers::COMMAND);
+        press(&mut app, &ctx, egui::Key::Space, egui::Modifiers::NONE);
+        assert!(egui::Popup::is_any_open(&ctx), "{key_code:?}");
+        // Reverse traversal wraps from the first to the last choice and back.
+        press(&mut app, &ctx, egui::Key::Tab, egui::Modifiers::SHIFT);
+        press(&mut app, &ctx, egui::Key::Tab, egui::Modifiers::NONE);
+        press(&mut app, &ctx, egui::Key::ArrowDown, egui::Modifiers::NONE);
+        press(&mut app, &ctx, egui::Key::Enter, egui::Modifiers::NONE);
+        assert!(!egui::Popup::is_any_open(&ctx));
+    }
+    press(&mut app, &ctx, egui::Key::Enter, egui::Modifiers::COMMAND);
+    assert!(app.dialog.is_none(), "{}", app.dialog_error);
+    let issue = app
+        .state
+        .issues
+        .iter()
+        .find(|issue| issue.title == "Property tour")
+        .unwrap();
+    assert_eq!(issue.priority, Priority::High);
+    assert_eq!(issue.assignee, "You");
+    assert_eq!(issue.label, "Feature");
+    assert_eq!(issue.project_id, app.state.projects[1].id);
+    assert_eq!(issue.cycle, "Sprint 1");
+    assert_eq!(issue.estimate, 1);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn keyboard_shortcuts_create_project_workspace_and_open_help() {
+    let (mut app, ctx, dir) = fixture("keyboard_forms");
+    frame(&mut app, &ctx, vec![]);
+    press(
+        &mut app,
+        &ctx,
+        egui::Key::N,
+        egui::Modifiers::COMMAND | egui::Modifiers::SHIFT,
+    );
+    assert!(ctx.memory(|memory| memory.has_focus(Id::new("project_name"))));
+    frame(
+        &mut app,
+        &ctx,
+        vec![egui::Event::Text("Keyboard project".into())],
+    );
+    press(&mut app, &ctx, egui::Key::Tab, egui::Modifiers::NONE);
+    assert!(ctx.memory(|memory| memory.has_focus(Id::new("project_key"))));
+    press(&mut app, &ctx, egui::Key::Tab, egui::Modifiers::NONE);
+    assert!(ctx.memory(|memory| memory.has_focus(Id::new("project_description"))));
+    frame(
+        &mut app,
+        &ctx,
+        vec![egui::Event::Text("Project context".into())],
+    );
+    press(&mut app, &ctx, egui::Key::Tab, egui::Modifiers::NONE);
+    assert!(!ctx.memory(|memory| memory.has_focus(Id::new("project_description"))));
+    press(&mut app, &ctx, egui::Key::Enter, egui::Modifiers::COMMAND);
+    assert!(app.dialog.is_none(), "{}", app.dialog_error);
+    assert_eq!(
+        app.state.projects.last().unwrap().description,
+        "Project context"
+    );
+    press(
+        &mut app,
+        &ctx,
+        egui::Key::N,
+        egui::Modifiers::COMMAND | egui::Modifiers::ALT,
+    );
+    frame(
+        &mut app,
+        &ctx,
+        vec![egui::Event::Text("Keyboard workspace".into())],
+    );
+    press(&mut app, &ctx, egui::Key::Enter, egui::Modifiers::COMMAND);
+    assert!(app.dialog.is_none());
+    assert_eq!(
+        app.state.teamspaces.last().unwrap().name,
+        "Keyboard workspace"
+    );
+    press(&mut app, &ctx, egui::Key::Slash, egui::Modifiers::COMMAND);
+    assert!(matches!(app.dialog, Some(Dialog::Shortcuts)));
+    press(&mut app, &ctx, egui::Key::Escape, egui::Modifiers::NONE);
+    assert!(app.dialog.is_none());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn keyboard_search_opens_list_issue_and_failed_save_keeps_original_data_and_draft() {
+    let (mut app, ctx, dir) = fixture("keyboard_failed_save");
+    app.view = View::List;
+    let id = app.filtered_issues()[0].id;
+    let original = serde_json::to_value(&app.state).unwrap();
+    let disk = std::fs::read(dir.join("workspace.json")).unwrap();
+    frame(&mut app, &ctx, vec![]);
+    press(&mut app, &ctx, egui::Key::F, egui::Modifiers::COMMAND);
+    press(&mut app, &ctx, egui::Key::ArrowDown, egui::Modifiers::NONE);
+    assert!(ctx.memory(|memory| memory.has_focus(Id::new(("issue_list", id)))));
+    press(&mut app, &ctx, egui::Key::Enter, egui::Modifiers::NONE);
+    frame(&mut app, &ctx, vec![egui::Event::Text(" changed".into())]);
+    app.repo = Repository::new(dir.join("blocked/workspace.json"));
+    std::fs::write(dir.join("blocked"), b"occupied").unwrap();
+    press(&mut app, &ctx, egui::Key::Enter, egui::Modifiers::COMMAND);
+    let Dialog::Issue { draft, .. } = app.dialog.as_ref().unwrap() else {
+        panic!()
+    };
+    assert_eq!(draft.id, id);
+    assert!(draft.title.contains("changed"));
+    assert!(!app.dialog_error.is_empty());
+    assert_eq!(serde_json::to_value(&app.state).unwrap(), original);
+    assert_eq!(std::fs::read(dir.join("workspace.json")).unwrap(), disk);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn keyboard_moves_focused_issue_and_failed_move_preserves_memory_and_disk() {
+    let (mut app, ctx, dir) = fixture("keyboard_moves");
+    frame(&mut app, &ctx, vec![]);
+    let ids: Vec<_> = app
+        .filtered_issues()
+        .iter()
+        .filter(|issue| issue.status == Status::Backlog)
+        .map(|issue| issue.id)
+        .collect();
+    let id = ids[1];
+    ctx.memory_mut(|memory| memory.request_focus(Id::new(("issue_click", id))));
+    press(
+        &mut app,
+        &ctx,
+        egui::Key::ArrowUp,
+        egui::Modifiers::COMMAND | egui::Modifiers::ALT,
+    );
+    assert_eq!(app.filtered_issues()[0].id, id);
+    press(
+        &mut app,
+        &ctx,
+        egui::Key::ArrowRight,
+        egui::Modifiers::COMMAND | egui::Modifiers::ALT,
+    );
+    assert_eq!(
+        app.state
+            .issues
+            .iter()
+            .find(|issue| issue.id == id)
+            .unwrap()
+            .status,
+        Status::InProgress
+    );
+    let original = serde_json::to_value(&app.state).unwrap();
+    let disk = std::fs::read(dir.join("workspace.json")).unwrap();
+    app.repo = Repository::new(dir.join("blocked/workspace.json"));
+    std::fs::write(dir.join("blocked"), b"occupied").unwrap();
+    press(
+        &mut app,
+        &ctx,
+        egui::Key::ArrowRight,
+        egui::Modifiers::COMMAND | egui::Modifiers::ALT,
+    );
+    assert!(!app.error.is_empty());
+    assert_eq!(serde_json::to_value(&app.state).unwrap(), original);
+    assert_eq!(std::fs::read(dir.join("workspace.json")).unwrap(), disk);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn keyboard_view_shortcuts_plain_n_and_save_next_keep_the_original_issue_identity() {
+    let (mut app, ctx, dir) = fixture("keyboard_navigation");
+    frame(&mut app, &ctx, vec![]);
+    for (key_code, view) in [
+        (egui::Key::Num2, View::List),
+        (egui::Key::Num3, View::Today),
+        (egui::Key::Num4, View::Projects),
+        (egui::Key::Num1, View::Board),
+        (egui::Key::Comma, View::Settings),
+    ] {
+        press(&mut app, &ctx, key_code, egui::Modifiers::COMMAND);
+        assert!(app.view == view);
+    }
+    press(&mut app, &ctx, egui::Key::F, egui::Modifiers::COMMAND);
+    press(&mut app, &ctx, egui::Key::Enter, egui::Modifiers::NONE);
+    let id = match app.dialog.as_ref().unwrap() {
+        Dialog::Issue { draft, .. } => draft.id,
+        _ => panic!(),
+    };
+    let expected = app.filtered_issues()[1].id;
+    frame(&mut app, &ctx, vec![egui::Event::Text(" edited".into())]);
+    ctx.memory_mut(|memory| memory.request_focus(Id::new("issue_star")));
+    press(
+        &mut app,
+        &ctx,
+        egui::Key::ArrowDown,
+        egui::Modifiers::COMMAND | egui::Modifiers::SHIFT,
+    );
+    let Dialog::Issue { draft, .. } = app.dialog.as_ref().unwrap() else {
+        panic!()
+    };
+    assert_eq!(draft.id, expected);
+    assert!(ctx.memory(|memory| memory.has_focus(Id::new("issue_title"))));
+    assert!(
+        app.state
+            .issues
+            .iter()
+            .find(|issue| issue.id == id)
+            .unwrap()
+            .title
+            .contains("edited")
+    );
+    press(&mut app, &ctx, egui::Key::Escape, egui::Modifiers::NONE);
+    // Plain N works when a button/issue has focus and does not type itself.
+    let first = app.filtered_issues()[0].id;
+    ctx.memory_mut(|memory| memory.request_focus(Id::new(("issue_click", first))));
+    frame(
+        &mut app,
+        &ctx,
+        vec![
+            key(egui::Key::N, egui::Modifiers::NONE),
+            egui::Event::Text("n".into()),
+        ],
+    );
+    let Dialog::Issue { draft, is_new, .. } = app.dialog.as_ref().unwrap() else {
+        panic!()
+    };
+    assert!(is_new);
+    assert!(draft.title.is_empty());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn shortcut_reference_sections_and_scrolling_work_with_the_keyboard_at_minimum_size() {
+    let (mut app, ctx, dir) = fixture("shortcut_reference");
+    let mut step = |events| {
+        let _ = ctx.run(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1000.0, 600.0),
+                )),
+                events,
+                ..Default::default()
+            },
+            |ctx| app.render(ctx),
+        );
+    };
+    step(vec![]);
+    step(vec![key(egui::Key::Slash, egui::Modifiers::COMMAND)]);
+    step(vec![]);
+    let tab = Id::new("keyboard_reference_tab");
+    let scroll = Id::new("keyboard_reference_scroll");
+    assert_eq!(ctx.data(|data| data.get_temp::<usize>(tab)), Some(0));
+    step(vec![key(egui::Key::Num2, egui::Modifiers::COMMAND)]);
+    step(vec![]);
+    assert_eq!(ctx.data(|data| data.get_temp::<usize>(tab)), Some(1));
+    step(vec![key(egui::Key::End, egui::Modifiers::NONE)]);
+    step(vec![]);
+    let (offset, maximum) = ctx
+        .data(|data| data.get_temp::<(f32, f32)>(scroll))
+        .unwrap();
+    assert!(maximum > 0.0 && (offset - maximum).abs() < 1.0);
+    step(vec![key(egui::Key::Home, egui::Modifiers::NONE)]);
+    step(vec![]);
+    assert_eq!(
+        ctx.data(|data| data.get_temp::<(f32, f32)>(scroll))
+            .unwrap()
+            .0,
+        0.0
+    );
+    step(vec![key(egui::Key::Num3, egui::Modifiers::COMMAND)]);
+    step(vec![]);
+    assert_eq!(ctx.data(|data| data.get_temp::<usize>(tab)), Some(2));
+    step(vec![key(egui::Key::Tab, egui::Modifiers::NONE)]);
+    step(vec![]);
+    assert!(ctx.memory(|memory| memory.focused().is_some()));
+    step(vec![key(egui::Key::Escape, egui::Modifiers::NONE)]);
+    step(vec![]);
+    assert!(app.dialog.is_none());
+    assert!(
+        app.view == View::Board,
+        "Reference shortcuts must not switch the underlying view"
+    );
+    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]
@@ -984,6 +1445,93 @@ fn description_pictures_wrap_and_close_button_removes_only_the_draft_picture() {
         app.repo.load().unwrap().unwrap().issues[0].pictures.len(),
         3
     );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn deletion_dialog_actions_remain_near_the_confirmation_field() {
+    let (mut app, ctx, dir) = fixture("deletion_dialog_layout");
+    app.state.projects[0].name = "Platform infrastructure and developer experience ".repeat(2);
+    app.state.teamspaces[0].name = "Design and engineering workspace ".repeat(3);
+    for size in [Vec2::new(1000.0, 600.0), Vec2::new(1480.0, 940.0)] {
+        for kind in ["project", "workspace"] {
+            for show_error in [false, true] {
+                // Reuse the editor's modal after a taller issue dialog has been
+                // opened. egui remembers the Area size across dialog types.
+                app.new_issue(Status::Backlog);
+                for _ in 0..4 {
+                    let _ = ctx.run(
+                        egui::RawInput {
+                            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+                            ..Default::default()
+                        },
+                        |ctx| app.render(ctx),
+                    );
+                }
+                let _ = ctx.run(
+                    egui::RawInput {
+                        screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+                        events: vec![key(egui::Key::Escape, egui::Modifiers::NONE)],
+                        ..Default::default()
+                    },
+                    |ctx| app.render(ctx),
+                );
+                assert!(app.dialog.is_none());
+                let dialog = if kind == "project" {
+                    Dialog::DeleteProject {
+                        id: app.project.unwrap(),
+                        confirmation: String::new(),
+                        focus_name: true,
+                    }
+                } else {
+                    Dialog::DeleteWorkspace {
+                        id: app.teamspace,
+                        confirmation: String::new(),
+                        focus_name: true,
+                    }
+                };
+                app.show_dialog(dialog);
+                if show_error {
+                    app.dialog_error = "The backup could not be saved. Check the folder permissions and try again.".into();
+                }
+                for _ in 0..4 {
+                    let _ = ctx.run(
+                        egui::RawInput {
+                            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+                            ..Default::default()
+                        },
+                        |ctx| app.render(ctx),
+                    );
+                }
+                let field = ctx
+                    .read_response(Id::new(format!("delete_{kind}_name")))
+                    .unwrap()
+                    .rect;
+                let cancel = ctx
+                    .read_response(Id::new(format!("cancel_delete_{kind}")))
+                    .unwrap()
+                    .rect;
+                let delete = ctx
+                    .read_response(Id::new(format!("confirm_delete_{kind}")))
+                    .unwrap()
+                    .rect;
+                let gap = cancel.top() - field.bottom();
+                assert!(
+                    (0.0..110.0).contains(&gap),
+                    "{kind} at {size:?}, error={show_error}: field {field:?}, cancel {cancel:?}"
+                );
+                assert!((cancel.center().y - delete.center().y).abs() < 1.0);
+                assert!(cancel.right() < delete.left() && delete.bottom() < size.y);
+                let modal = ctx
+                    .memory(|memory| memory.area_rect(Id::new("editor")))
+                    .unwrap();
+                assert!(
+                    (0.0..32.0).contains(&(modal.bottom() - delete.bottom())),
+                    "{kind} at {size:?}, error={show_error}: modal {modal:?}, button {delete:?}"
+                );
+            }
+        }
+    }
     std::fs::remove_dir_all(dir).unwrap();
 }
 

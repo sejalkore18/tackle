@@ -194,6 +194,7 @@ impl Editor {
         ] {
             let (_, rect) = ui.allocate_space(Vec2::new(if preview { 50.0 } else { 40.0 }, 23.0));
             let response = ui.interact(rect, Id::new(id), egui::Sense::click());
+            super::keyboard::focus(ui, &response);
             let active = self.markdown_preview == preview;
             if active || response.hovered() {
                 ui.painter().rect_filled(
@@ -251,6 +252,7 @@ impl Editor {
                 MUTED
             },
         );
+        super::keyboard::focus(ui, &response);
         response.widget_info(|| {
             egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Paste image")
         });
@@ -394,6 +396,7 @@ impl Editor {
                             ui.visuals_mut().selection.stroke.color = super::TEXT;
                             ui.add(
                                 egui::TextEdit::multiline(&mut draft.description)
+                                    .lock_focus(false)
                                     .id(Id::new("issue_description"))
                                     .font(FontId::proportional(13.5))
                                     .desired_width(width)
@@ -510,6 +513,8 @@ impl Editor {
                                             "Copy image"
                                         },
                                     );
+                                super::keyboard::focus(ui, &view);
+                                super::keyboard::focus(ui, &copy_button);
                                 copy_button.widget_info(|| {
                                     egui::WidgetInfo::labeled(
                                         egui::WidgetType::Button,
@@ -549,6 +554,7 @@ impl Editor {
                                         )
                                         .on_hover_cursor(egui::CursorIcon::PointingHand)
                                         .on_hover_text("Remove picture");
+                                    super::keyboard::focus(ui, &close);
                                     close.widget_info(|| {
                                         egui::WidgetInfo::labeled(
                                             egui::WidgetType::Button,

@@ -101,6 +101,7 @@ pub fn show(ui: &mut egui::Ui, text: &mut String, images: &mut description_image
                         ui.painter()
                             .galley(rect.center() - galley.size() / 2.0, galley, color);
                     }
+                    super::keyboard::focus(ui, &response);
                     response.widget_info(|| {
                         egui::WidgetInfo::labeled(egui::WidgetType::Button, true, tooltip)
                     });

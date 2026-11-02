@@ -140,6 +140,7 @@ impl ProjectEditor<'_> {
                                 .show(ui, |ui| {
                                     ui.add(
                                         egui::TextEdit::multiline(self.description)
+                                            .lock_focus(false)
                                             .id(Id::new("project_description"))
                                             .font(FontId::proportional(11.5))
                                             .desired_width(348.0)

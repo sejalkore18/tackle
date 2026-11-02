@@ -163,12 +163,15 @@ pub fn show(ui: &mut egui::Ui, workspace: &Workspace, teamspace: u64) -> Option<
                         });
                     });
                 });
-            if ui
-                .interact(
-                    frame.response.rect,
-                    Id::new(("project", p.id)),
-                    egui::Sense::click(),
-                )
+            let response = ui.interact(
+                frame.response.rect,
+                Id::new(("project", p.id)),
+                egui::Sense::click(),
+            );
+            super::keyboard::focus(ui, &response);
+            response
+                .widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &p.name));
+            if response
                 .on_hover_cursor(egui::CursorIcon::PointingHand)
                 .clicked()
             {
