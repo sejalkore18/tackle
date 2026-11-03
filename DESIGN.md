@@ -12,9 +12,9 @@ omit that adjustment. Display scale and zoom affect the final rasterization.
 ## 1. Design direction
 
 Tackle is a focused desktop workspace for organizing issues. Its aesthetic is a
-dense, quiet interface with Dark, Light, and Violet appearance options. Dark uses
-near-black blue-tinted surfaces; Light uses pale blue-gray surfaces and white
-cards. Violet uses soft charcoal surfaces with a restrained violet tint. All use
+dense, quiet interface with Dark and Light appearance options. Dark uses near-black
+blue-tinted surfaces; Light keeps that blue-black character with lifted blacks
+and brighter metadata. Both use
 fine borders, soft elevation, clear typography, and sparing violet accents. The
 layout is inspired by Linear, with native macOS window behavior and an offline-first
 workflow.
@@ -90,15 +90,19 @@ do not use an old screenshot as justification for silently redesigning the UI.
 
 ### Theme selection
 
-Settings → Appearance provides Dark, Light, and Violet buttons in one row.
-Reserve 234 points for the 226-point picker and its gap so the three choices fit
+Settings → Appearance provides Dark and Light buttons in one row.
+Reserve 156 points for the 148-point picker and its gap so both choices fit
 beside the caption at the minimum window size. A selected button has a violet
 outline; all options support Tab and Return/Space with the shared focus
 indicator. Selection applies immediately after a successful atomic save to the
 installation's `appearance.json`, alongside the base repository. Dark remains the
 default. The choice survives restarts, workspace/account switching, and logout;
 it is not synced or stored in workspace records. Invalid/unsupported appearance
-files remain preserved and block preference writes until resolved.
+files remain preserved and block preference writes until resolved. Previously
+saved retired theme names load as Dark without rewriting the file; selecting
+Light saves through the normal preference commit path. The renamed palette keeps
+its `sejal` preference identifier and widget IDs, preserving existing selections
+and distinguishing it from the retired pale theme's `light` identifier.
 
 Rendering obtains its `Palette` from the current egui context using
 `theme::palette`; helpers without a UI receive the palette explicitly. Keep
@@ -131,48 +135,22 @@ rating. Check contrast and legibility when adding new pairings.
 
 ### Light palette
 
-Light uses `bg #F7F8FC`, `sidebar #EEF0F7`, `card #FFFFFF`,
-`border #D8DDE9`, `text #1E2435`, `muted #526077`, `subtle #647187`,
-`accent #5C50C7`, and `primary #6455D8`. Board wells are `#EFF2F9`,
-modal bodies `#FAFBFE`, headers `#F2F4FA`, recessed controls `#E7EAF3`,
-and progress tracks `#DDE2ED`. Hover and active surfaces use `#EAEDF6`
-and `#DEE1F2`; selection uses `#DED8FC`. Destructive text and inline
-errors use `#A42940`, on a pale `#FFE6E9` error banner when applicable.
-Primary actions retain white text, with `#5546C5` hover and `#483AB1`
-pressed fills. Use these palette roles instead of new literal colors.
+Light stays close to Dark's blue-black palette while lifting the darkest surfaces
+and increasing secondary/tertiary text contrast. Use `bg #11131A`,
+`sidebar #0F1117`, `card #1B1F2B`, `border #2E3443`, `text #F1F5F9`,
+`muted #BAC6D8`, `subtle #9EADC4`, and `accent #98A1FF`.
+Board wells use `#151822`, modals `#181B25`, headers `#141720`, recessed controls
+`#101219`, and progress tracks `#0F1118`. Hover and active fills are `#232837`
+and `#2B2F43`; card hover uses `#202534`. Text selection retains Dark's
+`#3B3658` fill. Primary actions use white text on `#635FD8`, with `#6C67E0`
+hover and `#5753C7` pressed fills. Filled accent checkboxes use `#11131A`
+checkmarks for contrast.
 
-Categorical colors retain the same index order and meaning, with darker Light
-variants: violet `#5C50C7`, green `#117B58`, amber `#9B6709`, cyan `#09758B`,
-rose `#BB3357`, slate `#646D82`. Urgent and High use `#B52D3B` and
-`#9C5B08`. Project IDs, saved color indexes, and issue status/priority mappings
-stay stable when switching themes.
-
-### Violet palette
-
-Violet is a softer dark option with layered charcoal backgrounds and a restrained
-violet tint, still visibly brighter than Dark. Recessed shades stay above pure
-black. Apply the darkest shades to the large canvas, sidebar, and board wells;
-cards retain a lighter charcoal fill so content stays distinct. Keep the same
-typography, density, interactions, and violet action hierarchy.
-Use `bg #18171E`, `sidebar #15141A`, `card #24222D`, `border #393543`,
-`text #F5F2FC`, `muted #D0C7E2`, `subtle #BEB5CF`, and `accent #C4AEFF`.
-Board wells use `#1A1921`, modals `#211F29`, headers `#1C1B23`, recessed controls
-`#16151C`, and progress tracks `#17161D`. Hover, active, and text-selection
-surfaces use `#373343`, `#3E364F`, and `#463959`. Cards hover toward `#2D2938`;
-keep their subdued outlines separate from violet focus and selection. Primary
-actions retain white text on `#7652CE`, with `#805BD8` hover and `#6843BD` pressed fills.
-
-Categorical indexes and meanings stay stable: violet `#C4AEFF`, green `#73DDB2`,
-amber `#F5CE78`, cyan `#76DAE8`, rose `#F49AB6`, slate `#D1CBDD`. Destructive
-and error text use `#FFA1B3`, with `#583443` for the error banner; Urgent and
-High use `#FFA2B0` and `#F5BD79`. Filled lavender checkboxes use dark
-`on_accent #18171E` checkmarks; keep this separate from primary-action text.
-
-Violet's main, secondary, tertiary, and accent text must maintain at least 4.5:1
-contrast on content and interaction surfaces. White primary-action text and
-semantic label chips meet the same minimum. The palette regression test covers
-these combinations, including dropdown selections and action hover/pressed states.
-Review renderer output as well as these numeric checks when changing this palette.
+Reuse Dark's typography, motion, geometry, shadows, errors, and categorical hues;
+category index 0 uses Light's accent. Saved project color indexes remain stable.
+The shared contrast tests require at least 4.5:1 for text, semantic chips, and
+primary-action states, and at least 3:1 for filled checkbox checkmarks. Verify
+that Light's canvas, sidebar, wells, and cards remain lighter than Dark.
 
 ### Shared categorical/project palette
 
@@ -564,11 +542,7 @@ action and retain enough context to distinguish “no data” from “no filter 
 | Roadmap project card | (0, 2), 6, 32/255 |
 | Board issue card, resting → hovered | Y offset 4 → 14; blur 12 → 28; alpha 140 → 190/255 |
 
-These Dark shadows have zero spread. Light retains the same geometry and motion,
-with black alpha 18 → 36 for board cards, 24 for dropdowns, 45 for modals, and
-14 for roadmap cards to keep elevation quiet on pale surfaces. Violet uses black
-alpha 55 → 90 for board cards, 55 for dropdowns, 90 for modals, and 24 for roadmap
-cards, preserving depth without heavy black shadows. Avoid adding a
+Dark and Light share these shadows with zero spread. Avoid adding a
 large shadow to every recessed panel. Small semantic dots and drop targets use localized glows; they should not
 turn into neon panel outlines.
 

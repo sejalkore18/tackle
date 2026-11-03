@@ -6,9 +6,12 @@ use tackle::storage::Repository;
 #[serde(rename_all = "snake_case")]
 pub enum Theme {
     #[default]
+    // Retired saved choices still load; only supported themes are serialized/offered.
+    #[serde(alias = "light", alias = "violet")]
     Dark,
+    // Keep the saved identifier distinct from the retired pale theme named "light".
+    #[serde(rename = "sejal")]
     Light,
-    Violet,
 }
 
 #[derive(Clone, Copy)]
@@ -95,89 +98,35 @@ impl Theme {
                     rgb(196, 197, 207),
                 ],
             },
-            Self::Violet => Palette {
-                bg: rgb(24, 23, 30),
-                sidebar: rgb(21, 20, 26),
-                card: rgb(36, 34, 45),
-                border: rgb(57, 53, 67),
-                text: rgb(245, 242, 252),
-                muted: rgb(208, 199, 226),
-                subtle: rgb(190, 181, 207),
-                accent: rgb(196, 174, 255),
-                on_accent: rgb(24, 23, 30),
-                primary: rgb(118, 82, 206),
-                well: rgb(26, 25, 33),
-                modal: rgb(33, 31, 41),
-                header: rgb(28, 27, 35),
-                recessed: rgb(22, 21, 28),
-                track: rgb(23, 22, 29),
-                hover: rgb(55, 51, 67),
-                card_hover: rgb(45, 41, 56),
-                inline_error: rgb(255, 161, 179),
-                card_shadow: [55, 90],
-                popup_shadow: 55,
-                modal_shadow: 90,
-                project_shadow: 24,
-                hover_border: rgb(151, 128, 193),
-                active: rgb(62, 54, 79),
-                selection: rgb(70, 57, 89),
-                primary_hover: rgb(128, 91, 216),
-                primary_pressed: rgb(104, 67, 189),
-                error_bg: rgb(88, 52, 67),
-                danger: rgb(255, 161, 179),
-                urgent: rgb(255, 162, 176),
-                high: rgb(245, 189, 121),
-                // Same saved color indexes, softened hues for the brighter dark surfaces.
-                categories: [
-                    rgb(196, 174, 255),
-                    rgb(115, 221, 178),
-                    rgb(245, 206, 120),
-                    rgb(118, 218, 232),
-                    rgb(244, 154, 182),
-                    rgb(209, 203, 221),
-                ],
-            },
             Self::Light => Palette {
-                bg: rgb(247, 248, 252),
-                sidebar: rgb(238, 240, 247),
-                card: Color32::WHITE,
-                border: rgb(216, 221, 233),
-                text: rgb(30, 36, 53),
-                muted: rgb(82, 96, 119),
-                subtle: rgb(100, 113, 135),
-                accent: rgb(92, 80, 199),
-                on_accent: rgb(241, 245, 249),
-                primary: rgb(100, 85, 216),
-                well: rgb(239, 242, 249),
-                modal: rgb(250, 251, 254),
-                header: rgb(242, 244, 250),
-                recessed: rgb(231, 234, 243),
-                track: rgb(221, 226, 237),
-                hover: rgb(234, 237, 246),
-                card_hover: rgb(246, 247, 252),
-                inline_error: rgb(164, 41, 64),
-                card_shadow: [18, 36],
-                popup_shadow: 24,
-                modal_shadow: 45,
-                project_shadow: 14,
-                hover_border: rgb(154, 146, 202),
-                active: rgb(222, 225, 242),
-                selection: rgb(222, 216, 252),
-                primary_hover: rgb(85, 70, 197),
-                primary_pressed: rgb(72, 58, 177),
-                error_bg: rgb(255, 230, 233),
-                danger: rgb(164, 41, 64),
-                urgent: rgb(181, 45, 59),
-                high: rgb(156, 91, 8),
-                // Preserve categorical hues and saved indexes with readable light variants.
+                bg: rgb(17, 19, 26),
+                sidebar: rgb(15, 17, 23),
+                card: rgb(27, 31, 43),
+                border: rgb(46, 52, 67),
+                muted: rgb(186, 198, 216),
+                subtle: rgb(158, 173, 196),
+                accent: rgb(152, 161, 255),
+                on_accent: rgb(17, 19, 26),
+                primary: rgb(99, 95, 216),
+                well: rgb(21, 24, 34),
+                modal: rgb(24, 27, 37),
+                header: rgb(20, 23, 32),
+                recessed: rgb(16, 18, 25),
+                track: rgb(15, 17, 24),
+                hover: rgb(35, 40, 55),
+                card_hover: rgb(32, 37, 52),
+                active: rgb(43, 47, 67),
+                primary_hover: rgb(108, 103, 224),
+                primary_pressed: rgb(87, 83, 199),
                 categories: [
-                    rgb(92, 80, 199),
-                    rgb(17, 123, 88),
-                    rgb(155, 103, 9),
-                    rgb(9, 117, 139),
-                    rgb(187, 51, 87),
-                    rgb(100, 109, 130),
+                    rgb(152, 161, 255),
+                    rgb(45, 212, 155),
+                    rgb(251, 191, 36),
+                    rgb(34, 211, 238),
+                    rgb(251, 113, 133),
+                    rgb(196, 197, 207),
                 ],
+                ..Self::Dark.palette()
             },
         }
     }
@@ -200,10 +149,7 @@ pub fn apply(ctx: &egui::Context, theme: Theme) {
     ctx.data_mut(|data| data.insert_temp(Id::new("appearance_theme"), theme));
     let colors = theme.palette();
     let mut style = (*ctx.style()).clone();
-    style.visuals = match theme {
-        Theme::Dark | Theme::Violet => egui::Visuals::dark(),
-        Theme::Light => egui::Visuals::light(),
-    };
+    style.visuals = egui::Visuals::dark();
     style.visuals.override_text_color = Some(colors.text);
     style.visuals.panel_fill = colors.bg;
     style.visuals.window_fill = colors.sidebar;
@@ -232,10 +178,7 @@ pub fn apply(ctx: &egui::Context, theme: Theme) {
     style.visuals.widgets.active.bg_fill = colors.active;
     style.visuals.widgets.active.weak_bg_fill = colors.active;
     // Pin the explicit choice so an OS appearance change cannot select an unconfigured style.
-    ctx.set_theme(match theme {
-        Theme::Dark | Theme::Violet => egui::Theme::Dark,
-        Theme::Light => egui::Theme::Light,
-    });
+    ctx.set_theme(egui::Theme::Dark);
     ctx.set_style(style);
     ctx.request_repaint();
 }
@@ -297,7 +240,7 @@ impl Appearance {
     }
 }
 
-pub const PICKER_WIDTH: f32 = 226.0;
+pub const PICKER_WIDTH: f32 = 148.0;
 
 pub fn picker(ui: &mut egui::Ui) -> Option<Theme> {
     let selected = current(ui.ctx());
@@ -307,14 +250,13 @@ pub fn picker(ui: &mut egui::Ui) -> Option<Theme> {
         egui::Layout::left_to_right(egui::Align::Center),
         |ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
-            for (theme, label) in [
-                (Theme::Dark, "Dark"),
-                (Theme::Light, "Light"),
-                (Theme::Violet, "Violet"),
+            for (theme, label, id) in [
+                (Theme::Dark, "Dark", "Dark"),
+                (Theme::Light, "Light", "Sejal"),
             ] {
                 let colors = theme.palette();
                 let response = ui
-                    .push_id(("appearance", label), |ui| {
+                    .push_id(("appearance", id), |ui| {
                         ui.add(
                             egui::Button::new(RichText::new(label).color(colors.text))
                                 .fill(colors.bg)
@@ -332,7 +274,7 @@ pub fn picker(ui: &mut egui::Ui) -> Option<Theme> {
                     .inner;
                 ui.interact(
                     response.rect,
-                    Id::new(("appearance_theme", label)),
+                    Id::new(("appearance_theme", id)),
                     egui::Sense::hover(),
                 );
                 crate::keyboard::focus(ui, &response);
@@ -361,7 +303,7 @@ mod tests {
     fn malformed_and_unsupported_appearance_files_are_preserved() {
         for (name, bytes) in [
             ("malformed", "{invalid"),
-            ("future_version", r#"{"version":2,"theme":"light"}"#),
+            ("future_version", r#"{"version":2,"theme":"dark"}"#),
             ("unknown_theme", r#"{"version":1,"theme":"future"}"#),
         ] {
             let dir = std::env::temp_dir()
@@ -386,10 +328,38 @@ mod tests {
         apply(&light, Theme::Light);
         assert!(current(&dark) == Theme::Dark);
         assert!(current(&light) == Theme::Light);
+        assert_eq!(dark.style().visuals.panel_fill, Theme::Dark.palette().bg);
+        assert_eq!(light.style().visuals.panel_fill, Theme::Light.palette().bg);
         assert_eq!(dark.theme(), egui::Theme::Dark);
-        assert_eq!(light.theme(), egui::Theme::Light);
-        assert!(dark.style().visuals.dark_mode);
-        assert!(!light.style().visuals.dark_mode);
+        assert_eq!(light.theme(), egui::Theme::Dark);
+    }
+
+    #[test]
+    fn retired_saved_choices_load_as_dark_without_rewriting_the_file() {
+        for retired in ["light", "violet"] {
+            let dir = std::env::temp_dir().join(format!(
+                "tackle-retired-theme-{}-{retired}",
+                std::process::id()
+            ));
+            std::fs::create_dir_all(&dir).unwrap();
+            let repo = Repository::new(dir.join("workspace.json"));
+            let path = dir.join("appearance.json");
+            let original = format!(r#"{{"version":1,"theme":"{retired}"}}"#);
+            std::fs::write(&path, &original).unwrap();
+            let (mut appearance, error) = Appearance::load(&repo);
+            assert!(error.is_none());
+            assert!(appearance.selected == Theme::Dark);
+            appearance.set(&repo, Theme::Dark).unwrap();
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), original);
+            appearance.set(&repo, Theme::Light).unwrap();
+            let saved: serde_json::Value =
+                serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+            assert_eq!(saved["theme"], "sejal");
+            let (restored, error) = Appearance::load(&repo);
+            assert!(error.is_none());
+            assert!(restored.selected == Theme::Light);
+            std::fs::remove_dir_all(dir).unwrap();
+        }
     }
 
     fn luminance(color: Color32) -> f64 {
@@ -410,9 +380,7 @@ mod tests {
         (a.max(b) + 0.05) / (a.min(b) + 0.05)
     }
 
-    #[test]
-    fn violet_text_actions_and_semantic_colors_keep_readable_contrast() {
-        let colors = Theme::Violet.palette();
+    fn assert_readable_palette(colors: Palette) {
         let surfaces = [
             colors.bg,
             colors.sidebar,
@@ -453,9 +421,23 @@ mod tests {
         assert!(contrast(colors.inline_error, colors.error_bg) >= 4.5);
         assert!(contrast(colors.on_accent, colors.accent) >= 3.0);
         assert!(contrast(rgb(241, 245, 249), colors.primary) >= 4.5);
-        assert!(luminance(colors.bg) > luminance(Theme::Dark.palette().bg));
+    }
+
+    #[test]
+    fn light_keeps_dark_identity_with_lighter_surfaces_and_readable_text() {
+        let colors = Theme::Light.palette();
+        let dark = Theme::Dark.palette();
+        assert_readable_palette(colors);
+        for (surface, original) in [
+            (colors.bg, dark.bg),
+            (colors.sidebar, dark.sidebar),
+            (colors.well, dark.well),
+            (colors.card, dark.card),
+        ] {
+            assert!(luminance(surface) > luminance(original));
+        }
         println!(
-            "Violet body/card contrast {:.2}:1; metadata/card {:.2}:1; white/primary {:.2}:1",
+            "Light body/card contrast {:.2}:1; metadata/card {:.2}:1; white/primary {:.2}:1",
             contrast(colors.text, colors.card),
             contrast(colors.subtle, colors.card),
             contrast(Color32::WHITE, colors.primary)
