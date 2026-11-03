@@ -154,12 +154,13 @@ violet tint, still visibly brighter than Dark. Recessed shades stay above pure
 black. Apply the darkest shades to the large canvas, sidebar, and board wells;
 cards retain a lighter charcoal fill so content stays distinct. Keep the same
 typography, density, interactions, and violet action hierarchy.
-Use `bg #18171E`, `sidebar #15141A`, `card #2B2934`, `border #484352`,
+Use `bg #18171E`, `sidebar #15141A`, `card #24222D`, `border #393543`,
 `text #F5F2FC`, `muted #D0C7E2`, `subtle #BEB5CF`, and `accent #C4AEFF`.
 Board wells use `#1A1921`, modals `#211F29`, headers `#1C1B23`, recessed controls
 `#16151C`, and progress tracks `#17161D`. Hover, active, and text-selection
-surfaces use `#373343`, `#3E364F`, and `#463959`. Primary actions retain white
-text on `#7652CE`, with `#805BD8` hover and `#6843BD` pressed fills.
+surfaces use `#373343`, `#3E364F`, and `#463959`. Cards hover toward `#2D2938`;
+keep their subdued outlines separate from violet focus and selection. Primary
+actions retain white text on `#7652CE`, with `#805BD8` hover and `#6843BD` pressed fills.
 
 Categorical indexes and meanings stay stable: violet `#C4AEFF`, green `#73DDB2`,
 amber `#F5CE78`, cyan `#76DAE8`, rose `#F49AB6`, slate `#D1CBDD`. Destructive
