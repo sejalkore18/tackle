@@ -127,8 +127,15 @@ impl Repository {
 
     /// Remove this workspace from the cache and managed historical backups, preserving other workspaces.
     pub fn prepare_purge_teamspace(&self, id: u64) -> Result<PreparedPurge, String> {
+        self.prepare_purge(id, false)
+    }
+    /// A confirmed move to local storage keeps the current file, but purges cloud-linked history.
+    pub fn prepare_purge_teamspace_backups(&self, id: u64) -> Result<PreparedPurge, String> {
+        self.prepare_purge(id, true)
+    }
+    fn prepare_purge(&self, id: u64, keep_current: bool) -> Result<PreparedPurge, String> {
         let mut paths = vec![];
-        if self.path.exists() {
+        if !keep_current && self.path.exists() {
             paths.push((self.path.clone(), false));
         }
         let interrupted = self.path.with_extension("json.tmp");

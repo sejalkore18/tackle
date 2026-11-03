@@ -10,7 +10,13 @@ pub struct Actions {
     pub save: bool,
 }
 
-pub fn show(ui: &mut egui::Ui, name: &mut String, focus_name: &mut bool, error: &str) -> Actions {
+pub fn show(
+    ui: &mut egui::Ui,
+    name: &mut String,
+    focus_name: &mut bool,
+    storage: &mut super::Storage,
+    error: &str,
+) -> Actions {
     let colors = crate::theme::palette(ui.ctx());
     let mut actions = Actions::default();
     ui.set_width(480.0);
@@ -90,6 +96,16 @@ pub fn show(ui: &mut egui::Ui, name: &mut String, focus_name: &mut bool, error: 
                 .wrap(),
             );
         }
+        ui.add_space(13.0);
+        ui.label(RichText::new("Storage").size(11.0));
+        if let Some(selected) = super::workspace_storage::picker(ui, *storage, true) {
+            *storage = selected;
+        }
+        ui.label(
+            RichText::new(super::workspace_storage::description(*storage))
+                .size(10.5)
+                .color(colors.muted),
+        );
         ui.add_space(13.0);
         Frame::new()
             .fill(mix(colors.bg, colors.card, 0.7))

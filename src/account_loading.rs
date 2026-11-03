@@ -1,7 +1,7 @@
 //! Fully validate an account's datasets before exposing any of them to the UI.
 use super::{
     filter_preferences::Preferences,
-    workspace_accounts::{Link, Registry},
+    workspace_accounts::{Link, Registry, Storage},
 };
 use mongodb::{
     bson::{Document, doc, oid::ObjectId},
@@ -85,6 +85,9 @@ impl Loaded {
         };
         let mut ordered = ids.clone();
         for link in &links {
+            if link.storage != Storage::Mongo {
+                continue;
+            }
             if link.username == username
                 && link.registered
                 && !link.synced
@@ -105,7 +108,8 @@ impl Loaded {
                 ordered.push(link.workspace_id.clone());
             }
         }
-        let mut combined = Workspace::empty();
+        let (mut combined, mut selected_links) =
+            local_workspaces(cached.as_ref(), &links, username)?;
         let mut reserved = HashSet::new();
         let mut next_id = cached.as_ref().map_or(1, |state| state.next_id);
         if let Some(state) = &cached {
@@ -116,7 +120,7 @@ impl Loaded {
         for link in &links {
             reserved.extend(link.id_map.values().copied());
         }
-        let mut selected_links = vec![];
+        ordered.retain(|id| !selected_links.iter().any(|link| &link.workspace_id == id));
         for id in ordered {
             let known = links
                 .iter()
@@ -152,6 +156,7 @@ impl Loaded {
                 (
                     state,
                     Link {
+                        storage: crate::workspace_accounts::Storage::Mongo,
                         local_id,
                         username: username.into(),
                         workspace_id: id,
@@ -166,6 +171,17 @@ impl Loaded {
             };
             append(&mut combined, state)?;
             selected_links.push(link);
+        }
+        if let Some(cached) = &cached {
+            let order: std::collections::HashMap<_, _> = cached
+                .teamspaces
+                .iter()
+                .enumerate()
+                .map(|(position, team)| (team.id, position))
+                .collect();
+            combined
+                .teamspaces
+                .sort_by_key(|team| order.get(&team.id).copied().unwrap_or(usize::MAX));
         }
         combined.next_id = combined.next_id.max(next_id);
         combined.validate()?;
@@ -237,6 +253,31 @@ fn workspace_ids(client: &Client, username: &str) -> Result<Vec<String>, String>
     }
     Ok(ids)
 }
+fn local_workspaces(
+    cached: Option<&Workspace>,
+    links: &[Link],
+    username: &str,
+) -> Result<(Workspace, Vec<Link>), String> {
+    let mut combined = Workspace::empty();
+    let mut selected = vec![];
+    for link in links
+        .iter()
+        .filter(|link| link.username == username && link.storage != Storage::Mongo)
+    {
+        // Creation prepares a link before saving content. A failed save leaves no workspace to restore.
+        if link.storage == Storage::Local
+            && !cached
+                .is_some_and(|state| state.teamspaces.iter().any(|team| team.id == link.local_id))
+        {
+            continue;
+        }
+        let state = cached.ok_or("Local workspace data is missing.")?;
+        append(&mut combined, owned_scope(state, link.local_id)?)?;
+        selected.push(link.clone());
+    }
+    Ok((combined, selected))
+}
+
 fn owned_scope(state: &Workspace, local_id: u64) -> Result<Workspace, String> {
     let team = state
         .teamspaces
@@ -279,6 +320,64 @@ fn append(combined: &mut Workspace, state: Workspace) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn sign_in_retains_device_only_workspaces_and_pending_moves_with_original_ids() {
+        let dir =
+            std::env::temp_dir().join(format!("tackle-local-sign-in-{}", ObjectId::new().to_hex()));
+        let base = Repository::new(dir.join("workspace.json"));
+        let mut state = Workspace::demo();
+        state.issues[0]
+            .pictures
+            .push(tackle::pictures::Picture::from_rgba(1, 1, &[9, 8, 7, 255]).unwrap());
+        let id = state.teamspaces[0].id;
+        let loaded = Loaded::for_test(&base, "alice", state.clone()).unwrap();
+        let mut registry = loaded.registry;
+        registry
+            .prepare(&loaded.repo, id, "alice", Storage::Local)
+            .unwrap();
+        let cached = Loaded::cached(&base, "alice").unwrap();
+        assert_eq!(cached.registry.storage(id), Storage::Local);
+        let links = Registry::read_links(&loaded.repo).unwrap();
+        let (retained, selected) = local_workspaces(Some(&cached.state), &links, "alice").unwrap();
+        assert_eq!(
+            serde_json::to_value(&retained).unwrap(),
+            serde_json::to_value(&state).unwrap()
+        );
+        assert_eq!(selected.len(), 1);
+        assert!(
+            local_workspaces(Some(&cached.state), &links, "bob")
+                .unwrap()
+                .0
+                .teamspaces
+                .is_empty()
+        );
+        registry
+            .set_storage(&loaded.repo, id, Storage::Mongo)
+            .unwrap();
+        registry
+            .set_storage(&loaded.repo, id, Storage::MovingToLocal)
+            .unwrap();
+        let links = Registry::read_links(&loaded.repo).unwrap();
+        let (retained, selected) = local_workspaces(Some(&cached.state), &links, "alice").unwrap();
+        assert_eq!(
+            serde_json::to_value(retained).unwrap(),
+            serde_json::to_value(state).unwrap()
+        );
+        assert_eq!(selected[0].storage, Storage::MovingToLocal);
+        // An orphan link from a failed creation does not block future sign-ins.
+        registry
+            .prepare(&loaded.repo, 9999, "alice", Storage::Local)
+            .unwrap();
+        let links = Registry::read_links(&loaded.repo).unwrap();
+        assert_eq!(
+            local_workspaces(Some(&cached.state), &links, "alice")
+                .unwrap()
+                .1
+                .len(),
+            1
+        );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
     #[test]
     fn account_paths_cannot_escape_and_malformed_caches_are_preserved() {
         let dir =

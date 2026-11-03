@@ -10,6 +10,12 @@ pub enum Action {
     Delete(u64),
     DeleteProject(u64),
     Create,
+    Storage(super::Storage),
+}
+pub struct StorageControl {
+    pub mode: super::Storage,
+    pub shareable: bool,
+    pub busy: bool,
 }
 #[derive(Default)]
 pub struct Confirmation {
@@ -49,7 +55,7 @@ pub fn show(
     writable: bool,
     message: &str,
     collaborators: &mut super::collaborators::Form,
-    shareable: bool,
+    storage: StorageControl,
 ) -> Option<Action> {
     let colors = crate::theme::palette(ui.ctx());
     let mut action = None;
@@ -180,16 +186,34 @@ pub fn show(
                         });
                         return;
                     }
-                    section_heading(ui, "Add Collaborators");
-                    ui.add_space(12.0);
                     card(colors).show(ui, |ui| {
                         ui.set_width(ui.available_width());
-                        if let Some(change) = collaborators.show(ui, current, writable && shareable)
-                        {
-                            action = Some(Action::Collaborators(change));
+                        setting_row(ui, "Workspace storage", None,
+                            super::workspace_storage::description(storage.mode), 166.0, |ui| {
+                                ui.add_enabled_ui(writable && !storage.busy, |ui| {
+                                    if let Some(mode) = super::workspace_storage::picker(ui, storage.mode, storage.mode != super::Storage::Mongo || collaborators.is_owner() == Some(true)) {
+                                        action = Some(Action::Storage(mode));
+                                    }
+                                });
+                            });
+                        if storage.mode != super::Storage::Local {
+                            ui.add_space(10.0);
+                            ui.label(RichText::new("Moving to Local requires the owner's confirmation and permanently deletes the cloud workspace for everyone.")
+                                .size(10.5).color(colors.muted));
                         }
                     });
                     ui.add_space(22.0);
+                    if storage.mode == super::Storage::Mongo {
+                        section_heading(ui, "Add Collaborators");
+                        ui.add_space(12.0);
+                        card(colors).show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            if let Some(change) = collaborators.show(ui, current, writable && storage.shareable) {
+                                action = Some(Action::Collaborators(change));
+                            }
+                        });
+                        ui.add_space(22.0);
+                    }
                     section_heading(ui, "Manage Projects");
                     ui.add_space(12.0);
                     card(colors).show(ui, |ui| {
@@ -264,13 +288,15 @@ pub fn show(
                             None,
                             if collaborators.is_owner() == Some(false) {
                                 "Only the workspace owner can permanently delete this workspace."
+                            } else if storage.mode == super::Storage::Local {
+                                "Permanently removes this workspace from this computer."
                             } else {
                                 "Permanently removes all workspace data from MongoDB and this Mac."
                             },
                             156.0,
                             |ui| {
                                 let response = ui.add_enabled(
-                                    writable && collaborators.is_owner() != Some(false),
+                                    writable && storage.mode != super::Storage::MovingToLocal && collaborators.is_owner() != Some(false),
                                     egui::Button::new(
                                         RichText::new("Delete workspace…")
                                             .size(10.5)
@@ -297,6 +323,23 @@ pub fn show(
                 });
         });
     action
+}
+
+pub fn local_storage_confirmation(
+    ui: &mut egui::Ui,
+    state: &Workspace,
+    id: u64,
+    typed: &mut String,
+    focus: &mut bool,
+    error: &str,
+    busy: bool,
+) -> Confirmation {
+    confirm_delete(ui, Deletion {
+        kind: "cloud workspace",
+        name: state.teamspaces.iter().find(|team| team.id == id).map(|team| team.name.as_str()),
+        busy,
+        impact: "Keep this computer's current workspace in Local storage. Permanently delete its MongoDB database and revoke access for everyone. Other devices remove cached copies when they reconnect. Remove linked caches and managed backup contents on this computer. No backup is created. This cannot be undone.".into(),
+    }, typed, focus, error)
 }
 
 pub fn confirmation(

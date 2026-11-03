@@ -34,8 +34,10 @@ mod workspace_deletion;
 mod workspace_identity;
 mod workspace_lifecycle;
 mod workspace_members;
+mod workspace_storage;
 mod workspace_switcher;
 use design::{Icon, icon, icon_button, mix, pill};
+use workspace_accounts::Storage;
 
 use tackle::{
     model::{Issue, IssueFilter, Priority, Status, Workspace},
@@ -80,7 +82,13 @@ enum Dialog {
         confirmation: String,
         focus_name: bool,
     },
+    LocalizeWorkspace {
+        id: u64,
+        confirmation: String,
+        focus_name: bool,
+    },
     Teamspace {
+        storage: Storage,
         name: String,
         focus_name: bool,
     },
@@ -332,6 +340,7 @@ impl Tackle {
                 | Ok("cycle-dropdown")
                 | Ok("estimate-dropdown") => app.new_issue(Status::Backlog),
                 Ok("teamspace") => app.show_dialog(Dialog::Teamspace {
+                    storage: Storage::Local,
                     name: String::new(),
                     focus_name: true,
                 }),
@@ -376,6 +385,20 @@ impl Tackle {
                     app.view = View::Settings;
                 }
                 Ok("sign-in") | Ok("create-user") => app.log_out(&cc.egui_ctx),
+                Ok(scene @ ("storage-mongo" | "storage-local-confirm")) => {
+                    app.view = View::Settings;
+                    app.auth.username = Some("preview".into());
+                    app.workspace_accounts =
+                        workspace_accounts::Registry::preview(app.teamspace, "preview");
+                    app.collaborators = collaborators::Form::preview(app.teamspace, false);
+                    if scene == "storage-local-confirm" {
+                        app.show_dialog(Dialog::LocalizeWorkspace {
+                            id: app.teamspace,
+                            confirmation: String::new(),
+                            focus_name: true,
+                        });
+                    }
+                }
                 Ok(scene @ ("collaborators" | "collaborators-error")) => {
                     app.view = View::Settings;
                     app.auth.username = Some("preview".into());
@@ -477,7 +500,7 @@ impl Tackle {
         }
         Ok(())
     }
-    fn create_workspace(&mut self, name: &str) -> Result<(), String> {
+    fn create_workspace(&mut self, name: &str, storage: Storage) -> Result<(), String> {
         let username = self
             .auth
             .username
@@ -489,7 +512,8 @@ impl Tackle {
         if self.storage_blocked {
             return Err("Storage is unavailable. Your existing file has been preserved.".into());
         }
-        self.workspace_accounts.prepare(&self.repo, id, &username)?;
+        self.workspace_accounts
+            .prepare(&self.repo, id, &username, storage)?;
         self.commit(|state| {
             state.add_teamspace(name)?;
             Ok(())
@@ -509,6 +533,7 @@ impl Tackle {
     fn new_issue(&mut self, status: Status) {
         if self.teamspace == 0 {
             self.show_dialog(Dialog::Teamspace {
+                storage: Storage::Local,
                 name: String::new(),
                 focus_name: true,
             });
@@ -886,6 +911,11 @@ impl Tackle {
             workspace_id.as_deref(),
             ui.ctx(),
         );
+        let storage_control = settings::StorageControl {
+            mode: self.workspace_accounts.storage(self.teamspace),
+            shareable: workspace_id.is_some(),
+            busy: self.workspace_accounts.busy() || self.collaborators.busy(),
+        };
         match settings::show(
             ui,
             &self.state,
@@ -893,8 +923,21 @@ impl Tackle {
             !self.storage_blocked,
             &self.settings_message,
             &mut self.collaborators,
-            workspace_id.is_some(),
+            storage_control,
         ) {
+            Some(settings::Action::Storage(Storage::Local)) => {
+                self.show_dialog(Dialog::LocalizeWorkspace {
+                    id: self.teamspace,
+                    confirmation: String::new(),
+                    focus_name: true,
+                })
+            }
+            Some(settings::Action::Storage(Storage::Mongo)) => {
+                if let Err(error) = self.enable_workspace_sync() {
+                    self.error = error;
+                }
+            }
+            Some(settings::Action::Storage(Storage::MovingToLocal)) => {}
             Some(settings::Action::Collaborators(action)) => {
                 if let (Some(username), Some(workspace_id)) =
                     (self.auth.username.clone(), workspace_id)
@@ -922,6 +965,7 @@ impl Tackle {
             }),
             Some(settings::Action::Shortcuts) => self.show_dialog(Dialog::Shortcuts),
             Some(settings::Action::Create) => self.show_dialog(Dialog::Teamspace {
+                storage: Storage::Local,
                 name: String::new(),
                 focus_name: true,
             }),
@@ -997,6 +1041,7 @@ impl Tackle {
                             }
                             Some(workspace_switcher::Action::Create) => {
                                 self.show_dialog(Dialog::Teamspace {
+                                    storage: Storage::Local,
                                     name: String::new(),
                                     focus_name: true,
                                 })
@@ -1074,6 +1119,7 @@ impl Tackle {
                                 if icon_button(ui, Icon::Plus, "Create project").clicked() {
                                     if self.teamspace == 0 {
                                         self.show_dialog(Dialog::Teamspace {
+                                            storage: Storage::Local,
                                             name: String::new(),
                                             focus_name: true,
                                         });
@@ -1290,6 +1336,7 @@ impl Tackle {
                         if action.clicked() {
                             if self.teamspace == 0 {
                                 self.show_dialog(Dialog::Teamspace {
+                                    storage: Storage::Local,
                                     name: String::new(),
                                     focus_name: true,
                                 });
@@ -1590,6 +1637,7 @@ impl Tackle {
             Dialog::EditProject { .. } => 560.0,
             Dialog::Shortcuts => 680.0,
             Dialog::Teamspace { .. }
+            | Dialog::LocalizeWorkspace { .. }
             | Dialog::DeleteWorkspace { .. }
             | Dialog::DeleteProject { .. } => 480.0,
         };
@@ -1647,6 +1695,23 @@ impl Tackle {
                         close |= actions.close;
                         save |= actions.delete;
                     }
+                    Dialog::LocalizeWorkspace {
+                        id,
+                        confirmation,
+                        focus_name,
+                    } => {
+                        let actions = settings::local_storage_confirmation(
+                            ui,
+                            &self.state,
+                            *id,
+                            confirmation,
+                            focus_name,
+                            &self.dialog_error,
+                            self.workspace_deletion.busy(),
+                        );
+                        close |= actions.close;
+                        save |= actions.delete;
+                    }
                     Dialog::DeleteWorkspace {
                         id,
                         confirmation,
@@ -1664,9 +1729,18 @@ impl Tackle {
                         close |= actions.close;
                         save |= actions.delete;
                     }
-                    Dialog::Teamspace { name, focus_name } => {
-                        let actions =
-                            teamspace_editor::show(ui, name, focus_name, &self.dialog_error);
+                    Dialog::Teamspace {
+                        name,
+                        focus_name,
+                        storage,
+                    } => {
+                        let actions = teamspace_editor::show(
+                            ui,
+                            name,
+                            focus_name,
+                            storage,
+                            &self.dialog_error,
+                        );
                         close |= actions.close;
                         save |= actions.save;
                     }
@@ -1769,7 +1843,10 @@ impl Tackle {
                 Dialog::DeleteWorkspace {
                     id, confirmation, ..
                 } => self.delete_workspace(*id, confirmation, ctx),
-                Dialog::Teamspace { name, .. } => self.create_workspace(name),
+                Dialog::LocalizeWorkspace {
+                    id, confirmation, ..
+                } => self.move_workspace_local(*id, confirmation, ctx),
+                Dialog::Teamspace { name, storage, .. } => self.create_workspace(name, *storage),
                 Dialog::Project {
                     name,
                     key,
@@ -1824,10 +1901,22 @@ impl Tackle {
                 Ok(workspace_deletion::Event::Deleted(request)) => {
                     match self.reload_after_workspace_deletion(ctx) {
                         Ok(()) => {
-                            self.settings_message = format!(
-                                "Permanently deleted “{}”. No backup was created.",
-                                request.name
-                            )
+                            self.settings_message = if self
+                                .state
+                                .teamspaces
+                                .iter()
+                                .any(|team| team.id == request.local_id)
+                            {
+                                format!(
+                                    "“{}” is now stored only on this computer. Its MongoDB database was permanently deleted and shared access revoked.",
+                                    request.name
+                                )
+                            } else {
+                                format!(
+                                    "Permanently deleted “{}”. No backup was created.",
+                                    request.name
+                                )
+                            }
                         }
                         Err(error) => {
                             self.storage_blocked = true;
@@ -1889,6 +1978,7 @@ impl Tackle {
                 )
             }) {
                 self.show_dialog(Dialog::Teamspace {
+                    storage: Storage::Local,
                     name: String::new(),
                     focus_name: true,
                 });

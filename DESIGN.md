@@ -480,6 +480,24 @@ the visible workspace, drafts, navigation, and filters. A failed remote load kee
 the welcome screen open without exposing a previous account's data. Local caches
 and saved view preferences are isolated by account.
 
+### Workspace storage
+
+The create-workspace dialog has a draft Storage choice below the name: Local
+(default) and MongoDB. Reuse the appearance picker's compact outlined buttons,
+shared keyboard focus ring, and selected violet border, with 76-point minimum
+button widths and a 6-point gap. A muted description explains the selected mode.
+Cancel discards the choice; Create workspace persists it with the new workspace.
+
+Settings places Workspace storage in a bordered card after Appearance. Keep the
+166-point control region beside wrapped explanatory text at the minimum window
+size. Local has no collaborator section. MongoDB keeps the existing collaborator
+controls; moving to Local is disabled until owner access loads. Selecting MongoDB
+for a Local workspace queues its complete upload. Selecting Local for a MongoDB
+workspace opens the shared destructive modal with typed workspace-name
+confirmation, explicitly explaining permanent cloud deletion for everyone and
+retention of only this computer's current workspace. Disable controls while the
+worker runs; a failed/interrupted move shows pending guidance and can be retried.
+
 ### Workspace collaborators
 
 Settings places an Add Collaborators section below the Session card using
