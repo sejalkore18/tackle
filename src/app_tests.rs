@@ -3431,6 +3431,38 @@ fn workspace_creation_saves_unique_account_links_and_preserves_state_on_failure(
 }
 
 #[test]
+fn sidebar_shows_current_username_and_keeps_settings_reachable() {
+    let (mut app, ctx, dir) = fixture("sidebar_username");
+    for username in ["alice", "bob"] {
+        app.auth.username = Some(username.into());
+        let center = rendered_text_center(&mut app, &ctx, username);
+        assert!(center.x < 244.0, "Username should appear in the sidebar");
+        let caption = rendered_text_center(&mut app, &ctx, "Saved on this Mac");
+        let settings = ctx.read_response(Id::new("open_settings")).unwrap().rect;
+        assert!(center.y < settings.center().y);
+        assert!(caption.y > center.y && caption.y <= settings.bottom());
+    }
+    app.auth.username = Some("a_very_long_username_that_should_not_cover_settings".into());
+    for size in [Vec2::new(1000.0, 600.0), Vec2::new(1480.0, 940.0)] {
+        for _ in 0..3 {
+            let _ = ctx.run(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+                    ..Default::default()
+                },
+                |ctx| app.render(ctx),
+            );
+        }
+        let settings = ctx.read_response(Id::new("open_settings")).unwrap().rect;
+        assert!(settings.left() >= 0.0 && settings.right() <= 244.0);
+        assert!(settings.bottom() <= size.y);
+    }
+    click_control(&mut app, &ctx, Id::new("open_settings"));
+    assert!(app.view == View::Settings);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn switching_accounts_clears_all_visible_data_and_keeps_separate_local_files() {
     let (mut app, ctx, dir) = fixture("account_isolation");
     let legacy = std::fs::read(&app.repo.path).unwrap();

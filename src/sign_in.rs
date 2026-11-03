@@ -33,7 +33,7 @@ pub(super) fn show(
     );
     super::titlebar_drag(ui.ctx(), &drag);
 
-    let width = 416.0_f32.min(ui.available_width() - 48.0);
+    let width = 456.0_f32.min(ui.available_width() - 48.0);
     ui.add_space(((ui.available_height() - 470.0) / 2.0).max(16.0));
     let mut sign_in = false;
     ui.horizontal(|ui| {
@@ -78,7 +78,7 @@ pub(super) fn show(
                         username.request_focus();
                         draft.focused = true;
                     }
-                    ui.add_space(10.0);
+                    ui.add_space(16.0);
                     ui.label(RichText::new("Password").font(design::medium(12.0)));
                     let password = ui.add_sized(
                         [field_width, 40.0],
@@ -156,21 +156,7 @@ pub(super) fn show(
                                 .color(egui::Color32::LIGHT_RED),
                         );
                     }
-                    ui.add_space(12.0);
-                    ui.label(
-                        RichText::new("Sign in to your Tackle account.")
-                            .size(11.0)
-                            .color(MUTED),
-                    );
                 });
-            ui.add_space(14.0);
-            ui.with_layout(Layout::top_down(Align::Center), |ui| {
-                ui.label(
-                    RichText::new("Your workspace stays on this Mac.")
-                        .size(11.0)
-                        .color(MUTED),
-                );
-            });
         });
     });
     sign_in.then(|| {

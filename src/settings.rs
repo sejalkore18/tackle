@@ -232,7 +232,7 @@ pub fn show(
                             ui,
                             "Delete workspace",
                             None,
-                            "Includes projects, issues, and pictures. A backup is saved first.",
+                            "Includes projects, issues, and pictures.",
                             |ui| {
                                 let response = ui.add_enabled(
                                     writable,

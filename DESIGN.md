@@ -251,7 +251,10 @@ and description content where their existing components do.
 - Initial native viewport: 1280 × 800; minimum: 1000 × 600. These are viewport
   settings, distinct from logical layout dimensions after zoom.
 - Sidebar width: 244. Keep workspace switching and creation actions at the top,
-  navigation/projects in the middle, and personal workspace/settings at the bottom.
+  navigation/projects in the middle, and account identity/settings at the bottom.
+  Show the signed-in username and its uppercase initial in the avatar. Truncate
+  long usernames with a full-name tooltip, reserving room for the Settings button.
+  Leave 16 points between the workspace selector and the New issue/search row.
 - Shared header height: 48. Sidebar and main-content header baselines/borders align.
 - Toolbar height: 44, with 20-point horizontal inset. It holds view tabs, filters,
   issue count, and search without becoming another page heading.
@@ -397,7 +400,7 @@ thumbnail's display dimensions must not affect saved or copied data.
 Launch opens the remembered account's validated local cache when a saved session
 exists. Otherwise, launch and Settings → Log out open the standalone welcome page
 without the sidebar.
-Use the bundled mark, 24-point semibold heading, and centered 416-point dark card
+Use the bundled mark, 24-point semibold heading, and centered 456-point dark card
 with 28-point padding, fine border, and 14-point radius. Username and masked password
 fields are 40 points high. The violet Sign in action enables for nonblank fields.
 Create new user switches to the matching creation form; Back to sign in clears the

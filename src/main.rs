@@ -908,7 +908,7 @@ impl Tackle {
                             None => {}
                         }
 
-                        ui.add_space(8.0);
+                        ui.add_space(16.0);
                         ui.horizontal(|ui| {
                             if design::action_button(ui, Icon::Compose, "New issue", "N", 180.0)
                                 .clicked()
@@ -1034,14 +1034,28 @@ impl Tackle {
                         })
                         .show(ui, |ui| {
                             ui.horizontal(|ui| {
-                                personal_avatar(ui);
-                                ui.vertical(|ui| {
-                                    ui.spacing_mut().item_spacing.y = 0.0;
-                                    ui.label(RichText::new("Personal workspace").size(12.0));
-                                    ui.label(
-                                        RichText::new("Saved on this Mac").size(10.5).color(SUBTLE),
-                                    );
-                                });
+                                let username = self.auth.username.as_deref().unwrap_or("You");
+                                personal_avatar(ui, username);
+                                let text_width =
+                                    (ui.available_width() - 25.0 - ui.spacing().item_spacing.x)
+                                        .max(0.0);
+                                ui.allocate_ui_with_layout(
+                                    Vec2::new(text_width, 28.0),
+                                    Layout::top_down(Align::Min),
+                                    |ui| {
+                                        ui.spacing_mut().item_spacing.y = 0.0;
+                                        ui.add(
+                                            egui::Label::new(RichText::new(username).size(12.0))
+                                                .truncate(),
+                                        )
+                                        .on_hover_text(username);
+                                        ui.label(
+                                            RichText::new("Saved on this Mac")
+                                                .size(10.5)
+                                                .color(SUBTLE),
+                                        );
+                                    },
+                                );
                                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                     if settings::button(ui, self.view == View::Settings) {
                                         self.view = View::Settings;
@@ -2647,7 +2661,7 @@ fn avatar(ui: &mut egui::Ui, name: &str, size: f32) {
     }
     response.on_hover_text(if name.is_empty() { "Unassigned" } else { name });
 }
-fn personal_avatar(ui: &mut egui::Ui) {
+fn personal_avatar(ui: &mut egui::Ui, username: &str) {
     let (r, _) = ui.allocate_exact_size(Vec2::splat(28.0), egui::Sense::hover());
     design::gradient(
         ui.painter(),
@@ -2659,7 +2673,7 @@ fn personal_avatar(ui: &mut egui::Ui) {
     ui.painter().text(
         r.center(),
         Align2::CENTER_CENTER,
-        "Y",
+        username.chars().next().unwrap_or('Y').to_uppercase(),
         FontId::proportional(12.0),
         TEXT,
     );
