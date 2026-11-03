@@ -652,6 +652,7 @@ mod identity_tests {
                 .unwrap();
         assert_ne!(imported.teamspaces[0].id, team);
         let mut link = Link {
+            storage: crate::workspace_accounts::Storage::Mongo,
             local_id: imported.teamspaces[0].id,
             username: "bob".into(),
             workspace_id: "012345678901234567890123".into(),

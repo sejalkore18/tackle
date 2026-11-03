@@ -1,0 +1,158 @@
+//! Workspace storage controls; persistence and remote work stay with the coordinator.
+use super::workspace_accounts::Storage;
+use eframe::egui::{self, Id, RichText, Stroke, Vec2};
+
+pub(super) fn picker(ui: &mut egui::Ui, selected: Storage, allow_local: bool) -> Option<Storage> {
+    let colors = crate::theme::palette(ui.ctx());
+    let mut choice = None;
+    ui.allocate_ui_with_layout(
+        Vec2::new(158.0, 30.0),
+        egui::Layout::left_to_right(egui::Align::Center),
+        |ui| {
+            ui.spacing_mut().item_spacing.x = 6.0;
+            for (mode, label, key) in [
+                (Storage::Local, "Local", "local"),
+                (Storage::Mongo, "MongoDB", "mongo"),
+            ] {
+                let active = selected == mode
+                    || (selected == Storage::MovingToLocal && mode == Storage::Mongo);
+                let response = ui
+                    .push_id(("workspace_storage", key), |ui| {
+                        ui.add_enabled(
+                            mode != Storage::Local || allow_local,
+                            egui::Button::new(RichText::new(label).size(11.0))
+                                .fill(colors.card)
+                                .stroke(Stroke::new(
+                                    1.0_f32,
+                                    if active { colors.accent } else { colors.border },
+                                ))
+                                .min_size(Vec2::new(76.0, 30.0)),
+                        )
+                    })
+                    .inner;
+                ui.interact(
+                    response.rect,
+                    Id::new(("workspace_storage", key)),
+                    egui::Sense::hover(),
+                );
+                if mode == Storage::Local && !allow_local {
+                    response.clone().on_disabled_hover_text(
+                        "Only the owner can move this workspace to Local after access has loaded.",
+                    );
+                }
+                crate::keyboard::focus(ui, &response);
+                response.widget_info(|| {
+                    egui::WidgetInfo::selected(
+                        egui::WidgetType::RadioButton,
+                        ui.is_enabled(),
+                        active,
+                        label,
+                    )
+                });
+                if response.clicked() && (!active || selected == Storage::MovingToLocal) {
+                    choice = Some(mode);
+                }
+            }
+        },
+    );
+    choice
+}
+
+pub(super) fn description(storage: Storage) -> &'static str {
+    match storage {
+        Storage::Local => "Stored only on this computer. Workspace data is never uploaded.",
+        Storage::Mongo => {
+            "Saved on this computer and synced to MongoDB. Sign in to refresh other devices."
+        }
+        Storage::MovingToLocal => {
+            "Cloud deletion is pending. Choose Local to retry the confirmed move."
+        }
+    }
+}
+
+impl super::Tackle {
+    pub(super) fn enable_workspace_sync(&mut self) -> Result<(), String> {
+        self.check_storage_change(false)?;
+        let username = self
+            .auth
+            .username
+            .as_deref()
+            .ok_or("Sign in before changing workspace storage.")?;
+        if self.workspace_accounts.storage(self.teamspace) != Storage::Local {
+            return Err("Finish the pending move to Local before enabling sync.".into());
+        }
+        if super::workspace_accounts::Registry::read_links(&self.repo)?
+            .iter()
+            .any(|link| link.local_id == self.teamspace)
+        {
+            self.workspace_accounts
+                .set_storage(&self.repo, self.teamspace, Storage::Mongo)?;
+        } else {
+            self.workspace_accounts.prepare(
+                &self.repo,
+                self.teamspace,
+                username,
+                Storage::Mongo,
+            )?;
+        }
+        self.settings_message = "MongoDB storage selected. The complete workspace will upload; failed uploads remain saved locally and pending.".into();
+        Ok(())
+    }
+
+    pub(super) fn move_workspace_local(
+        &mut self,
+        id: u64,
+        confirmation: &str,
+        ctx: &egui::Context,
+    ) -> Result<(), String> {
+        self.check_storage_change(self.workspace_accounts.storage(id) == Storage::MovingToLocal)?;
+        let team = self
+            .state
+            .teamspaces
+            .iter()
+            .find(|team| team.id == id)
+            .ok_or("This workspace no longer exists.")?;
+        if confirmation.trim() != team.name {
+            return Err("Type the workspace name exactly to confirm the move to Local.".into());
+        }
+        match self.workspace_accounts.storage(id) {
+            Storage::Local => return Ok(()),
+            Storage::Mongo => {
+                if self.collaborators.is_owner() != Some(true) {
+                    return Err("Only the workspace owner can move it to Local. Wait for workspace access to load and retry.".into());
+                }
+                self.workspace_accounts
+                    .set_storage(&self.repo, id, Storage::MovingToLocal)?;
+            }
+            Storage::MovingToLocal => {}
+        }
+        self.delete_workspace(id, confirmation, ctx)
+    }
+
+    fn check_storage_change(&self, resuming: bool) -> Result<(), String> {
+        if self.storage_blocked {
+            return Err(
+                "Storage is unavailable. Existing workspace files have been preserved.".into(),
+            );
+        }
+        if !resuming {
+            self.reject_deleted_workspace_edits()?;
+        }
+        if self.workspace_accounts.busy()
+            || self.workspace_deletion.busy()
+            || self.collaborators.busy()
+        {
+            return Err("Wait for the workspace operation to finish and retry.".into());
+        }
+        let saved = self
+            .repo
+            .load()?
+            .ok_or("Saved workspace data is missing.")?;
+        if serde_json::to_value(&saved).map_err(|e| e.to_string())?
+            != serde_json::to_value(&self.state).map_err(|e| e.to_string())?
+        {
+            return Err("The saved workspace changed in another app instance. Reopen Tackle before changing storage.".into());
+        }
+        Ok(())
+    }
+}

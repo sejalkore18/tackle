@@ -32,6 +32,9 @@ pub(super) struct Form {
     pub test_members: Option<Members>,
 }
 impl Form {
+    pub fn busy(&self) -> bool {
+        self.pending.is_some()
+    }
     pub fn is_owner(&self) -> Option<bool> {
         self.members
             .as_ref()

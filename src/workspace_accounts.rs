@@ -4,8 +4,20 @@ use mongodb::bson::{Document, doc, oid::ObjectId};
 use serde::{Deserialize, Serialize};
 use tackle::{model::Workspace, storage::Repository};
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum Storage {
+    Local,
+    #[default]
+    Mongo,
+    // Durable intent: retain this device's current data when deletion cleanup resumes.
+    MovingToLocal,
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 pub(super) struct Link {
+    #[serde(default)]
+    pub storage: Storage,
     pub local_id: u64,
     pub username: String,
     pub workspace_id: String,
@@ -84,6 +96,7 @@ impl Registry {
     #[cfg(feature = "snapshots")]
     pub fn preview(local_id: u64, username: &str) -> Self {
         Self::from_links(vec![Link {
+            storage: Storage::Mongo,
             local_id,
             username: username.into(),
             workspace_id: ObjectId::new().to_hex(),
@@ -98,18 +111,24 @@ impl Registry {
     pub fn shareable_id(&self, local_id: u64, username: &str) -> Option<&str> {
         self.links
             .iter()
-            .find(|link| link.local_id == local_id && link.username == username && link.registered)
+            .find(|link| {
+                link.storage == Storage::Mongo
+                    && link.local_id == local_id
+                    && link.username == username
+                    && link.registered
+            })
             .map(|link| link.workspace_id.as_str())
     }
     pub fn remote_id(&self, local_id: u64) -> Option<&str> {
         self.links
             .iter()
-            .find(|link| link.local_id == local_id)
+            .find(|link| link.local_id == local_id && link.storage != Storage::Local)
             .map(|link| link.workspace_id.as_str())
     }
     pub fn remote_ids(&self) -> Vec<String> {
         self.links
             .iter()
+            .filter(|link| link.storage != Storage::Local)
             .map(|link| link.workspace_id.clone())
             .collect()
     }
@@ -126,6 +145,51 @@ impl Registry {
             ..Default::default()
         }
     }
+    pub fn storage(&self, local_id: u64) -> Storage {
+        self.links
+            .iter()
+            .find(|link| link.local_id == local_id)
+            .map_or(Storage::Local, |link| link.storage)
+    }
+    pub fn set_storage(
+        &mut self,
+        repo: &Repository,
+        local_id: u64,
+        storage: Storage,
+    ) -> Result<(), String> {
+        if let Some(error) = &self.blocked {
+            return Err(error.clone());
+        }
+        if self.busy() {
+            return Err("Wait for workspace sync to finish and retry.".into());
+        }
+        let mut next = self.links.clone();
+        let link = next
+            .iter_mut()
+            .find(|link| link.local_id == local_id)
+            .ok_or("The workspace storage record is missing.")?;
+        if link.storage == storage {
+            return Ok(());
+        }
+        match (link.storage, storage) {
+            (Storage::Local, Storage::Mongo) => {
+                // A new remote identity can never revive a permanently deleted database.
+                link.workspace_id = ObjectId::new().to_hex();
+                link.registered = false;
+                link.synced = false;
+                link.id_map.clear();
+                link.remote_next_id = 0;
+                link.remote_revision = None;
+            }
+            (Storage::Mongo, Storage::MovingToLocal) => {}
+            _ => return Err("This workspace storage change is not available.".into()),
+        }
+        link.storage = storage;
+        repo.save_workspace_links(&next)?;
+        self.links = next;
+        self.failed = false;
+        Ok(())
+    }
     pub fn prepare_change(
         &mut self,
         repo: &Repository,
@@ -137,6 +201,9 @@ impl Registry {
         }
         let mut next = self.links.clone();
         for link in &mut next {
+            if link.storage != Storage::Mongo {
+                continue;
+            }
             if super::workspace_identity::same_scope(before, state, link.local_id) {
                 continue;
             }
@@ -153,6 +220,7 @@ impl Registry {
         repo: &Repository,
         local_id: u64,
         username: &str,
+        storage: Storage,
     ) -> Result<(), String> {
         if let Some(error) = &self.blocked {
             return Err(error.clone());
@@ -167,6 +235,7 @@ impl Registry {
             }
         };
         next.push(Link {
+            storage,
             local_id,
             username: username.into(),
             workspace_id,
@@ -253,7 +322,8 @@ impl Registry {
             .links
             .iter()
             .find(|link| {
-                !link.synced
+                link.storage == Storage::Mongo
+                    && !link.synced
                     && Some(link.username.as_str()) == username
                     && (link.registered
                         || state.teamspaces.iter().any(|team| team.id == link.local_id))
@@ -365,10 +435,14 @@ mod tests {
         repo.save(&state).unwrap();
         let before = std::fs::read(&repo.path).unwrap();
         let mut registry = Registry::load(&repo);
-        registry.prepare(&repo, id, "alice").unwrap();
+        registry
+            .prepare(&repo, id, "alice", Storage::Mongo)
+            .unwrap();
         let first_id = registry.links[0].workspace_id.clone();
         let second = state.add_teamspace("Second").unwrap();
-        registry.prepare(&repo, second, "alice").unwrap();
+        registry
+            .prepare(&repo, second, "alice", Storage::Mongo)
+            .unwrap();
         assert_ne!(first_id, registry.links[1].workspace_id);
         let mut registry = Registry::load(&repo);
         assert_eq!(first_id, registry.links[0].workspace_id);
@@ -403,11 +477,11 @@ mod tests {
         let path = repo.path.with_file_name("workspace-links.json");
         std::fs::write(&path, b"bad json").unwrap();
         let mut registry = Registry::load(&repo);
-        assert!(registry.prepare(&repo, 1, "alice").is_err());
+        assert!(registry.prepare(&repo, 1, "alice", Storage::Mongo).is_err());
         assert_eq!(std::fs::read(&path).unwrap(), b"bad json");
         std::fs::remove_file(path).unwrap();
         let mut registry = Registry::load(&repo);
-        registry.prepare(&repo, 1, "alice").unwrap();
+        registry.prepare(&repo, 1, "alice", Storage::Mongo).unwrap();
         registry.update(
             &repo,
             &Workspace::empty(),
@@ -425,7 +499,9 @@ mod tests {
         repo.save(&state).unwrap();
         let ctx = eframe::egui::Context::default();
         let mut registry = Registry::load(&repo);
-        registry.prepare(&repo, id, "alice").unwrap();
+        registry
+            .prepare(&repo, id, "alice", Storage::Mongo)
+            .unwrap();
         registry.update(&repo, &state, Some("alice"), &ctx);
         state.teamspaces[0].name = "Newer name".into();
         repo.save(&state).unwrap();
@@ -444,7 +520,7 @@ mod tests {
         let state = Workspace::empty();
         repo.save(&state).unwrap();
         let mut registry = Registry::load(&repo);
-        registry.prepare(&repo, 1, "alice").unwrap();
+        registry.prepare(&repo, 1, "alice", Storage::Mongo).unwrap();
         registry.links[0].registered = true;
         let ctx = eframe::egui::Context::default();
         registry.update(&repo, &state, Some("alice"), &ctx);
@@ -462,8 +538,12 @@ mod tests {
         let second = before.add_teamspace("Unchanged shared workspace").unwrap();
         repo.save(&before).unwrap();
         let mut registry = Registry::load(&repo);
-        registry.prepare(&repo, first, "alice").unwrap();
-        registry.prepare(&repo, second, "alice").unwrap();
+        registry
+            .prepare(&repo, first, "alice", Storage::Mongo)
+            .unwrap();
+        registry
+            .prepare(&repo, second, "alice", Storage::Mongo)
+            .unwrap();
         for link in &mut registry.links {
             link.synced = true;
         }
@@ -484,6 +564,73 @@ mod tests {
                 .find(|link| link.local_id == second)
                 .unwrap()
                 .synced
+        );
+        std::fs::remove_dir_all(repo.path.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn local_workspaces_never_upload_and_promotion_captures_every_record() {
+        let repo = repo("local-promotion");
+        let before = Workspace::demo();
+        let id = before.teamspaces[0].id;
+        repo.save(&before).unwrap();
+        let mut registry = Registry::load(&repo);
+        registry
+            .prepare(&repo, id, "alice", Storage::Local)
+            .unwrap();
+        let mut after = before.clone();
+        after.issues[0].description = "Private local edits".into();
+        after.issues[0]
+            .pictures
+            .push(tackle::pictures::Picture::from_rgba(1, 1, &[1, 2, 3, 255]).unwrap());
+        registry.prepare_change(&repo, &before, &after).unwrap();
+        repo.save(&after).unwrap();
+        let ctx = eframe::egui::Context::default();
+        let mut registry = Registry::load(&repo);
+        registry.update(&repo, &after, Some("alice"), &ctx);
+        assert!(!registry.busy());
+        assert!(registry.remote_ids().is_empty());
+        assert!(registry.shareable_id(id, "alice").is_none());
+        let old_id = registry.links[0].workspace_id.clone();
+        registry.set_storage(&repo, id, Storage::Mongo).unwrap();
+        assert_ne!(old_id, registry.remote_id(id).unwrap());
+        assert!(
+            super::super::workspace_database::Snapshot::capture_link(&after, &registry.links[0])
+                .unwrap()
+                .is_some()
+        );
+        registry.update(&repo, &after, Some("alice"), &ctx);
+        assert!(registry.busy());
+        registry.update(&repo, &after, Some("alice"), &ctx);
+        assert!(Registry::read_links(&repo).unwrap()[0].synced);
+        assert_eq!(
+            serde_json::to_value(repo.load().unwrap().unwrap()).unwrap(),
+            serde_json::to_value(after).unwrap()
+        );
+        std::fs::remove_dir_all(repo.path.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn legacy_links_still_sync_and_failed_mode_save_preserves_the_choice() {
+        let repo = repo("storage-failure");
+        let state = Workspace::demo();
+        let id = state.teamspaces[0].id;
+        repo.save(&state).unwrap();
+        let legacy = serde_json::json!([{"local_id": id, "username": "alice", "workspace_id": ObjectId::new().to_hex(), "synced": true}]);
+        repo.save_workspace_links(&legacy).unwrap();
+        let mut registry = Registry::load(&repo);
+        assert_eq!(registry.storage(id), Storage::Mongo);
+        let saved = std::fs::read(repo.path.with_file_name("workspace-links.json")).unwrap();
+        std::fs::create_dir(repo.path.with_file_name("workspace-links.json.tmp")).unwrap();
+        assert!(
+            registry
+                .set_storage(&repo, id, Storage::MovingToLocal)
+                .is_err()
+        );
+        assert_eq!(registry.storage(id), Storage::Mongo);
+        assert_eq!(
+            std::fs::read(repo.path.with_file_name("workspace-links.json")).unwrap(),
+            saved
         );
         std::fs::remove_dir_all(repo.path.parent().unwrap()).unwrap();
     }

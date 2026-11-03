@@ -935,6 +935,7 @@ fn save_dialog(app: &mut Tackle, ctx: &egui::Context) {
 fn dialog_flow_creates_teamspace_project_and_issue() {
     let (mut app, ctx, dir) = fixture("create_flow");
     app.show_dialog(Dialog::Teamspace {
+        storage: Storage::Local,
         name: "Product team".into(),
         focus_name: true,
     });
@@ -1956,7 +1957,7 @@ fn permanent_workspace_deletion_failure_keeps_saved_data_and_can_be_retried() {
 #[test]
 fn deletion_receipts_prevent_another_instance_from_saving_stale_workspace_contents() {
     let (mut app, ctx, dir) = fixture("permanent_delete_stale_instance");
-    app.create_workspace("Shared").unwrap();
+    app.create_workspace("Shared", Storage::Mongo).unwrap();
     for _ in 0..4 {
         frame(&mut app, &ctx, vec![]);
     }
@@ -1995,6 +1996,7 @@ fn remembered_account_purges_pending_deleted_workspace_and_backups_without_netwo
     loaded
         .repo
         .save_workspace_links(&vec![workspace_accounts::Link {
+            storage: crate::workspace_accounts::Storage::Mongo,
             local_id: loaded.state.teamspaces[0].id,
             username: "receipt-user".into(),
             workspace_id: remote.clone(),
@@ -2032,6 +2034,7 @@ fn teamspace_editor_focuses_name_and_keeps_validation_in_the_dialog() {
     let (mut app, ctx, dir) = fixture("teamspace_validation");
     let count = app.state.teamspaces.len();
     app.show_dialog(Dialog::Teamspace {
+        storage: Storage::Local,
         name: String::new(),
         focus_name: true,
     });
@@ -3517,20 +3520,28 @@ fn workspace_creation_saves_unique_account_links_and_preserves_state_on_failure(
     let before_state = serde_json::to_value(&app.state).unwrap();
     let links = dir.join("workspace-links.json");
     std::fs::create_dir(&links).unwrap();
-    assert!(app.create_workspace("Cannot save links").is_err());
+    assert!(
+        app.create_workspace("Cannot save links", Storage::Mongo)
+            .is_err()
+    );
     assert_eq!(serde_json::to_value(&app.state).unwrap(), before_state);
     assert_eq!(std::fs::read(&app.repo.path).unwrap(), before_disk);
     std::fs::remove_dir(&links).unwrap();
     let original = dir.join("original.json");
     std::fs::rename(&app.repo.path, &original).unwrap();
     std::fs::create_dir(&app.repo.path).unwrap();
-    assert!(app.create_workspace("Cannot save workspace").is_err());
+    assert!(
+        app.create_workspace("Cannot save workspace", Storage::Mongo)
+            .is_err()
+    );
     assert_eq!(serde_json::to_value(&app.state).unwrap(), before_state);
     assert_eq!(std::fs::read(&original).unwrap(), before_disk);
     std::fs::remove_dir(&app.repo.path).unwrap();
     std::fs::rename(original, &app.repo.path).unwrap();
-    app.create_workspace("First linked workspace").unwrap();
-    app.create_workspace("Second linked workspace").unwrap();
+    app.create_workspace("First linked workspace", Storage::Mongo)
+        .unwrap();
+    app.create_workspace("Second linked workspace", Storage::Mongo)
+        .unwrap();
     frame(&mut app, &ctx, vec![]);
     frame(&mut app, &ctx, vec![]);
     frame(&mut app, &ctx, vec![]);
@@ -3544,7 +3555,10 @@ fn workspace_creation_saves_unique_account_links_and_preserves_state_on_failure(
             .all(|link| link["username"] == "test-user" && link["synced"] == true)
     );
     app.auth.username = None;
-    assert!(app.create_workspace("Not signed in").is_err());
+    assert!(
+        app.create_workspace("Not signed in", Storage::Mongo)
+            .is_err()
+    );
     std::fs::remove_dir_all(dir).unwrap();
 }
 
@@ -3603,7 +3617,8 @@ fn switching_accounts_clears_all_visible_data_and_keeps_separate_local_files() {
     assert!(app.view == View::Settings);
     assert_ne!(alice_path, bob_path);
     assert!(app.state.teamspaces.is_empty());
-    app.create_workspace("Bob workspace").unwrap();
+    app.create_workspace("Bob workspace", Storage::Mongo)
+        .unwrap();
     assert_eq!(app.state.teamspaces.len(), 1);
     assert_eq!(app.state.teamspaces[0].name, "Bob workspace");
     assert_eq!(
@@ -3649,7 +3664,8 @@ fn remembered_account_restores_without_sign_in_and_logout_survives_restart() {
     let loaded =
         account_loading::Loaded::for_test(&app.base_repo, "alice", Workspace::empty()).unwrap();
     app.finish_sign_in(loaded).unwrap();
-    app.create_workspace("Alice cached workspace").unwrap();
+    app.create_workspace("Alice cached workspace", Storage::Mongo)
+        .unwrap();
     let saved_path = app.repo.path.clone();
     app.clear_account(&ctx); // Simulate process exit without logging out.
     app.restore_session(&ctx);
@@ -3701,7 +3717,8 @@ fn invalid_cached_session_does_not_open_data_and_failed_logout_keeps_session_con
     let loaded =
         account_loading::Loaded::for_test(&app.base_repo, "alice", Workspace::empty()).unwrap();
     app.finish_sign_in(loaded).unwrap();
-    app.create_workspace("Alice workspace").unwrap();
+    app.create_workspace("Alice workspace", Storage::Mongo)
+        .unwrap();
     let account_path = app.repo.path.clone();
     let marker = dir.join("session.json");
     std::fs::remove_file(&marker).unwrap();
@@ -3730,7 +3747,8 @@ fn invalid_cached_session_does_not_open_data_and_failed_logout_keeps_session_con
 #[test]
 fn settings_adds_collaborators_and_typing_n_does_not_open_an_issue() {
     let (mut app, ctx, dir) = fixture("collaborators_settings");
-    app.create_workspace("Shared workspace").unwrap();
+    app.create_workspace("Shared workspace", Storage::Mongo)
+        .unwrap();
     frame(&mut app, &ctx, vec![]);
     frame(&mut app, &ctx, vec![]);
     app.view = View::Settings;
@@ -3759,7 +3777,8 @@ fn settings_adds_collaborators_and_typing_n_does_not_open_an_issue() {
 #[test]
 fn workspace_owner_removes_the_selected_collaborator_and_failed_removal_keeps_the_list() {
     let (mut app, ctx, dir) = fixture("collaborator_removal");
-    app.create_workspace("Shared workspace").unwrap();
+    app.create_workspace("Shared workspace", Storage::Mongo)
+        .unwrap();
     app.view = View::Settings;
     app.collaborators.test_members = Some(workspace_members::Members {
         owner: "test-user".into(),
@@ -3825,7 +3844,8 @@ fn workspace_owner_removes_the_selected_collaborator_and_failed_removal_keeps_th
 #[test]
 fn collaborator_list_hides_removal_for_non_owners_and_fits_small_windows() {
     let (mut app, ctx, dir) = fixture("collaborator_permissions");
-    app.create_workspace("Shared workspace").unwrap();
+    app.create_workspace("Shared workspace", Storage::Mongo)
+        .unwrap();
     app.view = View::Settings;
     app.collaborators.test_members = Some(workspace_members::Members {
         owner: "workspace-owner".into(),
@@ -4008,5 +4028,163 @@ fn appearance_picker_is_keyboard_reachable_and_fits_the_minimum_window() {
     let (restored, error) = theme::Appearance::load(&app.base_repo);
     assert!(error.is_none());
     assert!(restored.selected == theme::Theme::Light);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn local_workspace_storage_is_a_draft_choice_and_mongo_upload_is_explicit() {
+    let (mut app, ctx, dir) = fixture("local_storage_choice");
+    app.show_dialog(Dialog::Teamspace {
+        name: "Private workspace".into(),
+        focus_name: true,
+        storage: Storage::Local,
+    });
+    frame(&mut app, &ctx, vec![]);
+    press(&mut app, &ctx, egui::Key::Tab, egui::Modifiers::NONE);
+    press(&mut app, &ctx, egui::Key::Tab, egui::Modifiers::NONE);
+    press(&mut app, &ctx, egui::Key::Enter, egui::Modifiers::NONE);
+    assert!(matches!(
+        app.dialog,
+        Some(Dialog::Teamspace {
+            storage: Storage::Mongo,
+            ..
+        })
+    ));
+    assert!(app.workspace_accounts.remote_ids().is_empty());
+    click_control(&mut app, &ctx, Id::new(("workspace_storage", "local")));
+    save_dialog(&mut app, &ctx);
+    let id = app.teamspace;
+    for _ in 0..4 {
+        frame(&mut app, &ctx, vec![]);
+    }
+    assert_eq!(app.workspace_accounts.storage(id), Storage::Local);
+    assert!(!app.workspace_accounts.busy());
+    assert!(app.workspace_accounts.remote_ids().is_empty());
+    let project = app.state.projects[0].clone();
+    let issue = app.state.issues[0].clone();
+    app.view = View::Settings;
+    click_control(&mut app, &ctx, Id::new(("workspace_storage", "mongo")));
+    assert_eq!(app.workspace_accounts.storage(id), Storage::Mongo);
+    for _ in 0..4 {
+        frame(&mut app, &ctx, vec![]);
+    }
+    assert!(
+        app.workspace_accounts
+            .shareable_id(id, "test-user")
+            .is_some()
+    );
+    assert_eq!(app.state.projects[0], project);
+    assert_eq!(app.state.issues[0], issue);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn confirmed_cloud_to_local_move_preserves_current_data_and_resumes_cleanup() {
+    let (mut app, ctx, dir) = fixture("cloud_to_local");
+    let id = app.teamspace;
+    let name = app.state.teamspaces[0].name.clone();
+    app.workspace_accounts
+        .prepare(&app.repo, id, "test-user", Storage::Mongo)
+        .unwrap();
+    app.state.issues[0]
+        .pictures
+        .push(tackle::pictures::Picture::from_rgba(1, 1, &[3, 4, 5, 255]).unwrap());
+    app.repo.save(&app.state).unwrap();
+    let backup = app.repo.save_with_backup(&app.state).unwrap();
+    let original = std::fs::read(&app.repo.path).unwrap();
+    for _ in 0..4 {
+        frame(&mut app, &ctx, vec![]);
+    }
+    app.view = View::Settings;
+    app.collaborators.test_members = Some(workspace_members::Members {
+        owner: "test-user".into(),
+        collaborators: vec!["bob".into()],
+    });
+    for _ in 0..4 {
+        frame(&mut app, &ctx, vec![]);
+    }
+    assert_eq!(app.collaborators.is_owner(), Some(true));
+    assert!(app.move_workspace_local(id, "wrong name", &ctx).is_err());
+    assert_eq!(app.workspace_accounts.storage(id), Storage::Mongo);
+    app.workspace_deletion.test_result = Some(Err("Database unavailable".into()));
+    app.move_workspace_local(id, &name, &ctx).unwrap();
+    frame(&mut app, &ctx, vec![]);
+    assert_eq!(std::fs::read(&app.repo.path).unwrap(), original);
+    assert!(backup.exists());
+    assert_eq!(app.workspace_accounts.storage(id), Storage::MovingToLocal);
+    assert!(app.dialog_error.contains("Database unavailable"));
+    // An interrupted operation can resume from the persisted intent and deletion
+    // receipt, without relying on the old app's draft or service state.
+    let remote = app.workspace_accounts.remote_id(id).unwrap().to_owned();
+    app.base_repo
+        .save_deleted_workspace_ids(std::slice::from_ref(&remote))
+        .unwrap();
+    workspace_deletion::purge_recorded(&app.base_repo).unwrap();
+    app.reload_after_workspace_deletion(&ctx).unwrap();
+    assert_eq!(app.workspace_accounts.storage(id), Storage::Local);
+    assert_eq!(std::fs::read(&app.repo.path).unwrap(), original);
+    assert!(!backup.exists());
+    assert!(app.workspace_accounts.remote_ids().is_empty());
+    for _ in 0..4 {
+        frame(&mut app, &ctx, vec![]);
+    }
+    assert!(!app.workspace_accounts.busy());
+    app.enable_workspace_sync().unwrap();
+    assert_ne!(app.workspace_accounts.remote_id(id).unwrap(), remote);
+    assert_eq!(std::fs::read(&app.repo.path).unwrap(), original);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn cloud_to_local_requires_owner_and_confirmation_and_cancel_keeps_mongo() {
+    let (mut app, ctx, dir) = fixture("cloud_local_owner_confirmation");
+    let id = app.teamspace;
+    let name = app.state.teamspaces[0].name.clone();
+    app.workspace_accounts
+        .prepare(&app.repo, id, "test-user", Storage::Mongo)
+        .unwrap();
+    for _ in 0..4 {
+        frame(&mut app, &ctx, vec![]);
+    }
+    let original = std::fs::read(&app.repo.path).unwrap();
+    app.view = View::Settings;
+    app.collaborators.test_members = Some(workspace_members::Members {
+        owner: "alice".into(),
+        collaborators: vec!["test-user".into()],
+    });
+    for _ in 0..4 {
+        frame(&mut app, &ctx, vec![]);
+    }
+    click_control(&mut app, &ctx, Id::new(("workspace_storage", "local")));
+    assert!(app.dialog.is_none());
+    assert!(
+        app.move_workspace_local(id, &name, &ctx)
+            .unwrap_err()
+            .contains("owner")
+    );
+    assert_eq!(app.workspace_accounts.storage(id), Storage::Mongo);
+    app.collaborators = collaborators::Form::default();
+    app.collaborators.test_members = Some(workspace_members::Members {
+        owner: "test-user".into(),
+        collaborators: vec!["bob".into()],
+    });
+    for _ in 0..4 {
+        frame(&mut app, &ctx, vec![]);
+    }
+    click_control(&mut app, &ctx, Id::new(("workspace_storage", "local")));
+    assert!(matches!(app.dialog, Some(Dialog::LocalizeWorkspace { .. })));
+    press(&mut app, &ctx, egui::Key::Escape, egui::Modifiers::NONE);
+    assert!(app.dialog.is_none());
+    assert_eq!(app.workspace_accounts.storage(id), Storage::Mongo);
+    assert_eq!(std::fs::read(&app.repo.path).unwrap(), original);
+    click_control(&mut app, &ctx, Id::new(("workspace_storage", "local")));
+    if let Some(Dialog::LocalizeWorkspace { confirmation, .. }) = &mut app.dialog {
+        *confirmation = name;
+    }
+    save_dialog(&mut app, &ctx);
+    frame(&mut app, &ctx, vec![]);
+    assert_eq!(app.workspace_accounts.storage(id), Storage::Local);
+    assert!(app.dialog.is_none());
+    assert_eq!(std::fs::read(&app.repo.path).unwrap(), original);
     std::fs::remove_dir_all(dir).unwrap();
 }

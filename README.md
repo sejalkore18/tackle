@@ -6,7 +6,7 @@ A native Rust issue tracker for macOS, inspired by Linear. Teamspaces contain pr
 
 ## Features
 
-- Create and switch between teamspaces, each with multiple projects.
+- Create and switch between teamspaces, each with multiple projects. Choose **Local** (the default) or **MongoDB** for each workspace when creating it or in Settings → Workspace storage. Local workspaces stay on this computer and are never uploaded. MongoDB workspaces keep a local copy and sync saved changes.
 - In Settings → Projects, delete an individual project after typing its name. Its issues and pictures are removed together, with a complete backup saved first.
 - Open Settings with the gear beside Personal workspace or `⌘,`. Only the owner can permanently delete a workspace after typing its name. Its MongoDB database, memberships, linked local caches, and related managed backup contents are removed. No backup is created.
 - Settings → Log out opens the welcome screen. Sign in verifies your MongoDB account; Create new user checks username availability and stores a salted Argon2id password hash in `tackle_users.user_auth`. Usernames are case-sensitive with surrounding spaces trimmed. Passwords are never stored in plaintext; verification runs locally.
@@ -31,7 +31,7 @@ A native Rust issue tracker for macOS, inspired by Linear. Teamspaces contain pr
 - View project progress and all issues within the selected teamspace. On the Projects page, choose **Edit** on a project card to change its name and description. Tab between fields, then **Save changes** or `⌘Return` to save; Cancel or Escape discards the draft. Project keys and issue numbers stay stable.
 - Save every change locally, using atomic file replacement. Failed saves do not change the in-memory workspace.
 
-Workspace data is saved locally; account creation, sign-in, and remote workspace mirrors use MongoDB. Teamspaces organize local data; they do not invite people or synchronize across computers. Assignee names are labels, not user accounts. New accounts start without any workspaces.
+Workspace data is always saved locally. Only workspaces set to MongoDB upload data and support collaborators; Local workspaces remain on this computer, including after logout or explicit sign-in. Account creation and sign-in still require MongoDB. Assignee names are labels, not user accounts. New accounts start without any workspaces.
 
 ## Run
 
@@ -62,14 +62,14 @@ session, so the next launch asks for credentials. If the session or cache is
 invalid, Tackle preserves the files and shows Sign In with an error. If the saved
 session cannot be cleared, logout reports the failure and leaves the account open.
 
-Explicit sign-in and account switching clear visible data and load only workspace IDs listed for that username
+Explicit sign-in and account switching clear visible data, retain that account's Local workspaces on this computer, and load only remote workspace IDs listed for that username
 in `tackle_users.user_workspaces`, then downloads their metadata, projects, issues,
 and pictures. New accounts open Settings with no workspaces and a Create workspace
 action. Failed or invalid loads remain on the welcome screen; there is no fallback
 to another account's data. This desktop build connects directly to MongoDB, so its
 configured database credentials are available to whoever operates the app.
 
-New workspaces are linked to the signed-in username in
+New MongoDB workspaces are linked to the signed-in username in
 `tackle_users.user_workspaces` as `{ username, workspace_ids: ["<global id>"] }`.
 MongoDB enforces one membership document per username; a workspace ID can appear
 in multiple users' lists for collaboration. Each workspace database keeps its
@@ -85,7 +85,7 @@ A failed database update leaves the workspace local and its sync pending;
 sign out and sign in again (or restart and sign in) to retry the same ID. Existing
 workspaces and the bundled sample are not automatically registered.
 
-Every linked workspace has a MongoDB database named exactly by its global ID,
+Every MongoDB workspace has a database named exactly by its global ID,
 with four collections:
 
 - `projects`: saved projects for that workspace, keyed by stable local IDs.
@@ -95,7 +95,7 @@ with four collections:
 - `workspace_metadata`: workspace ID, name, owner, collaborator usernames, local format version, and
   project/issue ordering.
 
-Successful local saves queue a remote mirror, including edits, issue moves, and
+For MongoDB workspaces, successful local saves queue a remote mirror, including edits, issue moves, and
 project/issue/attachment deletions. Work runs outside the UI thread. Each mirror
 uses a MongoDB transaction across the four collections; a failed upload preserves
 the previous remote contents. Before a local change is saved, its account links are durably marked pending.
@@ -113,6 +113,20 @@ preferences, and managed backups are purged of that workspace, preserving unrela
 workspaces. Offline/exported copies on other devices cannot be remotely erased;
 updated Tackle clients purge linked cached copies when they reconnect, including
 pending local edits to a permanently deleted workspace.
+
+Changing a Local workspace to MongoDB queues its complete contents, including
+pictures, for upload. Existing MongoDB links keep their current mode. Storage
+choices are saved in account-local `workspace-links.json`; workspace formats 1–5
+and all record IDs stay unchanged.
+
+Changing MongoDB to Local requires the owner, connectivity, and typed-name
+confirmation. It permanently deletes the cloud workspace for everyone using the
+same deletion receipts and cleanup as workspace deletion. Only this computer's
+current workspace and view preferences are retained as a Local workspace; its
+managed backups and other linked caches are purged. No backup is created. A
+persisted move intent keeps the current data safe if deletion or cleanup is
+interrupted; retry Local or reconnect to finish. Later enabling MongoDB uses a new
+global ID, so stale clients cannot recreate the deleted database.
 
 Content-free deletion receipts remain in `tackle_users.workspace_lifecycle` and
 local `deleted-workspaces.json`. They contain workspace IDs and deletion status
@@ -268,7 +282,7 @@ stable saved identifier for Light). Remove the file
 or use `"dark"` for the default appearance. No theme-specific snapshot environment
 variable is required.
 
-Scenes: `keyboard` (keyboard-opened status menu and focus outline), `shortcuts`, `shortcuts-editor`, `shortcuts-controls`, `filter-badges`, `filter-dropdown-checked`, `filter-dropdown`, `column-filter`, `filtered-history`, `today`, `settings`, `collaborators`, `collaborators-error`, `empty-account`, `sign-in`, `create-user`, `delete-project`, `delete-workspace`, `delete-project-after-issue`, `delete-workspace-after-issue`, `board`, `image`, `workspace`, `drag`, `list`, `projects`, `issue`, `subtasks`, `cycle-dropdown`, `estimate-dropdown`, `splash`, `icons`, `label-dropdown`, `markdown`, `modal-long`, `new-issue`, `project`, `project-edit`, `project-edit-long`, and `teamspace`. Add `TACKLE_SNAPSHOT_SMALL=1` to capture at the minimum 1000 × 600 window size. The snapshot build exits after saving a settled frame. Checked examples are in `assets/previews/`.
+Scenes: `keyboard` (keyboard-opened status menu and focus outline), `shortcuts`, `shortcuts-editor`, `shortcuts-controls`, `filter-badges`, `filter-dropdown-checked`, `filter-dropdown`, `column-filter`, `filtered-history`, `today`, `settings`, `storage-mongo`, `storage-local-confirm`, `collaborators`, `collaborators-error`, `empty-account`, `sign-in`, `create-user`, `delete-project`, `delete-workspace`, `delete-project-after-issue`, `delete-workspace-after-issue`, `board`, `image`, `workspace`, `drag`, `list`, `projects`, `issue`, `subtasks`, `cycle-dropdown`, `estimate-dropdown`, `splash`, `icons`, `label-dropdown`, `markdown`, `modal-long`, `new-issue`, `project`, `project-edit`, `project-edit-long`, and `teamspace`. Add `TACKLE_SNAPSHOT_SMALL=1` to capture at the minimum 1000 × 600 window size. The snapshot build exits after saving a settled frame. Checked examples are in `assets/previews/`.
 
 
 To record a deterministic drag-and-drop animation for visual review, the snapshot build can capture 75 frames at a simulated 60 fps into a directory:

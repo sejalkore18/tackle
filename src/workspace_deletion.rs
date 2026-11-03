@@ -1,7 +1,7 @@
 //! Permanent deletion jobs and scoped cleanup of this Mac's account caches.
 use super::{
     filter_preferences::Preferences,
-    workspace_accounts::{Link, Registry},
+    workspace_accounts::{Link, Registry, Storage},
 };
 use eframe::egui;
 #[cfg(not(any(test, feature = "snapshots")))]
@@ -72,13 +72,44 @@ fn prepare_local(request: &Request) -> Result<Vec<CachePurge>, String> {
         let Some(local) = local else {
             continue;
         };
-        let purge = repo.prepare_purge_teamspace(local)?;
-        links.retain(|link| link.local_id != local);
+        let keep_local = links
+            .iter()
+            .any(|link| link.local_id == local && link.storage == Storage::MovingToLocal);
+        let purge = if keep_local {
+            // The durable intent belongs only to the initiating cache. All other
+            // linked caches and all managed backups still undergo normal deletion.
+            let state = repo
+                .load()?
+                .ok_or("The workspace to keep locally is missing.")?;
+            if !state.teamspaces.iter().any(|team| team.id == local) {
+                return Err("The workspace to keep locally is missing.".into());
+            }
+            repo.prepare_purge_teamspace_backups(local)?
+        } else {
+            repo.prepare_purge_teamspace(local)?
+        };
+        if keep_local {
+            for link in &mut links {
+                if link.local_id == local {
+                    link.storage = Storage::Local;
+                    link.workspace_id = mongodb::bson::oid::ObjectId::new().to_hex();
+                    link.registered = false;
+                    link.synced = false;
+                    link.id_map.clear();
+                    link.remote_next_id = 0;
+                    link.remote_revision = None;
+                }
+            }
+        } else {
+            links.retain(|link| link.local_id != local);
+        }
         let mut preferences = repo
             .load_view_preferences::<Preferences>()?
             .unwrap_or_default();
         preferences.validate()?;
-        preferences.remove_workspace(local);
+        if !keep_local {
+            preferences.remove_workspace(local);
+        }
         plans.push(CachePurge {
             repo,
             purge,
@@ -113,7 +144,11 @@ pub(super) fn purge_known_deleted(
     if !account.path.exists() {
         links.extend(Registry::read_links(base)?);
     }
-    let ids: Vec<_> = links.iter().map(|link| link.workspace_id.clone()).collect();
+    let ids: Vec<_> = links
+        .iter()
+        .filter(|link| link.storage != Storage::Local)
+        .map(|link| link.workspace_id.clone())
+        .collect();
     let mut deleted = super::workspace_lifecycle::deleted_ids(client, &ids)?;
     deleted.extend(super::workspace_lifecycle::resume_pending(actor, client)?);
     deleted.extend(recorded_ids(base)?);
@@ -155,7 +190,7 @@ pub(super) fn purge_ids(base: &Repository, ids: &[String]) -> Result<(), String>
     remember(base, ids)?;
     for repo in repositories(base)? {
         for link in Registry::read_links(&repo)? {
-            if ids.contains(&link.workspace_id) {
+            if link.storage != Storage::Local && ids.contains(&link.workspace_id) {
                 let request = Request {
                     local_id: link.local_id,
                     name: String::new(),
@@ -345,5 +380,68 @@ impl Service {
                     ctx.request_repaint();
                 });
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tackle::model::Workspace;
+
+    #[test]
+    fn moving_to_local_retains_only_the_initiating_cache_and_purges_all_linked_history() {
+        let dir = std::env::temp_dir().join(format!(
+            "tackle-move-local-{}",
+            mongodb::bson::oid::ObjectId::new().to_hex()
+        ));
+        let base = Repository::new(dir.join("workspace.json"));
+        let owner = base.account(&"a".repeat(64));
+        let member = base.account(&"b".repeat(64));
+        let mut state = Workspace::demo();
+        state.issues[0]
+            .pictures
+            .push(tackle::pictures::Picture::from_rgba(1, 1, &[2, 4, 6, 255]).unwrap());
+        let id = state.teamspaces[0].id;
+        owner.save(&state).unwrap();
+        member.save(&state).unwrap();
+        let mut registry = Registry::load(&owner);
+        registry
+            .prepare(&owner, id, "alice", Storage::Mongo)
+            .unwrap();
+        let remote = registry.remote_id(id).unwrap().to_string();
+        let mut links = Registry::read_links(&owner).unwrap();
+        links[0].username = "bob".into();
+        member.save_workspace_links(&links).unwrap();
+        let owner_backup = owner.save_with_backup(&state).unwrap();
+        let member_backup = member.save_with_backup(&state).unwrap();
+        registry
+            .set_storage(&owner, id, Storage::MovingToLocal)
+            .unwrap();
+        let request = Request {
+            local_id: id,
+            name: state.teamspaces[0].name.clone(),
+            remote: Some(remote.clone()),
+            actor: "alice".into(),
+            base: base.path.clone(),
+            current: owner.path.clone(),
+        };
+        finish_local(&request, prepare_local(&request).unwrap()).unwrap();
+        assert_eq!(
+            serde_json::to_value(owner.load().unwrap().unwrap()).unwrap(),
+            serde_json::to_value(&state).unwrap()
+        );
+        assert_eq!(Registry::load(&owner).storage(id), Storage::Local);
+        assert!(member.load().unwrap().unwrap().teamspaces.is_empty());
+        assert!(Registry::read_links(&member).unwrap().is_empty());
+        assert!(!owner_backup.exists());
+        assert!(!member_backup.exists());
+        assert!(recorded_ids(&base).unwrap().contains(&remote));
+        // Repeated receipt cleanup cannot remove the newly independent local data.
+        purge_recorded(&base).unwrap();
+        assert_eq!(
+            serde_json::to_value(owner.load().unwrap().unwrap()).unwrap(),
+            serde_json::to_value(state).unwrap()
+        );
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }
