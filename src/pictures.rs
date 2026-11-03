@@ -11,7 +11,7 @@ const MAX_PIXELS: usize = 20_000_000;
 const MAX_PNG: usize = 8 * 1024 * 1024;
 const MAX_ENCODED: usize = MAX_PNG.div_ceil(3) * 4;
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Picture {
     pub id: String,
     pub width: u32,

@@ -57,6 +57,7 @@ additional surface descriptions are documentation labels, not new code tokens.
 | Description formatting, attachments and Markdown | [src/description_toolbar.rs](src/description_toolbar.rs), [src/description_images.rs](src/description_images.rs), [src/markdown_preview.rs](src/markdown_preview.rs) |
 | Workspace navigation and creation | [src/workspace_switcher.rs](src/workspace_switcher.rs), [src/teamspace_editor.rs](src/teamspace_editor.rs), [src/project_editor.rs](src/project_editor.rs) |
 | Settings and destructive confirmations | [src/settings.rs](src/settings.rs) |
+| Local welcome and sign-in form | [src/sign_in.rs](src/sign_in.rs) |
 | Native titlebar integration | [src/window_chrome.rs](src/window_chrome.rs) |
 
 ### Component and state patterns
@@ -158,7 +159,7 @@ These are existing component-specific values, not replacements for core tokens.
 | Primary action hover/focus | `#7A77F2` | `primary()` button |
 | Primary action pressed | `#5753D2` | `primary()` button |
 | Primary action text | `#FFFFFF` | Filled primary action only |
-| Modal scrim | RGBA 3, 4, 8, 242 | Shared modal backdrop; alpha is on a 0–255 scale |
+| Modal scrim | RGBA 3, 4, 8, 180 | Shared modal backdrop; keeps the board faintly visible; alpha is on a 0–255 scale |
 | Persistent storage-error banner | `#44252A` | App-level error surface |
 | Settings destructive emphasis | `#E17382` | Deletion labels and destructive accents |
 | Settings delete action fill | `#A63E4E` | Confirmed destructive action |
@@ -250,9 +251,15 @@ and description content where their existing components do.
 - Initial native viewport: 1280 × 800; minimum: 1000 × 600. These are viewport
   settings, distinct from logical layout dimensions after zoom.
 - Sidebar width: 244. Keep workspace switching and creation actions at the top,
-  navigation/projects in the middle, and personal workspace/settings at the bottom.
+  navigation/projects in the middle, and account identity/settings at the bottom.
+  Show the signed-in username on one line, vertically centered beside its avatar,
+  with its uppercase initial in the avatar and no subtitle. Truncate
+  long usernames with a full-name tooltip, reserving room for the Settings button.
+  Leave 16 points between the workspace selector and the New issue/search row.
 - Shared header height: 48. Sidebar and main-content header baselines/borders align.
-- Toolbar height: 44, with 20-point horizontal inset. It holds view tabs, filters,
+  The main-content header shows workspace/project breadcrumbs. The Projects view
+  also provides the New project action.
+- Toolbar height: 56, with 20-point horizontal inset. It holds view tabs, filters,
   issue count, and search without becoming another page heading.
 - Sidebar navigation rows: 32 high, 5-point radius, 3 × 20 accent selection marker.
 - Board content inset: 20 × 20. List content inset: 24 × 16. Roadmap page inset:
@@ -329,8 +336,9 @@ the draft open. Use shared status symbols, priority bars, and a vector filter ic
 Column panels identify the affected status in their header. Fields form a draft
 until Apply; close/Cancel/Escape/outside click discards the draft.
 
-A 40-point row beneath the toolbar shows every active page and column rule as a
-compact badge. Page values use violet; column values use the status color, with an
+A 48-point row beneath the toolbar, with 10-point vertical padding, shows every
+active page and column rule as a compact badge. Page values use violet; column
+values use the status color, with an
 explicit column-name prefix. Clicking a badge opens its filter editor; its separate
 × action removes only that rule. Column removals save through the app's preference
 commit helper. Long values truncate with full-text tooltips; additional badges
@@ -385,11 +393,76 @@ inspector, and footer actions. Keep Write/Preview, formatting controls, image
 thumbnails, and agent-prompt copying within this hierarchy. Formatting restores
 focus to the description and remains undoable. Inline subtask edits stay in the
 issue draft; Enter or clicking away finishes editing the subtask title.
+The description footer shows the Markdown hint, and the row below subtasks shows
+the issue date aligned to the right.
 
 Use the existing offline Markdown renderer. Preserve source text, inline style,
 code, task-list and table behavior. Images retain aspect ratio, wrap into available
 space, and open a larger preview. Copy exports the full-resolution image; the
 thumbnail's display dimensions must not affect saved or copied data.
+
+### Account welcome
+
+Launch opens the remembered account's validated local cache when a saved session
+exists. Otherwise, launch and Settings → Log out open the standalone welcome page
+without the sidebar.
+Use the bundled mark, 24-point semibold heading, and centered 456-point dark card
+with 28-point padding, fine border, and 14-point radius. Username and masked password
+fields are 40 points high. The violet Sign in action enables for nonblank fields.
+Create new user switches to the matching creation form; Back to sign in clears the
+fields. Focus Username on entry and support Tab, Shift-Tab, and Return. Workspace
+shortcuts are inactive here.
+
+Authentication runs on a worker thread. Disable submission and form switching while
+connecting; show Connecting… and inline errors without leaving the page. Only a
+successful MongoDB signup or password verification plus workspace loading opens the app. Duplicate
+usernames, invalid credentials, and database failures keep the form open. Passwords
+are cleared on submission; only salted hashes are saved remotely. Logout clears
+form state and preserves local workspace data. A successful sign-in atomically
+stores only its username in the local session marker. Restoring a session uses the
+account's validated local cache; no password or hash is stored in the marker.
+Explicit sign-in refreshes remote data. Logout must durably clear the marker before
+closing the account; a clear failure remains visible and leaves the account open.
+Invalid session or cache files remain preserved and cannot open an account.
+Each account loads only its linked workspaces; new accounts start empty
+on Settings with the existing Create workspace action. Logout immediately clears
+the visible workspace, drafts, navigation, and filters. A failed remote load keeps
+the welcome screen open without exposing a previous account's data. Local caches
+and saved view preferences are isolated by account.
+
+### Workspace collaborators
+
+Settings places an Add Collaborators section below the Session card using
+the existing 14-point section heading without a subtitle, bordered card, recessed
+username input, and shared violet primary action. Add 8 points of space below the
+Username label and cap the input width at 320 points, shrinking with the available
+space. Leave 16 points between the field and action; they stay on one row at the
+minimum window size.
+Leave 8 additional points below the input row before sync guidance, errors, or
+success feedback. Align these messages and wrapped lines to the field's left edge.
+Add Collaborators, Manage Projects, and Workspace data each have a full-width 1-point
+`BORDER` divider above their heading, with 44 points of space above the divider
+and 24 points below it.
+Manage Projects has no subtitle.
+Return submits a nonblank username; plain N keeps
+typing in this field. While adding, disable the input/action and show Adding….
+Show missing-user and connection errors inline in the existing error color, and
+successful/already-added feedback in green. Sharing is available after the
+workspace has synced. Switching workspaces or accounts clears this form's draft
+and feedback. The recipient loads the shared workspace at their next sign-in.
+Below the input and feedback, constrain the Workspace access list to the measured
+width of the username input and Add collaborator button row. Leave 28 points
+above its heading without a divider. Trailing controls end at the button's
+right edge. The list shows the immutable
+owner with a right-aligned Owner caption and every collaborator. Only the owner sees
+right-aligned, 25-point trash icon actions beside collaborators, using the shared
+icon button with a username-specific removal tooltip; the owner has no removal
+action. Keep rows 32 points high,
+truncate long usernames with a full-name tooltip, and retain the list on failure.
+Load access automatically on a worker thread without a Refresh action in the header.
+Disable changes while a request is
+pending, show a spinner on the selected row, and update the list after a successful
+save.
 
 ### Feedback and destructive flows
 

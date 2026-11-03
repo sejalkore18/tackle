@@ -9,6 +9,7 @@ A native Rust issue tracker for macOS, inspired by Linear. Teamspaces contain pr
 - Create and switch between teamspaces, each with multiple projects.
 - In Settings → Projects, delete an individual project after typing its name. Its issues and pictures are removed together, with a complete backup saved first.
 - Open Settings with the gear beside Personal workspace or `⌘,`. Delete the selected workspace after typing its name; its projects and issues are removed together. A complete backup is saved first in the `backups/` folder beside `workspace.json`.
+- Settings → Log out opens the welcome screen. Sign in verifies your MongoDB account; Create new user checks username availability and stores a salted Argon2id password hash in `tackle_users.user_auth`. Usernames are case-sensitive with surrounding spaces trimmed. Passwords are never stored in plaintext; verification runs locally.
 - Create, edit, and delete issues with stable project identifiers (PLT-1, PLT-2…).
 - Track Backlog → In progress → In review → Done.
 - Open Today for a workspace-wide board with In progress, In review, and issues completed today. Dragging updates the same issues on their project boards. The date follows your Mac’s timezone and rolls over at local midnight. Older Done issues, including those without recorded completion times, are available by clearing the Done column filter on Board or List.
@@ -30,7 +31,7 @@ A native Rust issue tracker for macOS, inspired by Linear. Teamspaces contain pr
 - View project progress and all issues within the selected teamspace. On the Projects page, choose **Edit** on a project card to change its name and description. Tab between fields, then **Save changes** or `⌘Return` to save; Cancel or Escape discards the draft. Project keys and issue numbers stay stable.
 - Save every change locally, using atomic file replacement. Failed saves do not change the in-memory workspace.
 
-This version is single-user and offline. Teamspaces organize local data; they do not invite people or synchronize across computers. Assignee names are labels, not user accounts. A small editable sample workspace appears on first launch.
+Workspace data is saved locally; account creation, sign-in, and remote workspace mirrors use MongoDB. Teamspaces organize local data; they do not invite people or synchronize across computers. Assignee names are labels, not user accounts. New accounts start without any workspaces.
 
 ## Run
 
@@ -39,6 +40,102 @@ Install Rust 1.88 or newer with [rustup](https://rustup.rs), plus Apple's comman
 ```sh
 cargo run --locked
 ```
+
+## Account configuration
+
+Set `MONGODB_URI` in the process environment or the `.env` file in the working
+directory. The development bundle also looks beside the app and in its parent
+folder, so `dist/Tackle.app` can find the project's `.env` when opened by Finder.
+For an installed app, set `TACKLE_ENV_FILE` to an absolute `.env` path in its
+launch environment. Secrets are read at runtime and are never bundled.
+The database identity needs read/write and create-index access to
+`tackle_users.user_auth` and `tackle_users.user_workspaces`, plus permission to
+create collections and read/write each workspace database. Signup creates a unique `username` index; pre-existing
+duplicate usernames must be resolved before signup can proceed.
+
+Tackle remembers a successful sign-in in `session.json` at the data root. The
+marker stores a version and username only, never a password or password hash.
+Relaunching opens that account's validated local cache without showing Sign In,
+including while offline. Pending local uploads resume when connectivity permits;
+remote changes are downloaded on explicit sign-in. Log out clears the saved
+session, so the next launch asks for credentials. If the session or cache is
+invalid, Tackle preserves the files and shows Sign In with an error. If the saved
+session cannot be cleared, logout reports the failure and leaves the account open.
+
+Explicit sign-in and account switching clear visible data and load only workspace IDs listed for that username
+in `tackle_users.user_workspaces`, then downloads their metadata, projects, issues,
+and pictures. New accounts open Settings with no workspaces and a Create workspace
+action. Failed or invalid loads remain on the welcome screen; there is no fallback
+to another account's data. This desktop build connects directly to MongoDB, so its
+configured database credentials are available to whoever operates the app.
+
+New workspaces are linked to the signed-in username in
+`tackle_users.user_workspaces` as `{ username, workspace_ids: ["<global id>"] }`.
+MongoDB enforces one membership document per username; a workspace ID can appear
+in multiple users' lists for collaboration. Each workspace database keeps its
+original owner in metadata. Existing database record IDs and workspace formats
+are preserved; account-local ID mappings resolve collisions when shared workspaces
+are loaded. Global IDs and pending updates are saved atomically in
+`workspace-links.json` beside the account's `workspace.json`. Each account uses a
+separate `accounts/<SHA-256-of-username>/` cache directory containing workspace data,
+view preferences, links, and deletion backups. Keep the complete directory with
+backups. Existing shared local files are preserved; only explicitly owned legacy
+workspace links are imported on first sign-in.
+A failed database update leaves the workspace local and its sync pending;
+sign out and sign in again (or restart and sign in) to retry the same ID. Existing
+workspaces and the bundled sample are not automatically registered.
+
+Every linked workspace has a MongoDB database named exactly by its global ID,
+with four collections:
+
+- `projects`: saved projects for that workspace, keyed by stable local IDs.
+- `issues`: saved issue fields and picture references, keyed by stable local IDs.
+- `pictures`: one document per issue attachment, including lossless PNG data,
+  dimensions, original picture ID, and the owning issue ID.
+- `workspace_metadata`: workspace ID, name, owner, collaborator usernames, local format version, and
+  project/issue ordering.
+
+Successful local saves queue a remote mirror, including edits, issue moves, and
+project/issue/attachment deletions. Work runs outside the UI thread. Each mirror
+uses a MongoDB transaction across the four collections; a failed upload preserves
+the previous remote contents. Before a local change is saved, its account links are durably marked pending.
+Sign-in downloads saved remote workspaces, restores picture references and issue
+order, and retains pending local changes belonging to that same account so a
+restart or interrupted upload cannot discard edits. Transactions require a
+replica set or sharded deployment (including MongoDB Atlas). Shared uploads check the remote revision inside the transaction. If another user
+saved a newer version, the upload stops and preserves both the newer remote data
+and pending local edits. Conflicts need a manual merge; live updates and automatic
+conflict merging are not implemented. Deleting an entire workspace
+removes its ID from the account list so it does not reappear at sign-in, while
+preserving its remote database for recovery. This flow never drops a workspace
+database.
+
+## Workspace collaborators
+
+In Settings → Collaborators, enter an existing, case-sensitive Tackle username
+and choose **Add collaborator** (or Return). Unknown usernames show an inline
+error. Existing members may grant access to another existing user. Repeated
+additions do not duplicate the workspace ID. The collaborator can log out and
+sign in again to download the workspace; reopening a remembered local session
+keeps using its cached workspace list.
+
+The first shared update migrates Tackle's legacy unique `workspace_ids_1` index
+to a non-unique workspace lookup index. The unique username index remains.
+New-workspace IDs and their original owner are reserved in workspace metadata.
+Adding a collaborator grants membership without copying the database or changing
+its owner. Removing a workspace locally removes only that account's membership.
+Metadata keeps an explicit `owner` username and a `collaborators` array, while the
+legacy `username` owner field remains compatible. Existing workspaces populate
+these fields from their original owner and account memberships when first shared,
+synced, or viewed in Settings. Content sync preserves the access fields.
+
+The Workspace access list loads automatically and shows the owner and collaborators.
+Only the owner can remove collaborators; the owner cannot be removed. Additions and
+removals update metadata and account membership together in a MongoDB transaction.
+Removed users cannot download or sync the workspace. Their open/offline local cache
+is retained until explicit sign-in; a synced cache is backed up before removing the
+workspace from that account. If it has pending local edits, sign-in reports the
+revocation and preserves the local files instead of discarding those edits.
 
 ## Build a macOS app
 
@@ -51,7 +148,9 @@ The bundle builds for the current Mac's architecture (Apple Silicon or Intel). I
 
 ## Data and backup
 
-On macOS the data file is `~/Library/Application Support/app.Tackle.Tackle/workspace.json`. Quit Tackle before backing up or restoring this file. Use only one running instance against a given file. To start with isolated data, set `TACKLE_DATA_DIR=/path/to/folder` before launching the binary.
+On macOS the data root is `~/Library/Application Support/app.Tackle.Tackle/`.
+Account workspace files are under `accounts/<SHA-256-of-username>/workspace.json`;
+the legacy root `workspace.json` is preserved. Quit Tackle before backing up or restoring this file. Use only one running instance against a given file. To start with isolated data, set `TACKLE_DATA_DIR=/path/to/folder` before launching the binary.
 
 Pictures are embedded as PNG data in the same workspace file, so a backup includes the images. Workspace format 5 adds stars, estimates, cycles, and sub-issues. Formats 1–4 still load, with missing creation and completion dates left unknown and new issue details left empty. Older Tackle builds reject newer formats to preserve the file.
 
@@ -142,7 +241,7 @@ TACKLE_SNAPSHOT_TO="$PWD/board.png" \
 cargo run --locked --features snapshots
 ```
 
-Scenes: `keyboard` (keyboard-opened status menu and focus outline), `shortcuts`, `shortcuts-editor`, `shortcuts-controls`, `filter-badges`, `filter-dropdown-checked`, `filter-dropdown`, `column-filter`, `filtered-history`, `today`, `settings`, `delete-project`, `delete-workspace`, `delete-project-after-issue`, `delete-workspace-after-issue`, `board`, `image`, `workspace`, `drag`, `list`, `projects`, `issue`, `subtasks`, `cycle-dropdown`, `estimate-dropdown`, `splash`, `icons`, `label-dropdown`, `markdown`, `modal-long`, `new-issue`, `project`, `project-edit`, `project-edit-long`, and `teamspace`. Add `TACKLE_SNAPSHOT_SMALL=1` to capture at the minimum 1000 × 600 window size. The snapshot build exits after saving a settled frame. Checked examples are in `assets/previews/`.
+Scenes: `keyboard` (keyboard-opened status menu and focus outline), `shortcuts`, `shortcuts-editor`, `shortcuts-controls`, `filter-badges`, `filter-dropdown-checked`, `filter-dropdown`, `column-filter`, `filtered-history`, `today`, `settings`, `collaborators`, `collaborators-error`, `empty-account`, `sign-in`, `create-user`, `delete-project`, `delete-workspace`, `delete-project-after-issue`, `delete-workspace-after-issue`, `board`, `image`, `workspace`, `drag`, `list`, `projects`, `issue`, `subtasks`, `cycle-dropdown`, `estimate-dropdown`, `splash`, `icons`, `label-dropdown`, `markdown`, `modal-long`, `new-issue`, `project`, `project-edit`, `project-edit-long`, and `teamspace`. Add `TACKLE_SNAPSHOT_SMALL=1` to capture at the minimum 1000 × 600 window size. The snapshot build exits after saving a settled frame. Checked examples are in `assets/previews/`.
 
 
 To record a deterministic drag-and-drop animation for visual review, the snapshot build can capture 75 frames at a simulated 60 fps into a directory:

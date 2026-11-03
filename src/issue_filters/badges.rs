@@ -95,7 +95,7 @@ pub fn badge_row(
     let mut action = None;
     let frame = Frame::new()
         .fill(BG)
-        .inner_margin(Margin::symmetric(20, 6))
+        .inner_margin(Margin::symmetric(20, 10))
         .show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
