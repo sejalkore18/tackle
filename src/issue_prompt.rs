@@ -1,7 +1,4 @@
-use super::{
-    BORDER, CARD, COLORS, MUTED, TEXT,
-    design::{self, Icon},
-};
+use super::design::{self, Icon};
 use eframe::egui::{self, Align2, FontId, Id, Stroke, Vec2};
 use tackle::model::{Issue, Workspace};
 
@@ -139,6 +136,7 @@ fn show_with(
     is_new: bool,
     copy: impl FnOnce(String) -> Result<(), String>,
 ) {
+    let colors = crate::theme::palette(ui.ctx());
     let feedback_id = Id::new(("issue_prompt_feedback", issue.id));
     let feedback = ui
         .data_mut(|data| data.get_temp::<Feedback>(feedback_id))
@@ -146,9 +144,9 @@ fn show_with(
             feedback.result.is_err() || feedback.at.elapsed() < std::time::Duration::from_secs(3)
         });
     let (label, color) = match feedback.as_ref().map(|feedback| &feedback.result) {
-        Some(Ok(())) => ("Prompt copied", COLORS[1]),
-        Some(Err(_)) => ("Copy failed · Retry", egui::Color32::LIGHT_RED),
-        None => ("Copy agent prompt", MUTED),
+        Some(Ok(())) => ("Prompt copied", colors.categories[1]),
+        Some(Err(_)) => ("Copy failed · Retry", ui.visuals().error_fg_color),
+        None => ("Copy agent prompt", colors.muted),
     };
     let (_, rect) = ui.allocate_space(Vec2::new(145.0, 32.0));
     let response = ui.interact(
@@ -160,15 +158,15 @@ fn show_with(
         rect,
         6,
         if response.hovered() {
-            super::mix(CARD, TEXT, 0.035)
+            super::mix(colors.card, colors.text, 0.035)
         } else {
-            CARD
+            colors.card
         },
     );
     ui.painter().rect_stroke(
         rect,
         6,
-        Stroke::new(1.0_f32, BORDER),
+        Stroke::new(1.0_f32, colors.border),
         egui::StrokeKind::Inside,
     );
     design::draw(
@@ -183,7 +181,7 @@ fn show_with(
         label,
         FontId::proportional(11.5),
         if response.hovered() && feedback.is_none() {
-            TEXT
+            colors.text
         } else {
             color
         },

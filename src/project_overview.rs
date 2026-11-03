@@ -1,6 +1,4 @@
-use super::{
-    ACCENT, BORDER, COLORS, MUTED, SUBTLE, TEXT, design, design::Icon, icon, project_mark,
-};
+use super::{design, design::Icon, icon, project_mark};
 use eframe::egui::{
     self, Align, Align2, Color32, FontId, Frame, Id, Layout, Margin, RichText, Stroke, Vec2,
 };
@@ -12,6 +10,7 @@ pub enum Action {
 }
 
 pub fn show(ui: &mut egui::Ui, workspace: &Workspace, teamspace: u64) -> Option<Action> {
+    let colors = crate::theme::palette(ui.ctx());
     let mut selected = None;
     let projects: Vec<_> = workspace
         .projects
@@ -36,14 +35,14 @@ pub fn show(ui: &mut egui::Ui, workspace: &Workspace, teamspace: u64) -> Option<
         Align2::LEFT_TOP,
         "WORKSPACE ROADMAP",
         FontId::monospace(10.5),
-        ACCENT,
+        colors.accent,
     );
     ui.painter().text(
         heading.min + Vec2::new(0.0, 21.0),
         Align2::LEFT_TOP,
         "Projects",
         design::semibold(24.0),
-        TEXT,
+        colors.text,
     );
     for (index, (label, value)) in [
         ("Active Projects", projects.len().to_string()),
@@ -65,14 +64,18 @@ pub fn show(ui: &mut egui::Ui, workspace: &Workspace, teamspace: u64) -> Option<
             Align2::LEFT_TOP,
             label,
             FontId::proportional(11.5),
-            SUBTLE,
+            colors.subtle,
         );
         ui.painter().text(
             position + Vec2::new(0.0, 19.0),
             Align2::LEFT_TOP,
             value,
             design::semibold(14.0),
-            if index == 2 { COLORS[1] } else { TEXT },
+            if index == 2 {
+                colors.categories[1]
+            } else {
+                colors.text
+            },
         );
         if index > 0 {
             let x = position.x - 24.0;
@@ -87,28 +90,30 @@ pub fn show(ui: &mut egui::Ui, workspace: &Workspace, teamspace: u64) -> Option<
     ui.separator();
     ui.add_space(24.0);
     if projects.is_empty() {
-        ui.label(RichText::new("Create a project to start organizing your issues.").color(MUTED));
+        ui.label(
+            RichText::new("Create a project to start organizing your issues.").color(colors.muted),
+        );
     }
     egui::ScrollArea::vertical().show(ui, |ui| {
         for p in projects {
             let count = counts.get(&p.id).copied().unwrap_or_default();
             let (all, done, active) = (count.total, count.done, count.active);
-            let color = COLORS[p.color % 6];
+            let color = colors.categories[p.color % 6];
             let frame = ui.scope_builder(
                 egui::UiBuilder::new()
                     .id(("project", p.id))
                     .sense(egui::Sense::click()),
                 |ui| {
                     Frame::new()
-                        .fill(Color32::from_rgb(13, 15, 23))
-                        .stroke(Stroke::new(1.0_f32, BORDER))
+                        .fill(colors.well)
+                        .stroke(Stroke::new(1.0_f32, colors.border))
                         .corner_radius(10)
                         .inner_margin(Margin::symmetric(18, 16))
                         .shadow(egui::epaint::Shadow {
                             offset: [0, 2],
                             blur: 6,
                             spread: 0,
-                            color: Color32::from_black_alpha(32),
+                            color: Color32::from_black_alpha(colors.project_shadow),
                         })
                         .show(ui, |ui| {
                             ui.set_width(ui.available_width());
@@ -118,7 +123,11 @@ pub fn show(ui: &mut egui::Ui, workspace: &Workspace, teamspace: u64) -> Option<
                                 ui.add_space(8.0);
                                 let key_width = ui
                                     .painter()
-                                    .layout_no_wrap(p.key.clone(), FontId::monospace(12.0), MUTED)
+                                    .layout_no_wrap(
+                                        p.key.clone(),
+                                        FontId::monospace(12.0),
+                                        colors.muted,
+                                    )
                                     .size()
                                     .x
                                     + 39.0;
@@ -149,7 +158,7 @@ pub fn show(ui: &mut egui::Ui, workspace: &Workspace, teamspace: u64) -> Option<
                                                     "{}%",
                                                     (done * 100).checked_div(all).unwrap_or(0)
                                                 ),
-                                                MUTED,
+                                                colors.muted,
                                             );
                                         });
                                         ui.add_space(2.0);
@@ -157,7 +166,7 @@ pub fn show(ui: &mut egui::Ui, workspace: &Workspace, teamspace: u64) -> Option<
                                             egui::Label::new(
                                                 RichText::new(&p.description)
                                                     .size(12.0)
-                                                    .color(MUTED),
+                                                    .color(colors.muted),
                                             )
                                             .truncate(),
                                         )
@@ -165,9 +174,12 @@ pub fn show(ui: &mut egui::Ui, workspace: &Workspace, teamspace: u64) -> Option<
                                     },
                                 );
                                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                    icon(ui, Icon::Arrow, MUTED, 16.0);
+                                    icon(ui, Icon::Arrow, colors.muted, 16.0);
                                     ui.label(
-                                        RichText::new(&p.key).monospace().size(12.0).color(MUTED),
+                                        RichText::new(&p.key)
+                                            .monospace()
+                                            .size(12.0)
+                                            .color(colors.muted),
                                     );
                                 });
                             });
@@ -176,7 +188,7 @@ pub fn show(ui: &mut egui::Ui, workspace: &Workspace, teamspace: u64) -> Option<
                                 Vec2::new(ui.available_width(), 4.0),
                                 egui::Sense::hover(),
                             );
-                            ui.painter().rect_filled(bar, 3, Color32::from_rgb(5, 6, 8));
+                            ui.painter().rect_filled(bar, 3, colors.track);
                             let progress = if all == 0 {
                                 0.0
                             } else {
@@ -192,7 +204,7 @@ pub fn show(ui: &mut egui::Ui, workspace: &Workspace, teamspace: u64) -> Option<
                                 ui.label(
                                     RichText::new(format!("{done} of {all} issues completed"))
                                         .size(12.0)
-                                        .color(MUTED),
+                                        .color(colors.muted),
                                 );
                                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                     let edit = ui.add(
@@ -213,16 +225,16 @@ pub fn show(ui: &mut egui::Ui, workspace: &Workspace, teamspace: u64) -> Option<
                                     ui.label(
                                         RichText::new(format!("{done} done"))
                                             .size(12.0)
-                                            .color(MUTED),
+                                            .color(colors.muted),
                                     );
-                                    design::color_dot(ui, COLORS[1], 6.0);
+                                    design::color_dot(ui, colors.categories[1], 6.0);
                                     ui.add_space(7.0);
                                     ui.label(
                                         RichText::new(format!("{active} active"))
                                             .size(12.0)
-                                            .color(MUTED),
+                                            .color(colors.muted),
                                     );
-                                    design::color_dot(ui, COLORS[2], 6.0);
+                                    design::color_dot(ui, colors.categories[2], 6.0);
                                 });
                             });
                         });

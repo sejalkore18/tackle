@@ -1,6 +1,6 @@
 use super::{
-    ACCENT, BG, BORDER, CARD, IssueAction as Action, MUTED, SIDEBAR, SUBTLE, TEXT, avatar, badge,
-    design, design::Icon, icon, icon_button, issue_date, mix, primary, status_dot,
+    IssueAction as Action, avatar, badge, design, design::Icon, icon, icon_button, issue_date, mix,
+    primary, status_dot,
 };
 use eframe::egui::{self, Align, Align2, FontId, Frame, Id, Layout, RichText, Stroke, Vec2};
 use tackle::model::{Issue, Project, Status};
@@ -11,6 +11,7 @@ pub fn show(
     projects: &[Project],
     filters: &crate::issue_filters::Columns<'_>,
 ) -> Vec<Action> {
+    let colors = crate::theme::palette(ui.ctx());
     let mut actions = Vec::new();
     if issues.is_empty() && filters.totals.iter().all(|total| *total == 0) {
         if empty_state(ui) {
@@ -29,8 +30,8 @@ pub fn show(
                 continue;
             }
             Frame::new()
-                .fill(mix(BG, SIDEBAR, 0.4))
-                .stroke(Stroke::new(1.0_f32, BORDER))
+                .fill(mix(colors.bg, colors.sidebar, 0.4))
+                .stroke(Stroke::new(1.0_f32, colors.border))
                 .corner_radius(12)
                 .show(ui, |ui| {
                     ui.spacing_mut().item_spacing.y = 0.0;
@@ -43,7 +44,7 @@ pub fn show(
                             .max_rect(heading.shrink2(Vec2::new(18.0, 0.0)))
                             .layout(Layout::left_to_right(Align::Center)),
                         |ui| {
-                            icon(ui, Icon::ChevronDown, SUBTLE, 12.0);
+                            icon(ui, Icon::ChevronDown, colors.subtle, 12.0);
                             ui.add_space(4.0);
                             status_dot(ui, status);
                             ui.label(RichText::new(status.label()).font(design::semibold(13.0)));
@@ -51,7 +52,7 @@ pub fn show(
                                 RichText::new(group.len().to_string())
                                     .monospace()
                                     .size(11.0)
-                                    .color(SUBTLE),
+                                    .color(colors.subtle),
                             );
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                 if icon_button(ui, Icon::Plus, "Add issue").clicked() {
@@ -72,7 +73,7 @@ pub fn show(
                                 "No matching issues. Adjust this group's filters to see more.",
                             )
                             .size(12.0)
-                            .color(MUTED),
+                            .color(colors.muted),
                         );
                         ui.add_space(12.0);
                     }
@@ -82,7 +83,7 @@ pub fn show(
                             ui.interact(rect, Id::new(("issue_list", i.id)), egui::Sense::click());
                         design::hairline(ui.painter(), rect.left_top(), rect.right_top());
                         if response.hovered() {
-                            ui.painter().rect_filled(rect, 0, CARD);
+                            ui.painter().rect_filled(rect, 0, colors.card);
                         }
                         ui.scope_builder(
                             egui::UiBuilder::new()
@@ -104,7 +105,7 @@ pub fn show(
                                     Align2::LEFT_CENTER,
                                     format!("{key}-{}", i.number),
                                     FontId::monospace(12.0),
-                                    MUTED,
+                                    colors.muted,
                                 );
                                 let trailing = if rect.width() > 800.0 { 240.0 } else { 130.0 };
                                 let (title, _) = ui.allocate_exact_size(
@@ -114,7 +115,7 @@ pub fn show(
                                 let mut job = egui::text::LayoutJob::simple(
                                     i.title.clone(),
                                     FontId::proportional(13.5),
-                                    TEXT,
+                                    colors.text,
                                     title.width(),
                                 );
                                 job.wrap.max_rows = 1;
@@ -124,7 +125,7 @@ pub fn show(
                                     .galley(
                                         title.left_center() - Vec2::new(0.0, galley.size().y / 2.0),
                                         galley,
-                                        TEXT,
+                                        colors.text,
                                     );
                                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                     avatar(ui, &i.assignee, 20.0);
@@ -133,7 +134,7 @@ pub fn show(
                                             RichText::new(issue_date(i))
                                                 .monospace()
                                                 .size(10.5)
-                                                .color(SUBTLE),
+                                                .color(colors.subtle),
                                         );
                                     }
                                     if !i.label.is_empty() {
@@ -157,9 +158,10 @@ pub fn show(
     actions
 }
 fn empty_state(ui: &mut egui::Ui) -> bool {
+    let colors = crate::theme::palette(ui.ctx());
     ui.add_space(65.0);
     ui.vertical_centered(|ui| {
-        ui.label(RichText::new("+").size(38.0).color(ACCENT));
+        ui.label(RichText::new("+").size(38.0).color(colors.accent));
         ui.add_space(12.0);
         ui.label(
             RichText::new("A little space for your next big idea")
@@ -167,7 +169,10 @@ fn empty_state(ui: &mut egui::Ui) -> bool {
                 .strong(),
         );
         ui.add_space(7.0);
-        ui.label(RichText::new("Create an issue, or adjust your search and filters.").color(MUTED));
+        ui.label(
+            RichText::new("Create an issue, or adjust your search and filters.")
+                .color(colors.muted),
+        );
         ui.add_space(18.0);
         primary(ui, "+  Create issue").clicked()
     })

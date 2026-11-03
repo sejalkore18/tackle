@@ -12,9 +12,12 @@ omit that adjustment. Display scale and zoom affect the final rasterization.
 ## 1. Design direction
 
 Tackle is a focused desktop workspace for organizing issues. Its aesthetic is a
-dense, quiet, obsidian interface: near-black blue-tinted surfaces, fine borders,
-soft elevation, clear typography, and sparing violet accents. The layout is
-inspired by Linear, with native macOS window behavior and an offline-first workflow.
+dense, quiet interface with Dark and Light appearance options. Dark uses near-black
+blue-tinted surfaces; Light keeps that blue-black character with lifted blacks
+and brighter metadata. Both use
+fine borders, soft elevation, clear typography, and sparing violet accents. The
+layout is inspired by Linear, with native macOS window behavior and an offline-first
+workflow.
 
 Use these principles when deciding how a new feature should look:
 
@@ -42,12 +45,13 @@ avatar gradient and drag glows are localized effects, not general panel styles.
 
 The implementation uses immediate-mode `eframe`/`egui`, with reusable painted
 primitives and feature-specific components. It is not a CSS theme or a retained
-widget hierarchy. Names in the tables refer to real Rust constants/functions;
+widget hierarchy. Names in the tables refer to Rust functions and palette roles;
 additional surface descriptions are documentation labels, not new code tokens.
 
 | Concern | Authoritative implementation |
 | --- | --- |
-| Core colors, global style, fonts, app shell, status/label mapping | [src/main.rs](src/main.rs), especially `configure`, `status_color`, `priority_color`, `label_color` |
+| Theme palettes and appearance persistence | [src/theme.rs](src/theme.rs), especially `Theme::palette`, `apply`, `Appearance` |
+| Global style, fonts, app shell, status/label mapping | [src/main.rs](src/main.rs), especially `configure`, `status_color`, `priority_color`, `label_color` |
 | Icons, text weights, buttons, chips, tabs, dropdown styling | [src/design.rs](src/design.rs) |
 | Timing, easing, hover and drag poses | [src/motion.rs](src/motion.rs) |
 | Board wells, placement feedback, scrolling and drag state | [src/board.rs](src/board.rs) |
@@ -84,7 +88,33 @@ do not use an old screenshot as justification for silently redesigning the UI.
 
 ## 3. Color palette
 
+### Theme selection
+
+Settings → Appearance provides Dark and Light buttons in one row.
+Reserve 156 points for the 148-point picker and its gap so both choices fit
+beside the caption at the minimum window size. A selected button has a violet
+outline; all options support Tab and Return/Space with the shared focus
+indicator. Selection applies immediately after a successful atomic save to the
+installation's `appearance.json`, alongside the base repository. Dark remains the
+default. The choice survives restarts, workspace/account switching, and logout;
+it is not synced or stored in workspace records. Invalid/unsupported appearance
+files remain preserved and block preference writes until resolved. Previously
+saved retired theme names load as Dark without rewriting the file; selecting
+Light saves through the normal preference commit path. The renamed palette keeps
+its `sejal` preference identifier and widget IDs, preserving existing selections
+and distinguishing it from the retired pale theme's `light` identifier.
+
+Rendering obtains its `Palette` from the current egui context using
+`theme::palette`; helpers without a UI receive the palette explicitly. Keep
+palette state per context and preserve IDs, geometry, typography, and motion
+across appearances. Use theme tokens for custom painting, dropdowns, editors,
+Markdown, errors, and native app content. White primary-action text and image
+pixels retain their original colors.
+
 ### Core tokens
+
+The historical uppercase token names below describe Dark's palette fields
+(`BG` → `Palette::bg`, etc.). Values are defined in `theme.rs`.
 
 | Rust token | Hex | RGB | Existing role |
 | --- | --- | --- | --- |
@@ -103,9 +133,29 @@ a substitute for primary labels or actionable error text. This palette documents
 existing values; it is not a claim that every combination has a verified contrast
 rating. Check contrast and legibility when adding new pairings.
 
+### Light palette
+
+Light stays close to Dark's blue-black palette while lifting the darkest surfaces
+and increasing secondary/tertiary text contrast. Use `bg #11131A`,
+`sidebar #0F1117`, `card #1B1F2B`, `border #2E3443`, `text #F1F5F9`,
+`muted #BAC6D8`, `subtle #9EADC4`, and `accent #98A1FF`.
+Board wells use `#151822`, modals `#181B25`, headers `#141720`, recessed controls
+`#101219`, and progress tracks `#0F1118`. Hover and active fills are `#232837`
+and `#2B2F43`; card hover uses `#202534`. Text selection retains Dark's
+`#3B3658` fill. Primary actions use white text on `#635FD8`, with `#6C67E0`
+hover and `#5753C7` pressed fills. Filled accent checkboxes use `#11131A`
+checkmarks for contrast.
+
+Reuse Dark's typography, motion, geometry, shadows, errors, and categorical hues;
+category index 0 uses Light's accent. Saved project color indexes remain stable.
+The shared contrast tests require at least 4.5:1 for text, semantic chips, and
+primary-action states, and at least 3:1 for filled checkbox checkmarks. Verify
+that Light's canvas, sidebar, wells, and cards remain lighter than Dark.
+
 ### Shared categorical/project palette
 
-`COLORS` is ordered and project colors are selected with `COLORS[color % 6]`.
+`Palette::categories` is ordered and project colors are selected with
+`categories[color % 6]`.
 Preserve its ordering: existing saved projects store the color index.
 
 | Index | Hex | RGB | Existing association |
@@ -356,7 +406,7 @@ to the current project or workspace-wide view and shared by Board and List.
 
 ### Buttons and menus
 
-Use `primary()` for the established flat violet primary action, `icon_button()`
+Use `primary()` for the shared flat violet primary action, `icon_button()`
 for compact icon actions, and `design::action_button()` for sidebar actions with
 shortcut badges. Destructive actions use the existing red confirmation treatment.
 Keep labels short and specific: “Create project”, “Save”, “Cancel”, “Paste image”.
@@ -492,8 +542,8 @@ action and retain enough context to distinguish “no data” from “no filter 
 | Roadmap project card | (0, 2), 6, 32/255 |
 | Board issue card, resting → hovered | Y offset 4 → 14; blur 12 → 28; alpha 140 → 190/255 |
 
-These shadows have zero spread. Avoid adding a large shadow to every recessed
-panel. Small semantic dots and drop targets use localized glows; they should not
+Dark and Light share these shadows with zero spread. Avoid adding a
+large shadow to every recessed panel. Small semantic dots and drop targets use localized glows; they should not
 turn into neon panel outlines.
 
 ### Iconography and branding

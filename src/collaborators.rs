@@ -124,6 +124,7 @@ impl Form {
         }
     }
     pub fn show(&mut self, ui: &mut egui::Ui, workspace: u64, enabled: bool) -> Option<Action> {
+        let colors = crate::theme::palette(ui.ctx());
         if self.workspace != Some(workspace) {
             self.reset(workspace);
         }
@@ -182,7 +183,7 @@ impl Form {
                 egui::Label::new(
                     RichText::new("This workspace must finish syncing before you can share it.")
                         .size(11.0)
-                        .color(super::MUTED),
+                        .color(colors.muted),
                 )
                 .wrap()
                 .halign(egui::Align::Min),
@@ -193,7 +194,7 @@ impl Form {
                 egui::Label::new(
                     RichText::new(&self.error)
                         .size(11.0)
-                        .color(egui::Color32::LIGHT_RED),
+                        .color(ui.visuals().error_fg_color),
                 )
                 .wrap()
                 .halign(egui::Align::Min),
@@ -204,7 +205,7 @@ impl Form {
                 egui::Label::new(
                     RichText::new(&self.message)
                         .size(11.0)
-                        .color(super::COLORS[1]),
+                        .color(colors.categories[1]),
                 )
                 .wrap()
                 .halign(egui::Align::Min),
@@ -235,7 +236,7 @@ impl Form {
                         ui.label(
                             RichText::new("No collaborators yet.")
                                 .size(11.0)
-                                .color(super::MUTED),
+                                .color(colors.muted),
                         );
                     }
                 } else {
@@ -246,7 +247,7 @@ impl Form {
                             "Workspace access could not be loaded."
                         })
                         .size(11.0)
-                        .color(super::MUTED),
+                        .color(colors.muted),
                     );
                 }
             });
@@ -350,6 +351,7 @@ fn member_row(
     enabled: bool,
     removing: bool,
 ) -> bool {
+    let colors = crate::theme::palette(ui.ctx());
     ui.push_id(("workspace_member", username), |ui| {
         ui.horizontal(|ui| {
             ui.set_min_height(32.0);
@@ -372,7 +374,7 @@ fn member_row(
             name.on_hover_text(username);
             if owner {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.label(RichText::new("Owner").size(11.0).color(super::MUTED));
+                    ui.label(RichText::new("Owner").size(11.0).color(colors.muted));
                 });
             } else if can_remove {
                 let response = ui
@@ -400,7 +402,7 @@ fn member_row(
                 return !removing && response.clicked();
             } else {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.label(RichText::new("Collaborator").size(11.0).color(super::MUTED));
+                    ui.label(RichText::new("Collaborator").size(11.0).color(colors.muted));
                 });
             }
             false

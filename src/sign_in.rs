@@ -1,6 +1,6 @@
 use eframe::egui::{self, Align, FontId, Frame, Id, Layout, Margin, RichText, Stroke, Vec2};
 
-use super::{BORDER, CARD, MUTED, design};
+use super::design;
 
 #[derive(Default)]
 pub(super) struct Draft {
@@ -22,6 +22,7 @@ pub(super) fn show(
     draft: &mut Draft,
     busy: bool,
 ) -> Option<super::auth::Request> {
+    let colors = crate::theme::palette(ui.ctx());
     let (header, _) = ui.allocate_exact_size(
         Vec2::new(ui.available_width(), super::HEADER_HEIGHT),
         egui::Sense::hover(),
@@ -40,8 +41,8 @@ pub(super) fn show(
         ui.add_space(((ui.available_width() - width) / 2.0).max(0.0));
         ui.allocate_ui_with_layout(Vec2::new(width, 0.0), Layout::top_down(Align::Min), |ui| {
             Frame::new()
-                .fill(CARD)
-                .stroke(Stroke::new(1.0_f32, BORDER))
+                .fill(colors.card)
+                .stroke(Stroke::new(1.0_f32, colors.border))
                 .corner_radius(14)
                 .inner_margin(Margin::same(28))
                 .show(ui, |ui| {
@@ -61,7 +62,7 @@ pub(super) fn show(
                     ui.label(
                         RichText::new("A focused space for your projects and issues.")
                             .size(12.0)
-                            .color(MUTED),
+                            .color(colors.muted),
                     );
                     ui.add_space(20.0);
                     ui.label(RichText::new("Username").font(design::medium(12.0)));
@@ -153,7 +154,7 @@ pub(super) fn show(
                         ui.label(
                             RichText::new(&draft.error)
                                 .size(11.0)
-                                .color(egui::Color32::LIGHT_RED),
+                                .color(ui.visuals().error_fg_color),
                         );
                     }
                 });

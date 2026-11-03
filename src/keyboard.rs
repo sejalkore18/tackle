@@ -121,6 +121,7 @@ pub const ISSUE_FIELDS: &[(Key, &str, &str)] = &[
 ];
 
 pub fn help(ui: &mut egui::Ui) -> bool {
+    let colors = crate::theme::palette(ui.ctx());
     use super::design;
     use egui::{Align, Layout};
 
@@ -129,14 +130,14 @@ pub fn help(ui: &mut egui::Ui) -> bool {
         ui.label(RichText::new("Keyboard shortcuts").font(design::semibold(20.0)));
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             close = design::icon_button(ui, design::Icon::Close, "Close · Escape").clicked();
-            design::mono_pill(ui, "Esc", super::MUTED);
+            design::mono_pill(ui, "Esc", colors.muted);
         });
     });
     ui.add_space(5.0);
     ui.label(
         RichText::new("Navigate your workspace. Keep your hands on the keyboard.")
             .size(12.0)
-            .color(super::MUTED),
+            .color(colors.muted),
     );
     ui.add_space(18.0);
 
@@ -237,15 +238,15 @@ pub fn help(ui: &mut egui::Ui) -> bool {
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 5.0;
         for (symbol, name) in [("⌘", "Command"), ("⌥", "Option"), ("⇧", "Shift")] {
-            design::mono_pill(ui, symbol, super::MUTED);
-            ui.label(RichText::new(name).size(10.5).color(super::MUTED));
+            design::mono_pill(ui, symbol, colors.muted);
+            ui.label(RichText::new(name).size(10.5).color(colors.muted));
             ui.add_space(4.0);
         }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             ui.label(
                 RichText::new("⌘1–3 sections · PgUp / PgDn scroll")
                     .size(10.5)
-                    .color(super::SUBTLE),
+                    .color(colors.subtle),
             );
         });
     });
@@ -253,22 +254,24 @@ pub fn help(ui: &mut egui::Ui) -> bool {
 }
 
 fn note(ui: &mut egui::Ui, text: &str) {
-    ui.add(egui::Label::new(RichText::new(text).size(11.0).color(super::MUTED)).wrap());
+    let colors = crate::theme::palette(ui.ctx());
+    ui.add(egui::Label::new(RichText::new(text).size(11.0).color(colors.muted)).wrap());
     ui.add_space(16.0);
 }
 
 fn group(ui: &mut egui::Ui, heading: &str, contents: impl FnOnce(&mut egui::Ui)) {
+    let colors = crate::theme::palette(ui.ctx());
     ui.label(
         RichText::new(heading)
             .monospace()
             .size(10.0)
             .extra_letter_spacing(1.0)
-            .color(super::SUBTLE),
+            .color(colors.subtle),
     );
     ui.add_space(8.0);
     egui::Frame::new()
-        .fill(super::mix(super::BG, super::CARD, 0.55))
-        .stroke(egui::Stroke::new(1.0_f32, super::BORDER))
+        .fill(super::mix(colors.bg, colors.card, 0.55))
+        .stroke(egui::Stroke::new(1.0_f32, colors.border))
         .corner_radius(9)
         .inner_margin(egui::Margin::symmetric(14, 4))
         .show(ui, |ui| {
@@ -287,6 +290,7 @@ fn shortcut_group(ui: &mut egui::Ui, heading: &str, rows: &[ShortcutRow]) {
 }
 
 fn shortcut_row(ui: &mut egui::Ui, action: &str, keys: &[&str], divider: bool) {
+    let colors = crate::theme::palette(ui.ctx());
     if divider {
         let start = ui.cursor().min;
         super::design::hairline(
@@ -300,11 +304,11 @@ fn shortcut_row(ui: &mut egui::Ui, action: &str, keys: &[&str], divider: bool) {
         egui::Layout::left_to_right(egui::Align::Center),
         |ui| {
             ui.set_min_height(34.0);
-            ui.label(RichText::new(action).size(12.0).color(super::TEXT));
+            ui.label(RichText::new(action).size(12.0).color(colors.text));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = 5.0;
                 for key in keys.iter().rev() {
-                    super::design::mono_pill(ui, key, super::TEXT);
+                    super::design::mono_pill(ui, key, colors.text);
                 }
             });
         },
@@ -314,11 +318,12 @@ fn shortcut_row(ui: &mut egui::Ui, action: &str, keys: &[&str], divider: bool) {
 /// Painted controls use egui's built-in Tab and Enter/Space handling. Keep their
 /// focus visible and scroll the newly focused control into its containing viewport.
 pub fn focus(ui: &egui::Ui, response: &Response) {
+    let colors = crate::theme::palette(ui.ctx());
     if response.has_focus() {
         ui.painter().rect_stroke(
             response.rect.shrink(1.0),
             5,
-            egui::Stroke::new(1.0_f32, super::ACCENT),
+            egui::Stroke::new(1.0_f32, colors.accent),
             egui::StrokeKind::Inside,
         );
         let scroll_requested = ui.data(|data| {
@@ -371,14 +376,15 @@ pub fn property_menu(
     width: f32,
     contents: impl FnOnce(&mut egui::Ui),
 ) {
+    let colors = crate::theme::palette(ui.ctx());
     let ctx = ui.ctx();
     let popup_id = egui::Popup::default_response_id(anchor);
     let focused = ctx.memory(|memory| memory.focused());
     let mut items = Vec::new();
     let mut step = 0_isize;
     let shown = egui::Popup::menu(anchor)
-        .frame(super::design::dropdown_frame())
-        .style(super::design::dropdown_style)
+        .frame(super::design::dropdown_frame(colors))
+        .style(move |style: &mut egui::Style| super::design::dropdown_style(style, colors))
         .width(width)
         .show(|ui| {
             step = ui.input_mut(|input| {

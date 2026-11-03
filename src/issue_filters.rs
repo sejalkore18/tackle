@@ -1,7 +1,5 @@
-use crate::{
-    ACCENT, BG, BORDER, CARD, MUTED, SUBTLE, TEXT, design, filter_preferences::status_index,
-};
-use eframe::egui::{self, Align, Color32, Frame, Id, Layout, Margin, Rect, RichText, Stroke, Vec2};
+use crate::{design, filter_preferences::status_index};
+use eframe::egui::{self, Align, Frame, Id, Layout, Margin, Rect, RichText, Stroke, Vec2};
 use tackle::model::{
     DateFilter, DateWindow, IssueFilter, Priority, Status, SubtaskFilter, Workspace,
 };
@@ -95,6 +93,7 @@ pub fn popup(
     teamspace: u64,
     column: Option<Status>,
 ) -> Option<IssueFilter> {
+    let colors = crate::theme::palette(ui.ctx());
     let button = ui.add(
         egui::Button::new(
             RichText::new(if column.is_some() {
@@ -104,9 +103,9 @@ pub fn popup(
             })
             .size(11.5)
             .color(if current.active_count() > 0 {
-                ACCENT
+                colors.accent
             } else {
-                MUTED
+                colors.muted
             }),
         )
         .min_size(Vec2::new(0.0, 28.0)),
@@ -119,7 +118,7 @@ pub fn popup(
                 Vec2::splat(12.0),
             ),
             design::Icon::Filter,
-            MUTED,
+            colors.muted,
         );
     }
     design::draw(
@@ -129,7 +128,7 @@ pub fn popup(
             Vec2::splat(10.0),
         ),
         design::Icon::ChevronDown,
-        MUTED,
+        colors.muted,
     );
     ui.interact(button.rect, id, egui::Sense::hover());
     button.clone().on_hover_text(if column.is_some() {
@@ -175,8 +174,12 @@ pub fn popup(
         } else {
             egui::PopupCloseBehavior::CloseOnClickOutside
         })
-        .frame(design::dropdown_frame().inner_margin(0).corner_radius(12))
-        .style(design::dropdown_style)
+        .frame(
+            design::dropdown_frame(colors)
+                .inner_margin(0)
+                .corner_radius(12),
+        )
+        .style(move |style: &mut egui::Style| design::dropdown_style(style, colors))
         .show(|ui| {
             ui.set_width(PANEL_WIDTH);
             ui.spacing_mut().item_spacing.y = 0.0;
@@ -212,7 +215,11 @@ pub fn popup(
                 .show(ui, |ui| {
                     ui.spacing_mut().item_spacing.y = 8.0;
                     if let Err(error) = draft.validate() {
-                        ui.label(RichText::new(error).size(11.0).color(Color32::LIGHT_RED));
+                        ui.label(
+                            RichText::new(error)
+                                .size(11.0)
+                                .color(ui.visuals().error_fg_color),
+                        );
                     }
                     ui.horizontal(|ui| {
                         if ui
@@ -224,7 +231,7 @@ pub fn popup(
                                         "Clear"
                                     })
                                     .size(11.5)
-                                    .color(MUTED),
+                                    .color(colors.muted),
                                 )
                                 .frame(false),
                             )
@@ -258,16 +265,22 @@ pub fn popup(
 }
 
 fn panel_header(ui: &mut egui::Ui, id: Id, column: Option<Status>, active: usize) {
+    let colors = crate::theme::palette(ui.ctx());
     Frame::new().inner_margin(16).show(ui, |ui| {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 12.0;
             let (mark, _) = ui.allocate_exact_size(Vec2::splat(34.0), egui::Sense::hover());
             ui.painter()
-                .rect_filled(mark, 8, design::mix(CARD, ACCENT, 0.10));
+                .rect_filled(mark, 8, design::mix(colors.card, colors.accent, 0.10));
             if let Some(status) = column {
                 crate::draw_status(ui.painter(), mark.shrink(9.0), status);
             } else {
-                design::draw(ui.painter(), mark.shrink(9.0), design::Icon::Filter, ACCENT);
+                design::draw(
+                    ui.painter(),
+                    mark.shrink(9.0),
+                    design::Icon::Filter,
+                    colors.accent,
+                );
             }
             let title_width =
                 (ui.available_width() - if active > 0 { 118.0 } else { 43.0 }).max(200.0);
@@ -282,7 +295,7 @@ fn panel_header(ui: &mut egui::Ui, id: Id, column: Option<Status>, active: usize
                             |status| format!("{} filters", status.label()),
                         ))
                         .font(design::semibold(15.0))
-                        .color(TEXT),
+                        .color(colors.text),
                     );
                     ui.label(
                         RichText::new(if column.is_some() {
@@ -291,7 +304,7 @@ fn panel_header(ui: &mut egui::Ui, id: Id, column: Option<Status>, active: usize
                             "A focused view of your issues"
                         })
                         .size(11.0)
-                        .color(MUTED),
+                        .color(colors.muted),
                     );
                 },
             );
@@ -302,7 +315,7 @@ fn panel_header(ui: &mut egui::Ui, id: Id, column: Option<Status>, active: usize
                     ui.close();
                 }
                 if active > 0 {
-                    design::mono_pill(ui, &format!("{active} active"), ACCENT);
+                    design::mono_pill(ui, &format!("{active} active"), colors.accent);
                 }
             });
         });
@@ -316,12 +329,13 @@ fn divider(ui: &mut egui::Ui) {
 }
 
 fn section(ui: &mut egui::Ui, label: &str) {
+    let colors = crate::theme::palette(ui.ctx());
     ui.horizontal(|ui| {
-        ui.label(RichText::new(label).monospace().size(10.0).color(SUBTLE));
+        ui.label(RichText::new(label).monospace().size(10.0).color(colors.subtle));
         let hint = match label { "WORKFLOW" => Some("Match any selected option"), "DATES" => Some("Local timezone"), _ => None };
         if let Some(hint) = hint {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                ui.label(RichText::new(hint).size(10.0).color(SUBTLE)).on_hover_text(if label == "DATES" {
+                ui.label(RichText::new(hint).size(10.0).color(colors.subtle)).on_hover_text(if label == "DATES" {
                     "Weeks begin Monday. Dated windows exclude unknown dates. Date ranges include both endpoints."
                 } else { "Select multiple statuses or priorities to match any of them. All other conditions must match." });
             });
@@ -338,6 +352,7 @@ fn fields(
     column: bool,
     estimates: &mut [String; 2],
 ) {
+    let colors = crate::theme::palette(ui.ctx());
     ui.spacing_mut().item_spacing = Vec2::new(6.0, 4.0);
     section(ui, "WORKFLOW");
     if !column {
@@ -477,7 +492,7 @@ fn fields(
                     ui.spacing_mut().item_spacing.x = 6.0;
                     let width = (ui.available_width() - 20.0) / 2.0;
                     estimate(ui, &mut estimates[0], "Min", width);
-                    ui.label(RichText::new("–").color(SUBTLE));
+                    ui.label(RichText::new("–").color(colors.subtle));
                     estimate(ui, &mut estimates[1], "Max", width);
                 });
             },
@@ -486,10 +501,11 @@ fn fields(
 }
 
 fn caption(ui: &mut egui::Ui, label: &str, active: bool) {
+    let colors = crate::theme::palette(ui.ctx());
     ui.label(
         RichText::new(label)
             .font(design::medium(11.0))
-            .color(if active { TEXT } else { MUTED }),
+            .color(if active { colors.text } else { colors.muted }),
     );
 }
 
@@ -510,40 +526,44 @@ fn picker(
     active: bool,
     contents: impl FnOnce(&mut egui::Ui),
 ) {
+    let colors = crate::theme::palette(ui.ctx());
     let response = ui
-        .scope(|ui| {
+        .scope(move |ui| {
             let widgets = &mut ui.visuals_mut().widgets;
-            widgets.inactive.weak_bg_fill = BG;
-            widgets.inactive.bg_fill = BG;
+            widgets.inactive.weak_bg_fill = colors.bg;
+            widgets.inactive.bg_fill = colors.bg;
             widgets.inactive.bg_stroke = Stroke::new(
                 1.0_f32,
                 if active {
-                    design::mix(BORDER, ACCENT, 0.35)
+                    design::mix(colors.border, colors.accent, 0.35)
                 } else {
-                    BORDER
+                    colors.border
                 },
             );
             widgets.inactive.corner_radius = egui::CornerRadius::same(6);
-            widgets.hovered.bg_stroke = Stroke::new(1.0_f32, design::mix(BORDER, ACCENT, 0.5));
+            widgets.hovered.bg_stroke =
+                Stroke::new(1.0_f32, design::mix(colors.border, colors.accent, 0.5));
             ui.spacing_mut().button_padding = Vec2::new(10.0, 8.0);
             egui::ComboBox::from_id_salt(label)
                 .selected_text(RichText::new(text).size(11.5).color(if active {
-                    TEXT
+                    colors.text
                 } else {
-                    MUTED
+                    colors.muted
                 }))
                 .width(ui.available_width())
                 .height(240.0)
                 .truncate()
-                .icon(|ui, rect, _, _| {
+                .icon(move |ui, rect, _, _| {
                     design::draw(
                         ui.painter(),
                         rect.shrink(2.0),
                         design::Icon::ChevronDown,
-                        MUTED,
+                        colors.muted,
                     )
                 })
-                .popup_style(picker_style.into())
+                .popup_style(egui::style::StyleModifier::from(
+                    move |style: &mut egui::Style| picker_style(style, colors),
+                ))
                 .show_ui(ui, |ui| {
                     ui.set_max_width(280.0);
                     ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
@@ -559,9 +579,9 @@ fn picker(
     );
 }
 
-fn picker_style(style: &mut egui::Style) {
-    design::dropdown_style(style);
-    let frame = design::dropdown_frame();
+fn picker_style(style: &mut egui::Style, colors: crate::theme::Palette) {
+    design::dropdown_style(style, colors);
+    let frame = design::dropdown_frame(colors);
     style.spacing.menu_margin = frame.inner_margin;
     style.visuals.menu_corner_radius = frame.corner_radius;
     style.visuals.popup_shadow = frame.shadow;
@@ -574,14 +594,15 @@ enum Choice {
     Priority(Priority),
 }
 fn choice(ui: &mut egui::Ui, label: &str, selected: bool, kind: Choice) -> egui::Response {
+    let colors = crate::theme::palette(ui.ctx());
     let color = match kind {
-        Choice::Status(status) => crate::status_color(status),
-        Choice::Priority(priority) => crate::priority_color(priority),
+        Choice::Status(status) => crate::status_color(status, colors),
+        Choice::Priority(priority) => crate::priority_color(priority, colors),
     };
     let galley = ui.painter().layout_no_wrap(
         label.into(),
         design::medium(11.0),
-        if selected { TEXT } else { MUTED },
+        if selected { colors.text } else { colors.muted },
     );
     let (rect, _) = ui.allocate_exact_size(
         Vec2::new(galley.size().x + 34.0, 28.0),
@@ -597,11 +618,11 @@ fn choice(ui: &mut egui::Ui, label: &str, selected: bool, kind: Choice) -> egui:
         egui::Sense::click(),
     );
     let fill = if selected {
-        design::mix(CARD, color, 0.13)
+        design::mix(colors.card, color, 0.13)
     } else if response.hovered() {
-        design::mix(CARD, TEXT, 0.04)
+        design::mix(colors.card, colors.text, 0.04)
     } else {
-        BG
+        colors.bg
     };
     ui.painter().rect_filled(rect, 6, fill);
     ui.painter().rect_stroke(
@@ -610,9 +631,9 @@ fn choice(ui: &mut egui::Ui, label: &str, selected: bool, kind: Choice) -> egui:
         Stroke::new(
             1.0_f32,
             if selected || response.has_focus() {
-                design::mix(BORDER, color, 0.65)
+                design::mix(colors.border, color, 0.65)
             } else {
-                BORDER
+                colors.border
             },
         ),
         egui::StrokeKind::Inside,
@@ -625,7 +646,7 @@ fn choice(ui: &mut egui::Ui, label: &str, selected: bool, kind: Choice) -> egui:
     ui.painter().galley(
         rect.left_center() + Vec2::new(25.0, -galley.size().y / 2.0),
         galley,
-        TEXT,
+        colors.text,
     );
     response.widget_info(|| {
         egui::WidgetInfo::selected(

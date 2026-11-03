@@ -209,18 +209,19 @@ pub fn icon(ui: &mut egui::Ui, glyph: Icon, color: Color32, size: f32) {
 }
 
 pub fn icon_button(ui: &mut egui::Ui, glyph: Icon, label: &str) -> egui::Response {
+    let colors = crate::theme::palette(ui.ctx());
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(25.0), egui::Sense::click());
     if response.hovered() {
-        ui.painter().rect_filled(rect, 5, super::CARD);
+        ui.painter().rect_filled(rect, 5, colors.card);
     }
     draw(
         ui.painter(),
         rect.shrink(5.0),
         glyph,
         if response.hovered() {
-            super::TEXT
+            colors.text
         } else {
-            super::MUTED
+            colors.muted
         },
     );
     super::keyboard::focus(ui, &response);
@@ -238,36 +239,37 @@ pub fn medium(size: f32) -> FontId {
 }
 
 pub fn hairline(p: &egui::Painter, a: egui::Pos2, b: egui::Pos2) {
-    p.line_segment([a, b], Stroke::new(1.0_f32, super::BORDER));
+    let colors = crate::theme::palette(p.ctx());
+    p.line_segment([a, b], Stroke::new(1.0_f32, colors.border));
 }
 
-pub fn dropdown_frame() -> egui::Frame {
+pub fn dropdown_frame(colors: crate::theme::Palette) -> egui::Frame {
     egui::Frame::new()
-        .fill(super::CARD)
-        .stroke(Stroke::new(1.0_f32, super::BORDER))
+        .fill(colors.card)
+        .stroke(Stroke::new(1.0_f32, colors.border))
         .corner_radius(8)
         .inner_margin(6)
         .shadow(egui::epaint::Shadow {
             offset: [0, 6],
             blur: 16,
             spread: 0,
-            color: Color32::from_black_alpha(70),
+            color: Color32::from_black_alpha(colors.popup_shadow),
         })
 }
 
-pub fn dropdown_style(style: &mut egui::Style) {
+pub fn dropdown_style(style: &mut egui::Style, colors: crate::theme::Palette) {
     egui::containers::menu::menu_style(style);
-    style.visuals.override_text_color = Some(super::TEXT);
-    style.visuals.selection.bg_fill = mix(super::CARD, super::ACCENT, 0.18);
-    style.visuals.selection.stroke = Stroke::new(1.0_f32, super::TEXT);
+    style.visuals.override_text_color = Some(colors.text);
+    style.visuals.selection.bg_fill = mix(colors.card, colors.accent, 0.18);
+    style.visuals.selection.stroke = Stroke::new(1.0_f32, colors.text);
     for state in [
         &mut style.visuals.widgets.hovered,
         &mut style.visuals.widgets.active,
     ] {
-        state.bg_fill = mix(super::CARD, super::TEXT, 0.08);
+        state.bg_fill = mix(colors.card, colors.text, 0.08);
         state.weak_bg_fill = state.bg_fill;
         state.bg_stroke = Stroke::NONE;
-        state.fg_stroke.color = super::TEXT;
+        state.fg_stroke.color = colors.text;
     }
     style.spacing.button_padding = Vec2::new(9.0, 6.0);
     style.spacing.item_spacing = Vec2::new(7.0, 5.0);
@@ -281,11 +283,12 @@ pub fn dropdown_style(style: &mut egui::Style) {
 }
 
 pub fn dropdown_heading(ui: &mut egui::Ui, text: &str) {
+    let colors = crate::theme::palette(ui.ctx());
     ui.label(
         egui::RichText::new(text)
             .monospace()
             .size(10.0)
-            .color(super::SUBTLE),
+            .color(colors.subtle),
     );
 }
 
@@ -377,12 +380,13 @@ fn paint_command(ui: &egui::Ui, position: egui::Pos2, height: f32, color: Color3
 }
 
 pub fn mono_pill(ui: &mut egui::Ui, text: &str, color: Color32) {
+    let colors = crate::theme::palette(ui.ctx());
     let rect = chip(
         ui,
         &shortcut_label(text),
         FontId::monospace(10.5),
         color,
-        super::mix(super::BG, super::TEXT, 0.04),
+        super::mix(colors.bg, colors.text, 0.04),
         false,
     );
     if text.starts_with('⌘') {
@@ -412,6 +416,7 @@ pub fn chip(
     background: Color32,
     dot: bool,
 ) -> Rect {
+    let colors = crate::theme::palette(ui.ctx());
     let galley = ui.painter().layout_no_wrap(text.into(), font, color);
     let size = galley.size() + Vec2::new(if dot { 26.0 } else { 12.0 }, 7.0);
     let (r, _) = ui.allocate_exact_size(size, egui::Sense::hover());
@@ -424,7 +429,7 @@ pub fn chip(
             if dot {
                 super::mix(background, color, 0.24)
             } else {
-                super::BORDER
+                colors.border
             },
         ),
         egui::StrokeKind::Inside,
@@ -446,7 +451,8 @@ pub fn chip(
 }
 
 pub fn tab(ui: &mut egui::Ui, glyph: Icon, text: &str, selected: bool) -> bool {
-    let color = if selected { super::TEXT } else { super::MUTED };
+    let colors = crate::theme::palette(ui.ctx());
+    let color = if selected { colors.text } else { colors.muted };
     let label = ui
         .painter()
         .layout_no_wrap(text.into(), FontId::proportional(12.0), color);
@@ -460,9 +466,9 @@ pub fn tab(ui: &mut egui::Ui, glyph: Icon, text: &str, selected: bool) -> bool {
             rect,
             6,
             if selected {
-                super::mix(super::CARD, super::TEXT, 0.015)
+                super::mix(colors.card, colors.text, 0.015)
             } else {
-                super::CARD
+                colors.card
             },
         );
     }
@@ -470,7 +476,7 @@ pub fn tab(ui: &mut egui::Ui, glyph: Icon, text: &str, selected: bool) -> bool {
         ui.painter().rect_stroke(
             rect,
             6,
-            Stroke::new(1.0_f32, super::mix(super::BORDER, super::TEXT, 0.06)),
+            Stroke::new(1.0_f32, super::mix(colors.border, colors.text, 0.06)),
             egui::StrokeKind::Inside,
         );
     }
@@ -501,6 +507,7 @@ pub fn priority(ui: &mut egui::Ui, priority: super::Priority) {
 }
 
 pub fn draw_priority(painter: &egui::Painter, rect: Rect, priority: super::Priority) {
+    let colors = crate::theme::palette(painter.ctx());
     let active = match priority {
         super::Priority::Urgent | super::Priority::High => 3,
         super::Priority::Medium => 2,
@@ -517,9 +524,9 @@ pub fn draw_priority(painter: &egui::Painter, rect: Rect, priority: super::Prior
             r,
             1,
             if bar < active {
-                super::priority_color(priority)
+                super::priority_color(priority, colors)
             } else {
-                super::BORDER
+                colors.border
             },
         );
     }
@@ -564,20 +571,21 @@ pub fn action_button(
     shortcut: &str,
     width: f32,
 ) -> egui::Response {
+    let colors = crate::theme::palette(ui.ctx());
     let (r, response) = ui.allocate_exact_size(Vec2::new(width, 32.0), egui::Sense::click());
     ui.painter().rect_filled(
         r,
         6,
         super::mix(
-            super::SIDEBAR,
-            super::TEXT,
+            colors.sidebar,
+            colors.text,
             if response.hovered() { 0.065 } else { 0.035 },
         ),
     );
     ui.painter().rect_stroke(
         r,
         6,
-        Stroke::new(1.0_f32, super::BORDER),
+        Stroke::new(1.0_f32, colors.border),
         egui::StrokeKind::Inside,
     );
     draw(
@@ -592,9 +600,9 @@ pub fn action_button(
         ),
         glyph,
         if text.is_empty() {
-            super::MUTED
+            colors.muted
         } else {
-            super::ACCENT
+            colors.accent
         },
     );
     if !text.is_empty() {
@@ -603,24 +611,24 @@ pub fn action_button(
             Align2::LEFT_CENTER,
             text,
             FontId::proportional(12.0),
-            super::TEXT,
+            colors.text,
         );
     }
     if !shortcut.is_empty() {
         let font = FontId::monospace(10.5);
         let galley = ui
             .painter()
-            .layout_no_wrap(shortcut_label(shortcut), font, super::MUTED);
+            .layout_no_wrap(shortcut_label(shortcut), font, colors.muted);
         let key = Rect::from_center_size(
             r.right_center() - Vec2::new(11.0 + (galley.size().x + 12.0) / 2.0, 0.0),
             galley.size() + Vec2::new(12.0, 6.0),
         );
         ui.painter()
-            .rect_filled(key, 5, super::mix(super::CARD, super::TEXT, 0.04));
+            .rect_filled(key, 5, super::mix(colors.card, colors.text, 0.04));
         ui.painter().rect_stroke(
             key,
             5,
-            Stroke::new(0.7_f32, super::mix(super::BORDER, super::TEXT, 0.06)),
+            Stroke::new(0.7_f32, super::mix(colors.border, colors.text, 0.06)),
             egui::StrokeKind::Inside,
         );
         if shortcut.starts_with('⌘') {
@@ -628,11 +636,11 @@ pub fn action_button(
                 ui,
                 key.left_center() + Vec2::new(10.0, 0.0),
                 10.5 * 0.73,
-                super::MUTED,
+                colors.muted,
             );
         }
         ui.painter()
-            .galley(key.center() - galley.size() / 2.0, galley, super::MUTED);
+            .galley(key.center() - galley.size() / 2.0, galley, colors.muted);
     }
     super::keyboard::focus(ui, &response);
     response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, text));
@@ -640,7 +648,8 @@ pub fn action_button(
 }
 
 pub fn filter_tab(ui: &mut egui::Ui, text: &str, dot: Option<Color32>, selected: bool) -> bool {
-    let color = if selected { super::TEXT } else { super::MUTED };
+    let colors = crate::theme::palette(ui.ctx());
+    let color = if selected { colors.text } else { colors.muted };
     let galley = ui
         .painter()
         .layout_no_wrap(text.into(), FontId::proportional(11.5), color);
@@ -652,7 +661,7 @@ pub fn filter_tab(ui: &mut egui::Ui, text: &str, dot: Option<Color32>, selected:
         ui.painter().rect_filled(
             r,
             6,
-            super::mix(super::BG, super::TEXT, if selected { 0.09 } else { 0.04 }),
+            super::mix(colors.bg, colors.text, if selected { 0.09 } else { 0.04 }),
         );
     }
     if let Some(dot) = dot {

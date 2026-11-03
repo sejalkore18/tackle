@@ -1,4 +1,4 @@
-use super::{ACCENT, BORDER, CARD, COLORS, MUTED, SIDEBAR, TEXT, design, mix};
+use super::{design, mix};
 use eframe::egui::{self, Align2, FontId, Id, Rect, RichText, Sense, Stroke, Vec2};
 use tackle::model::Workspace;
 
@@ -8,6 +8,7 @@ pub enum Action {
 }
 
 pub fn show(ui: &mut egui::Ui, workspace: &Workspace, current: u64) -> Option<Action> {
+    let colors = crate::theme::palette(ui.ctx());
     let active = workspace.teamspaces.iter().find(|t| t.id == current);
     let name = active.map_or("Choose workspace", |t| t.name.as_str());
     let index = workspace
@@ -15,7 +16,7 @@ pub fn show(ui: &mut egui::Ui, workspace: &Workspace, current: u64) -> Option<Ac
         .iter()
         .position(|t| t.id == current)
         .unwrap_or(0);
-    let color = COLORS[index % COLORS.len()];
+    let color = colors.categories[index % colors.categories.len()];
     let (_, rect) = ui.allocate_space(Vec2::new(ui.available_width(), 46.0));
     let response = ui.interact(rect, Id::new("workspace_switch"), Sense::click());
     response.widget_info(|| {
@@ -30,7 +31,11 @@ pub fn show(ui: &mut egui::Ui, workspace: &Workspace, current: u64) -> Option<Ac
     ui.painter().rect_filled(
         rect,
         8,
-        mix(SIDEBAR, CARD, if highlighted { 1.0 } else { 0.5 }),
+        mix(
+            colors.sidebar,
+            colors.card,
+            if highlighted { 1.0 } else { 0.5 },
+        ),
     );
     ui.painter().rect_stroke(
         rect,
@@ -38,9 +43,9 @@ pub fn show(ui: &mut egui::Ui, workspace: &Workspace, current: u64) -> Option<Ac
         Stroke::new(
             1.0_f32,
             if highlighted {
-                mix(BORDER, ACCENT, 0.35)
+                mix(colors.border, colors.accent, 0.35)
             } else {
-                mix(SIDEBAR, BORDER, 0.6)
+                mix(colors.sidebar, colors.border, 0.6)
             },
         ),
         egui::StrokeKind::Inside,
@@ -58,7 +63,7 @@ pub fn show(ui: &mut egui::Ui, workspace: &Workspace, current: u64) -> Option<Ac
         egui::pos2(text_left, rect.top() + 8.0),
         rect.right() - 26.0,
         12.5,
-        TEXT,
+        colors.text,
     );
     ui.painter().text(
         egui::pos2(text_left, rect.top() + 25.0),
@@ -72,10 +77,17 @@ pub fn show(ui: &mut egui::Ui, workspace: &Workspace, current: u64) -> Option<Ac
                 .count()
         ),
         FontId::proportional(10.5),
-        MUTED,
+        colors.muted,
     );
     let c = rect.right_center() - Vec2::new(14.0, 0.0);
-    let stroke = Stroke::new(1.3_f32, if highlighted { TEXT } else { MUTED });
+    let stroke = Stroke::new(
+        1.3_f32,
+        if highlighted {
+            colors.text
+        } else {
+            colors.muted
+        },
+    );
     ui.painter()
         .line_segment([c + Vec2::new(-3.0, -1.5), c + Vec2::new(0.0, 1.5)], stroke);
     ui.painter()
@@ -88,14 +100,18 @@ pub fn show(ui: &mut egui::Ui, workspace: &Workspace, current: u64) -> Option<Ac
     popup
         .width(244.0)
         .gap(6.0)
-        .frame(design::dropdown_frame())
-        .style(design::dropdown_style)
+        .frame(design::dropdown_frame(colors))
+        .style(move |style: &mut egui::Style| design::dropdown_style(style, colors))
         .show(|ui| {
             ui.set_width(230.0);
             ui.add_space(5.0);
             ui.horizontal(|ui| {
                 ui.add_space(7.0);
-                ui.label(RichText::new("Your workspaces").size(10.0).color(MUTED));
+                ui.label(
+                    RichText::new("Your workspaces")
+                        .size(10.0)
+                        .color(colors.muted),
+                );
             });
             ui.add_space(7.0);
             egui::ScrollArea::vertical()
@@ -123,9 +139,9 @@ pub fn show(ui: &mut egui::Ui, workspace: &Workspace, current: u64) -> Option<Ac
                                 rect,
                                 6,
                                 if selected {
-                                    mix(CARD, ACCENT, 0.18)
+                                    mix(colors.card, colors.accent, 0.18)
                                 } else {
-                                    CARD
+                                    colors.card
                                 },
                             );
                         }
@@ -136,7 +152,7 @@ pub fn show(ui: &mut egui::Ui, workspace: &Workspace, current: u64) -> Option<Ac
                                 Vec2::splat(28.0),
                             ),
                             &team.name,
-                            COLORS[index % COLORS.len()],
+                            colors.categories[index % colors.categories.len()],
                         );
                         name_at(
                             ui,
@@ -144,7 +160,7 @@ pub fn show(ui: &mut egui::Ui, workspace: &Workspace, current: u64) -> Option<Ac
                             rect.min + Vec2::new(44.0, 8.0),
                             rect.right() - 30.0,
                             11.0,
-                            TEXT,
+                            colors.text,
                         );
                         let count = workspace
                             .projects
@@ -159,17 +175,17 @@ pub fn show(ui: &mut egui::Ui, workspace: &Workspace, current: u64) -> Option<Ac
                                 if count == 1 { "project" } else { "projects" }
                             ),
                             FontId::proportional(9.0),
-                            MUTED,
+                            colors.muted,
                         );
                         if selected {
                             let c = rect.right_center() - Vec2::new(16.0, 0.0);
                             ui.painter().line_segment(
                                 [c + Vec2::new(-4.0, 0.0), c + Vec2::new(-1.0, 3.0)],
-                                Stroke::new(1.5_f32, ACCENT),
+                                Stroke::new(1.5_f32, colors.accent),
                             );
                             ui.painter().line_segment(
                                 [c + Vec2::new(-1.0, 3.0), c + Vec2::new(5.0, -3.0)],
-                                Stroke::new(1.5_f32, ACCENT),
+                                Stroke::new(1.5_f32, colors.accent),
                             );
                         }
                         if response
@@ -191,7 +207,7 @@ pub fn show(ui: &mut egui::Ui, workspace: &Workspace, current: u64) -> Option<Ac
                 egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Create workspace")
             });
             if response.hovered() || response.has_focus() {
-                ui.painter().rect_filled(rect, 6, CARD);
+                ui.painter().rect_filled(rect, 6, colors.card);
             }
             design::draw(
                 ui.painter(),
@@ -200,14 +216,14 @@ pub fn show(ui: &mut egui::Ui, workspace: &Workspace, current: u64) -> Option<Ac
                     Vec2::splat(14.0),
                 ),
                 design::Icon::Plus,
-                MUTED,
+                colors.muted,
             );
             ui.painter().text(
                 rect.left_center() + Vec2::new(44.0, 0.0),
                 Align2::LEFT_CENTER,
                 "Create workspace",
                 FontId::proportional(10.5),
-                TEXT,
+                colors.text,
             );
             if response
                 .on_hover_cursor(egui::CursorIcon::PointingHand)
@@ -221,11 +237,13 @@ pub fn show(ui: &mut egui::Ui, workspace: &Workspace, current: u64) -> Option<Ac
 }
 
 fn monogram(ui: &egui::Ui, rect: Rect, name: &str, color: egui::Color32) {
-    ui.painter().rect_filled(rect, 7, mix(SIDEBAR, color, 0.20));
+    let colors = crate::theme::palette(ui.ctx());
+    ui.painter()
+        .rect_filled(rect, 7, mix(colors.sidebar, color, 0.20));
     ui.painter().rect_stroke(
         rect,
         7,
-        Stroke::new(1.0_f32, mix(SIDEBAR, color, 0.35)),
+        Stroke::new(1.0_f32, mix(colors.sidebar, color, 0.35)),
         egui::StrokeKind::Inside,
     );
     let letter = name

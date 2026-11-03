@@ -1,14 +1,10 @@
-use super::{
-    ACCENT, BG, BORDER, CARD, MUTED,
-    design::{self, Icon, icon_button, mix},
-};
+use super::design::{self, Icon, icon_button, mix};
 use eframe::egui::{self, Align, FontId, Frame, Id, Layout, Margin, RichText, Stroke, Vec2};
 use tackle::model::Workspace;
 
-const RED: egui::Color32 = egui::Color32::from_rgb(225, 115, 130);
-
 pub enum Action {
     LogOut,
+    Theme(super::theme::Theme),
     Collaborators(super::collaborators::Action),
     Shortcuts,
     Delete(u64),
@@ -22,17 +18,22 @@ pub struct Confirmation {
 }
 
 pub fn button(ui: &mut egui::Ui, selected: bool) -> bool {
+    let colors = crate::theme::palette(ui.ctx());
     let (_, rect) = ui.allocate_space(Vec2::splat(25.0));
     let response = ui.interact(rect, Id::new("open_settings"), egui::Sense::click());
     response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Settings"));
     if selected || response.hovered() {
-        ui.painter().rect_filled(rect, 5, CARD);
+        ui.painter().rect_filled(rect, 5, colors.card);
     }
     design::draw(
         ui.painter(),
         rect.shrink(3.5),
         Icon::Settings,
-        if selected { ACCENT } else { MUTED },
+        if selected {
+            colors.accent
+        } else {
+            colors.muted
+        },
     );
     super::keyboard::focus(ui, &response);
     response
@@ -50,6 +51,7 @@ pub fn show(
     collaborators: &mut super::collaborators::Form,
     shareable: bool,
 ) -> Option<Action> {
+    let colors = crate::theme::palette(ui.ctx());
     let mut action = None;
     let (header, _) = ui.allocate_exact_size(
         Vec2::new(ui.available_width(), super::HEADER_HEIGHT),
@@ -62,14 +64,14 @@ pub fn show(
             Vec2::splat(14.0),
         ),
         Icon::Settings,
-        MUTED,
+        colors.muted,
     );
     ui.painter().text(
         header.left_center() + Vec2::new(46.0, 0.0),
         egui::Align2::LEFT_CENTER,
         "Settings",
         FontId::proportional(12.0),
-        MUTED,
+        colors.muted,
     );
     ui.scope_builder(
         egui::UiBuilder::new()
@@ -95,16 +97,17 @@ pub fn show(
                     ui.label(
                         RichText::new("Manage your workspace, projects, and local data.")
                             .size(12.0)
-                            .color(MUTED),
+                            .color(colors.muted),
                     );
                     ui.add_space(22.0);
-                    card().show(ui, |ui| {
+                    card(colors).show(ui, |ui| {
                         ui.set_width(ui.available_width());
                         setting_row(
                             ui,
                             "Session",
                             None,
                             "Log out without removing your workspace.",
+                            156.0,
                             |ui| {
                                 let response = ui.add(
                                     egui::Button::new("Log out").min_size(Vec2::new(80.0, 28.0)),
@@ -121,19 +124,39 @@ pub fn show(
                         );
                     });
                     ui.add_space(22.0);
+                    card(colors).show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        setting_row(
+                            ui,
+                            "Appearance",
+                            None,
+                            "Choose a color theme for this Mac.",
+                            super::theme::PICKER_WIDTH + 8.0,
+                            |ui| {
+                                if let Some(selected) = super::theme::picker(ui) {
+                                    action = Some(Action::Theme(selected));
+                                }
+                            },
+                        );
+                    });
+                    ui.add_space(22.0);
                     if !message.is_empty() {
                         Frame::new()
-                            .fill(mix(BG, super::COLORS[1], 0.1))
+                            .fill(mix(colors.bg, colors.categories[1], 0.1))
                             .corner_radius(7)
                             .inner_margin(12)
                             .show(ui, |ui| {
                                 ui.set_width(ui.available_width());
-                                ui.label(RichText::new(message).size(11.0).color(super::COLORS[1]));
+                                ui.label(
+                                    RichText::new(message)
+                                        .size(11.0)
+                                        .color(colors.categories[1]),
+                                );
                             });
                         ui.add_space(14.0);
                     }
                     if !state.teamspaces.iter().any(|team| team.id == current) {
-                        card().show(ui, |ui| {
+                        card(colors).show(ui, |ui| {
                             ui.set_width(ui.available_width());
                             ui.label(RichText::new("No workspace yet").size(16.0).strong());
                             ui.add_space(7.0);
@@ -142,7 +165,7 @@ pub fn show(
                                     "Create a workspace to organize your projects and issues.",
                                 )
                                 .size(11.0)
-                                .color(MUTED),
+                                .color(colors.muted),
                             );
                             ui.add_space(16.0);
                             let response = super::primary(ui, "Create workspace");
@@ -159,7 +182,7 @@ pub fn show(
                     }
                     section_heading(ui, "Add Collaborators");
                     ui.add_space(12.0);
-                    card().show(ui, |ui| {
+                    card(colors).show(ui, |ui| {
                         ui.set_width(ui.available_width());
                         if let Some(change) = collaborators.show(ui, current, writable && shareable)
                         {
@@ -169,7 +192,7 @@ pub fn show(
                     ui.add_space(22.0);
                     section_heading(ui, "Manage Projects");
                     ui.add_space(12.0);
-                    card().show(ui, |ui| {
+                    card(colors).show(ui, |ui| {
                         ui.set_width(ui.available_width());
                         let mut any = false;
                         for project in state.projects.iter().filter(|p| p.teamspace_id == current) {
@@ -187,21 +210,27 @@ pub fn show(
                             setting_row(
                                 ui,
                                 &project.name,
-                                Some(super::COLORS[project.color % super::COLORS.len()]),
+                                Some(colors.categories[project.color % colors.categories.len()]),
                                 &format!(
                                     "{} · {count} {}",
                                     project.key,
                                     if count == 1 { "issue" } else { "issues" }
                                 ),
+                                156.0,
                                 |ui| {
                                     let response = ui
                                         .add_enabled(
                                             writable,
                                             egui::Button::new(
-                                                RichText::new("Delete…").size(10.5).color(RED),
+                                                RichText::new("Delete…")
+                                                    .size(10.5)
+                                                    .color(colors.danger),
                                             )
-                                            .fill(mix(CARD, RED, 0.06))
-                                            .stroke(Stroke::new(1.0_f32, mix(BORDER, RED, 0.25)))
+                                            .fill(mix(colors.card, colors.danger, 0.06))
+                                            .stroke(Stroke::new(
+                                                1.0_f32,
+                                                mix(colors.border, colors.danger, 0.25),
+                                            ))
                                             .min_size(Vec2::new(80.0, 28.0)),
                                         )
                                         .on_hover_text(format!("Delete project {}", project.name));
@@ -220,14 +249,14 @@ pub fn show(
                             ui.label(
                                 RichText::new("No projects in this workspace.")
                                     .size(10.5)
-                                    .color(MUTED),
+                                    .color(colors.muted),
                             );
                         }
                     });
                     ui.add_space(22.0);
                     section_heading(ui, "Workspace data");
                     ui.add_space(12.0);
-                    card().show(ui, |ui| {
+                    card(colors).show(ui, |ui| {
                         ui.set_width(ui.available_width());
                         setting_row(
                             ui,
@@ -238,14 +267,20 @@ pub fn show(
                             } else {
                                 "Permanently removes all workspace data from MongoDB and this Mac."
                             },
+                            156.0,
                             |ui| {
                                 let response = ui.add_enabled(
                                     writable && collaborators.is_owner() != Some(false),
                                     egui::Button::new(
-                                        RichText::new("Delete workspace…").size(10.5).color(RED),
+                                        RichText::new("Delete workspace…")
+                                            .size(10.5)
+                                            .color(colors.danger),
                                     )
-                                    .fill(mix(CARD, RED, 0.06))
-                                    .stroke(Stroke::new(1.0_f32, mix(BORDER, RED, 0.25)))
+                                    .fill(mix(colors.card, colors.danger, 0.06))
+                                    .stroke(Stroke::new(
+                                        1.0_f32,
+                                        mix(colors.border, colors.danger, 0.25),
+                                    ))
                                     .min_size(Vec2::new(124.0, 28.0)),
                                 );
                                 ui.interact(
@@ -342,6 +377,7 @@ fn confirm_delete(
     focus: &mut bool,
     error: &str,
 ) -> Confirmation {
+    let colors = crate::theme::palette(ui.ctx());
     let mut actions = Confirmation::default();
     let name = target.name.unwrap_or("Deleted item");
     let kind = target.kind;
@@ -353,8 +389,9 @@ fn confirm_delete(
             ui.set_width(432.0);
             ui.horizontal(|ui| {
                 let (badge, _) = ui.allocate_exact_size(Vec2::splat(36.0), egui::Sense::hover());
-                ui.painter().rect_filled(badge, 9, mix(CARD, RED, 0.12));
-                design::draw(ui.painter(), badge.shrink(9.0), Icon::Trash, RED);
+                ui.painter()
+                    .rect_filled(badge, 9, mix(colors.card, colors.danger, 0.12));
+                design::draw(ui.painter(), badge.shrink(9.0), Icon::Trash, colors.danger);
                 ui.add_space(12.0);
                 ui.vertical(|ui| {
                     ui.spacing_mut().item_spacing.y = 4.0;
@@ -362,7 +399,7 @@ fn confirm_delete(
                     ui.label(
                         RichText::new("Review what will be removed.")
                             .size(10.5)
-                            .color(MUTED),
+                            .color(colors.muted),
                     );
                 });
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -377,8 +414,11 @@ fn confirm_delete(
         ui.set_width(432.0);
         ui.spacing_mut().item_spacing.y = 8.0;
         Frame::new()
-            .fill(mix(CARD, RED, 0.035))
-            .stroke(Stroke::new(1.0_f32, mix(BORDER, RED, 0.15)))
+            .fill(mix(colors.card, colors.danger, 0.035))
+            .stroke(Stroke::new(
+                1.0_f32,
+                mix(colors.border, colors.danger, 0.15),
+            ))
             .corner_radius(8)
             .inner_margin(14)
             .show(ui, |ui| {
@@ -386,7 +426,8 @@ fn confirm_delete(
                 ui.spacing_mut().item_spacing.y = 6.0;
                 ui.add(egui::Label::new(RichText::new(name).font(design::semibold(15.0))).wrap());
                 ui.add(
-                    egui::Label::new(RichText::new(&target.impact).size(11.0).color(MUTED)).wrap(),
+                    egui::Label::new(RichText::new(&target.impact).size(11.0).color(colors.muted))
+                        .wrap(),
                 );
             });
         ui.add_space(12.0);
@@ -396,7 +437,7 @@ fn confirm_delete(
             egui::TextEdit::singleline(typed)
                 .id(Id::new(format!("delete_{kind}_name")))
                 .font(FontId::proportional(12.0))
-                .hint_text(RichText::new(name).color(MUTED))
+                .hint_text(RichText::new(name).color(colors.muted))
                 .margin(Vec2::new(11.0, 10.0)),
         );
         if *focus {
@@ -404,7 +445,7 @@ fn confirm_delete(
             *focus = false;
         }
         if !error.is_empty() {
-            ui.add(egui::Label::new(RichText::new(error).size(11.0).color(RED)).wrap());
+            ui.add(egui::Label::new(RichText::new(error).size(11.0).color(colors.danger)).wrap());
         }
     });
     rule(ui);
@@ -466,21 +507,26 @@ fn setting_row(
     title: &str,
     marker: Option<egui::Color32>,
     description: &str,
+    control_width: f32,
     control: impl FnOnce(&mut egui::Ui),
 ) {
+    let colors = crate::theme::palette(ui.ctx());
     ui.horizontal(|ui| {
         if let Some(color) = marker {
             super::project_mark(ui, color, 26.0);
             ui.add_space(8.0);
         }
-        let text_width = (ui.available_width() - 156.0).max(200.0);
+        let text_width = (ui.available_width() - control_width).max(200.0);
         ui.allocate_ui_with_layout(
             Vec2::new(text_width, 36.0),
             Layout::top_down(Align::Min),
             |ui| {
                 ui.spacing_mut().item_spacing.y = 4.0;
                 ui.add(egui::Label::new(RichText::new(title).font(design::semibold(12.5))).wrap());
-                ui.add(egui::Label::new(RichText::new(description).size(11.0).color(MUTED)).wrap());
+                ui.add(
+                    egui::Label::new(RichText::new(description).size(11.0).color(colors.muted))
+                        .wrap(),
+                );
             },
         );
         ui.with_layout(Layout::right_to_left(Align::Center), control);
@@ -503,17 +549,18 @@ fn counts(state: &Workspace, id: u64) -> (usize, usize) {
             .count(),
     )
 }
-fn card() -> Frame {
+fn card(colors: crate::theme::Palette) -> Frame {
     Frame::new()
-        .fill(CARD)
-        .stroke(Stroke::new(1.0_f32, BORDER))
+        .fill(colors.card)
+        .stroke(Stroke::new(1.0_f32, colors.border))
         .corner_radius(10)
         .inner_margin(Margin::symmetric(18, 16))
 }
 fn rule(ui: &mut egui::Ui) {
+    let colors = crate::theme::palette(ui.ctx());
     let (rect, _) = ui.allocate_exact_size(Vec2::new(480.0, 1.0), egui::Sense::hover());
     ui.painter().line_segment(
         [rect.left_center(), rect.right_center()],
-        Stroke::new(1.0_f32, BORDER),
+        Stroke::new(1.0_f32, colors.border),
     );
 }
