@@ -1,5 +1,5 @@
 use super::{
-    BG, BORDER, MUTED, TEXT, description_images,
+    description_images,
     design::{self},
 };
 use eframe::egui::{self, Align, FontId, Frame, Id, Layout, Margin, RichText, Stroke, Vec2};
@@ -14,10 +14,11 @@ enum Format {
 }
 
 pub fn show(ui: &mut egui::Ui, text: &mut String, images: &mut description_images::Editor) -> bool {
+    let colors = crate::theme::palette(ui.ctx());
     let mut formatted = false;
     Frame::new()
-        .fill(BG)
-        .stroke(Stroke::new(1.0_f32, BORDER))
+        .fill(colors.bg)
+        .stroke(Stroke::new(1.0_f32, colors.border))
         .corner_radius(egui::CornerRadius {
             nw: 9,
             ne: 9,
@@ -58,9 +59,13 @@ pub fn show(ui: &mut egui::Ui, text: &mut String, images: &mut description_image
                     let (_, rect) = ui.allocate_space(Vec2::splat(28.0));
                     let response = ui.interact(rect, Id::new(id), egui::Sense::click());
                     if response.hovered() || response.has_focus() {
-                        ui.painter().rect_filled(rect, 5, super::CARD);
+                        ui.painter().rect_filled(rect, 5, colors.card);
                     }
-                    let color = if response.hovered() { TEXT } else { MUTED };
+                    let color = if response.hovered() {
+                        colors.text
+                    } else {
+                        colors.muted
+                    };
                     if matches!(format, Format::Checklist) {
                         let check = egui::Rect::from_center_size(rect.center(), Vec2::splat(12.0));
                         ui.painter().rect_stroke(

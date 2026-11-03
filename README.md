@@ -243,6 +243,13 @@ all pixel data, metadata, and icon sizes; Python is not needed to build or run T
 
 The UI uses [eframe/egui](https://docs.rs/eframe/0.33.3/eframe/). Domain logic and file storage are independent of the UI in `src/model.rs` and `src/storage.rs`.
 
+## Appearance
+
+Open Settings (`⌘,`) and choose **Dark** or **Light** under **Appearance**.
+The theme applies immediately and is remembered on this Mac across restarts and
+account/workspace changes. Dark is the default; workspace data and project color
+indexes are unchanged.
+
 ## Renderer snapshots
 
 The optional `snapshots` feature captures only Tackle's framebuffer and is excluded from the normal app build. Point it at a disposable data folder and an absolute output path:
@@ -253,6 +260,11 @@ TACKLE_SNAPSHOT_SCENE=board \
 TACKLE_SNAPSHOT_TO="$PWD/board.png" \
 cargo run --locked --features snapshots
 ```
+
+To capture Light, create `appearance.json` in that disposable data folder with
+`{"version":1,"theme":"light"}` before running the same commands. Remove the file
+or use `"dark"` for the default appearance. No theme-specific snapshot environment
+variable is required.
 
 Scenes: `keyboard` (keyboard-opened status menu and focus outline), `shortcuts`, `shortcuts-editor`, `shortcuts-controls`, `filter-badges`, `filter-dropdown-checked`, `filter-dropdown`, `column-filter`, `filtered-history`, `today`, `settings`, `collaborators`, `collaborators-error`, `empty-account`, `sign-in`, `create-user`, `delete-project`, `delete-workspace`, `delete-project-after-issue`, `delete-workspace-after-issue`, `board`, `image`, `workspace`, `drag`, `list`, `projects`, `issue`, `subtasks`, `cycle-dropdown`, `estimate-dropdown`, `splash`, `icons`, `label-dropdown`, `markdown`, `modal-long`, `new-issue`, `project`, `project-edit`, `project-edit-long`, and `teamspace`. Add `TACKLE_SNAPSHOT_SMALL=1` to capture at the minimum 1000 × 600 window size. The snapshot build exits after saving a settled frame. Checked examples are in `assets/previews/`.
 

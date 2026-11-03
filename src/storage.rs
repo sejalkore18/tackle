@@ -278,6 +278,23 @@ impl Repository {
         atomic_save(&self.path.with_file_name("workspace-links.json"), &bytes)
     }
 
+    /// App appearance is local to this installation, separate from account/workspace data.
+    pub fn load_appearance<T: serde::de::DeserializeOwned>(&self) -> Result<Option<T>, String> {
+        let path = self.path.with_file_name("appearance.json");
+        match fs::read(&path) {
+            Ok(bytes) => serde_json::from_slice(&bytes)
+                .map(Some)
+                .map_err(|e| format!("Could not read appearance: {e}")),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(format!("Could not open appearance: {e}")),
+        }
+    }
+
+    pub fn save_appearance<T: serde::Serialize>(&self, preference: &T) -> Result<(), String> {
+        let bytes = serde_json::to_vec_pretty(preference).map_err(|e| e.to_string())?;
+        atomic_save(&self.path.with_file_name("appearance.json"), &bytes)
+    }
+
     /// View preferences are separate from the versioned workspace records.
     pub fn load_view_preferences<T: serde::de::DeserializeOwned>(
         &self,

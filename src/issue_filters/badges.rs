@@ -1,5 +1,5 @@
 use super::{date_label, divider};
-use crate::{ACCENT, BG, BORDER, MUTED, SUBTLE, TEXT, design};
+use crate::design;
 use eframe::egui::{self, FontId, Frame, Id, Margin, Rect, RichText, Stroke, Vec2};
 use tackle::model::{DateFilter, DateWindow, IssueFilter, Status, SubtaskFilter, Workspace};
 
@@ -86,6 +86,7 @@ pub fn badge_row(
     columns: Option<&[IssueFilter; 4]>,
     workspace: &Workspace,
 ) -> Option<BadgeAction> {
+    let colors = crate::theme::palette(ui.ctx());
     let mut badges = summaries(page, Scope::Page, workspace);
     if let Some(columns) = columns {
         for (status, filter) in Status::ALL.into_iter().zip(columns) {
@@ -94,20 +95,24 @@ pub fn badge_row(
     }
     let mut action = None;
     let frame = Frame::new()
-        .fill(BG)
+        .fill(colors.bg)
         .inner_margin(Margin::symmetric(20, 10))
         .show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
-                design::icon(ui, design::Icon::Filter, SUBTLE, 13.0);
-                ui.label(RichText::new("Active filters").size(10.5).color(MUTED));
+                design::icon(ui, design::Icon::Filter, colors.subtle, 13.0);
+                ui.label(
+                    RichText::new("Active filters")
+                        .size(10.5)
+                        .color(colors.muted),
+                );
                 ui.add_space(4.0);
                 if badges.is_empty() {
                     ui.add_sized([0.0, 28.0], egui::Label::new(""));
                     ui.label(
                         RichText::new("No additional filters")
                             .size(11.0)
-                            .color(SUBTLE),
+                            .color(colors.subtle),
                     );
                 } else {
                     egui::ScrollArea::horizontal()
@@ -261,6 +266,7 @@ fn summaries(filter: &IssueFilter, scope: Scope, workspace: &Workspace) -> Vec<B
 }
 
 fn draw_badge(ui: &mut egui::Ui, badge: &Badge) -> Option<BadgeAction> {
+    let colors = crate::theme::palette(ui.ctx());
     let prefix = match badge.scope {
         Scope::Page => badge.field.label().to_owned(),
         Scope::Column(status) => format!("{} · {}", status.label(), badge.field.label()),
@@ -272,7 +278,7 @@ fn draw_badge(ui: &mut egui::Ui, badge: &Badge) -> Option<BadgeAction> {
         0.0,
         egui::TextFormat {
             font_id: FontId::proportional(10.5),
-            color: MUTED,
+            color: colors.muted,
             ..Default::default()
         },
     );
@@ -282,8 +288,8 @@ fn draw_badge(ui: &mut egui::Ui, badge: &Badge) -> Option<BadgeAction> {
         egui::TextFormat {
             font_id: design::medium(10.5),
             color: match badge.scope {
-                Scope::Page => ACCENT,
-                Scope::Column(status) => crate::status_color(status),
+                Scope::Page => colors.accent,
+                Scope::Column(status) => crate::status_color(status, colors),
             },
             ..Default::default()
         },
@@ -318,8 +324,8 @@ fn draw_badge(ui: &mut egui::Ui, badge: &Badge) -> Option<BadgeAction> {
         rect,
         6,
         design::mix(
-            BG,
-            TEXT,
+            colors.bg,
+            colors.text,
             if body.hovered() || close.hovered() {
                 0.065
             } else {
@@ -333,9 +339,9 @@ fn draw_badge(ui: &mut egui::Ui, badge: &Badge) -> Option<BadgeAction> {
         Stroke::new(
             1.0_f32,
             if body.has_focus() || close.has_focus() {
-                ACCENT
+                colors.accent
             } else {
-                BORDER
+                colors.border
             },
         ),
         egui::StrokeKind::Inside,
@@ -343,13 +349,17 @@ fn draw_badge(ui: &mut egui::Ui, badge: &Badge) -> Option<BadgeAction> {
     ui.painter().galley(
         rect.left_center() + Vec2::new(10.0, -galley.size().y / 2.0),
         galley,
-        TEXT,
+        colors.text,
     );
     design::draw(
         ui.painter(),
         close_rect.shrink(8.0),
         design::Icon::Close,
-        if close.hovered() { TEXT } else { SUBTLE },
+        if close.hovered() {
+            colors.text
+        } else {
+            colors.subtle
+        },
     );
     body.widget_info(|| {
         egui::WidgetInfo::labeled(

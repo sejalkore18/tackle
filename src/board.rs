@@ -1,11 +1,11 @@
 use super::{
-    ACCENT, BG, BORDER, Issue, IssueAction as Action, MUTED, Status, TEXT, design,
+    Issue, IssueAction as Action, Status, design,
     design::Icon,
     icon_button, issue_card, issue_card_with_id, mix,
     motion::{self, PaintCapture, Pose, Transition, WellTransition},
     pill, status_color, status_dot,
 };
-use eframe::egui::{self, Align, Color32, Frame, Id, Layout, Pos2, Rect, RichText, Stroke, Vec2};
+use eframe::egui::{self, Align, Frame, Id, Layout, Pos2, Rect, RichText, Stroke, Vec2};
 use std::collections::HashMap;
 use tackle::model::Project;
 
@@ -213,6 +213,7 @@ pub fn show(
     statuses: &[Status],
     filters: Option<&crate::issue_filters::Columns<'_>>,
 ) -> Vec<Action> {
+    let colors = crate::theme::palette(ui.ctx());
     let ctx = ui.ctx().clone();
     state.now = ctx.input(|input| input.time);
     if !ctx.input(|input| input.focused) {
@@ -307,12 +308,9 @@ pub fn show(
             let mut fill = egui::epaint::RectShape::filled(
                 col.rect,
                 12,
-                Color32::from_rgba_unmultiplied(99, 102, 241, (14.0 * amount) as u8),
+                colors.primary.gamma_multiply(14.0 * amount / 255.0),
             );
-            fill.stroke = Stroke::new(
-                1.0_f32,
-                Color32::from_rgba_unmultiplied(129, 140, 248, (89.0 * amount) as u8),
-            );
+            fill.stroke = Stroke::new(1.0_f32, colors.accent.gamma_multiply(89.0 * amount / 255.0));
             fill.stroke_kind = egui::StrokeKind::Inside;
             ctx.graphics_mut(|graphics| {
                 graphics.entry(col.highlight.0).set(
@@ -335,9 +333,9 @@ pub fn show(
                     egui::pos2(clip.left() + 3.0, y),
                     egui::pos2(clip.right() - 3.0, y),
                 ],
-                Stroke::new(2.0_f32, ACCENT),
+                Stroke::new(2.0_f32, colors.accent),
             );
-            painter.circle_filled(egui::pos2(clip.left() + 3.0, y), 2.5, ACCENT);
+            painter.circle_filled(egui::pos2(clip.left() + 3.0, y), 2.5, colors.accent);
         }
     }
     if let Some(drag) = &mut state.drag {
@@ -431,6 +429,7 @@ fn column(
     filters: Option<&crate::issue_filters::Columns<'_>>,
     actions: &mut Vec<Action>,
 ) -> Column {
+    let colors = crate::theme::palette(ui.ctx());
     let ctx = ui.ctx().clone();
     let content_width = width - 26.0;
     let mut cards = Vec::new();
@@ -438,8 +437,8 @@ fn column(
     let mut max_scroll = 0.0;
     let mut highlight = None;
     let frame = Frame::new()
-        .fill(Color32::from_rgb(13, 15, 23))
-        .stroke(Stroke::new(1.0_f32, BORDER))
+        .fill(colors.well)
+        .stroke(Stroke::new(1.0_f32, colors.border))
         .corner_radius(12)
         .inner_margin(12)
         .show(ui, |ui| {
@@ -447,7 +446,7 @@ fn column(
             ui.set_min_height(height);
             highlight = Some((ui.layer_id(), ui.painter().add(egui::Shape::Noop)));
             let glow = Rect::from_min_size(ui.cursor().min, Vec2::new(content_width, 44.0));
-            let color = status_color(status);
+            let color = status_color(status, colors);
             design::radial_glow(
                 ui.painter(),
                 glow,
@@ -461,7 +460,7 @@ fn column(
             ui.painter().rect_filled(
                 Rect::from_center_size(bar.center(), Vec2::new(64.0, 2.0)),
                 1,
-                mix(BG, color, 0.6),
+                mix(colors.bg, color, 0.6),
             );
             ui.add_space(1.0);
             ui.allocate_ui_with_layout(
@@ -483,8 +482,8 @@ fn column(
                             .filter(|issue| issue.status == status)
                             .count()
                             .to_string(),
-                        MUTED,
-                        mix(BG, TEXT, 0.045),
+                        colors.muted,
+                        mix(colors.bg, colors.text, 0.045),
                     );
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if icon_button(ui, Icon::Plus, "Add issue to this column").clicked() {

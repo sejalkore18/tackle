@@ -1,5 +1,5 @@
 //! Offline CommonMark preview. Source text stays in the issue draft; preview never rewrites it.
-use super::{ACCENT, BG, BORDER, MUTED, SUBTLE, TEXT, design, mix};
+use super::{design, mix};
 use eframe::egui::{self, Align, FontId, Frame, Id, Layout, Margin, RichText, Stroke, Vec2};
 use pulldown_cmark::{CodeBlockKind, Event, Options, Parser, Tag, TagEnd};
 use std::{ops::Range, sync::Arc};
@@ -219,6 +219,7 @@ struct Cached {
     blocks: Vec<Block>,
 }
 pub fn show(ui: &mut egui::Ui, source: &str) {
+    let colors = crate::theme::palette(ui.ctx());
     let cache_id = Id::new("issue_markdown_document");
     let cached = ui
         .ctx()
@@ -241,7 +242,7 @@ pub fn show(ui: &mut egui::Ui, source: &str) {
             ui.label(
                 RichText::new("Nothing to preview yet.")
                     .size(13.5)
-                    .color(SUBTLE),
+                    .color(colors.subtle),
             );
         }
         for (index, block) in cached.blocks.iter().enumerate() {
@@ -261,6 +262,7 @@ pub fn show(ui: &mut egui::Ui, source: &str) {
     );
 }
 fn render_line(ui: &mut egui::Ui, line: &Line) {
+    let colors = crate::theme::palette(ui.ctx());
     if let Kind::Code(language) = &line.kind {
         let text = line
             .runs
@@ -269,14 +271,19 @@ fn render_line(ui: &mut egui::Ui, line: &Line) {
             .collect::<String>();
         let width = ui.available_width();
         Frame::new()
-            .fill(mix(BG, TEXT, 0.025))
-            .stroke(Stroke::new(1.0_f32, BORDER))
+            .fill(mix(colors.bg, colors.text, 0.025))
+            .stroke(Stroke::new(1.0_f32, colors.border))
             .corner_radius(6)
             .inner_margin(10)
             .show(ui, |ui| {
                 ui.set_width((width - 22.0).max(1.0));
                 if !language.is_empty() {
-                    ui.label(RichText::new(language).monospace().size(10.0).color(SUBTLE));
+                    ui.label(
+                        RichText::new(language)
+                            .monospace()
+                            .size(10.0)
+                            .color(colors.subtle),
+                    );
                     ui.add_space(3.0);
                 }
                 egui::ScrollArea::horizontal()
@@ -330,11 +337,12 @@ fn render_line(ui: &mut egui::Ui, line: &Line) {
         let r = row.response.rect;
         ui.painter().line_segment(
             [r.left_top(), r.left_bottom()],
-            Stroke::new(2.0_f32, SUBTLE),
+            Stroke::new(2.0_f32, colors.subtle),
         );
     }
 }
 fn marker_view(ui: &mut egui::Ui, marker: &Marker) {
+    let colors = crate::theme::palette(ui.ctx());
     let label = match marker {
         Marker::Number(number) => format!("{number}."),
         _ => String::new(),
@@ -343,7 +351,7 @@ fn marker_view(ui: &mut egui::Ui, marker: &Marker) {
         15.0
     } else {
         ui.painter()
-            .layout_no_wrap(label.clone(), FontId::monospace(12.0), MUTED)
+            .layout_no_wrap(label.clone(), FontId::monospace(12.0), colors.muted)
             .size()
             .x
             + 5.0
@@ -351,7 +359,7 @@ fn marker_view(ui: &mut egui::Ui, marker: &Marker) {
     let (r, _) = ui.allocate_exact_size(Vec2::new(width, 19.0), egui::Sense::hover());
     match marker {
         Marker::Bullet => {
-            ui.painter().circle_filled(r.center(), 2.0, MUTED);
+            ui.painter().circle_filled(r.center(), 2.0, colors.muted);
         }
         Marker::Number(_) => {
             ui.painter().text(
@@ -359,17 +367,17 @@ fn marker_view(ui: &mut egui::Ui, marker: &Marker) {
                 egui::Align2::CENTER_CENTER,
                 label,
                 FontId::monospace(12.0),
-                MUTED,
+                colors.muted,
             );
         }
         Marker::Task(done) => {
             let square = egui::Rect::from_center_size(r.center(), Vec2::splat(10.0));
             ui.painter()
-                .rect_filled(square, 2, if *done { ACCENT } else { BG });
+                .rect_filled(square, 2, if *done { colors.accent } else { colors.bg });
             ui.painter().rect_stroke(
                 square,
                 2,
-                Stroke::new(1.0_f32, if *done { ACCENT } else { SUBTLE }),
+                Stroke::new(1.0_f32, if *done { colors.accent } else { colors.subtle }),
                 egui::StrokeKind::Inside,
             );
             if *done {
@@ -380,13 +388,14 @@ fn marker_view(ui: &mut egui::Ui, marker: &Marker) {
                         center + Vec2::new(-1.0, 2.0),
                         center + Vec2::new(3.0, -2.0),
                     ],
-                    Stroke::new(1.0_f32, TEXT),
+                    Stroke::new(1.0_f32, egui::Color32::from_rgb(241, 245, 249)),
                 ));
             }
         }
     }
 }
 fn render_table(ui: &mut egui::Ui, table: &Table) {
+    let colors = crate::theme::palette(ui.ctx());
     let columns = table
         .header
         .len()
@@ -395,7 +404,7 @@ fn render_table(ui: &mut egui::Ui, table: &Table) {
     let width = ui.available_width();
     let cell_width = ((width - 24.0) / columns as f32 - 12.0).clamp(90.0, 220.0);
     Frame::new()
-        .stroke(Stroke::new(1.0_f32, BORDER))
+        .stroke(Stroke::new(1.0_f32, colors.border))
         .corner_radius(6)
         .inner_margin(Margin::same(8))
         .show(ui, |ui| {
@@ -430,6 +439,7 @@ fn render_table(ui: &mut egui::Ui, table: &Table) {
         });
 }
 fn runs(ui: &mut egui::Ui, parts: &[Run], size: f32, bold: bool, width: f32) {
+    let colors = crate::theme::palette(ui.ctx());
     let mut job = egui::text::LayoutJob::default();
     job.wrap.max_width = width;
     let mut links: Vec<(Range<usize>, &str)> = Vec::new();
@@ -443,26 +453,26 @@ fn runs(ui: &mut egui::Ui, parts: &[Run], size: f32, bold: bool, width: f32) {
             FontId::proportional(size)
         };
         let color = if run.style.link.is_some() {
-            ACCENT
+            colors.accent
         } else {
-            TEXT
+            colors.text
         };
         let format = egui::TextFormat {
             font_id: font,
             color,
             italics: run.style.italic,
             strikethrough: if run.style.strike {
-                Stroke::new(1.0_f32, MUTED)
+                Stroke::new(1.0_f32, colors.muted)
             } else {
                 Stroke::NONE
             },
             underline: if run.style.link.is_some() {
-                Stroke::new(0.6_f32, ACCENT)
+                Stroke::new(0.6_f32, colors.accent)
             } else {
                 Stroke::NONE
             },
             background: if run.style.code {
-                mix(BG, TEXT, 0.035)
+                mix(colors.bg, colors.text, 0.035)
             } else {
                 egui::Color32::TRANSPARENT
             },
@@ -485,7 +495,7 @@ fn runs(ui: &mut egui::Ui, parts: &[Run], size: f32, bold: bool, width: f32) {
             egui::Sense::click()
         },
     );
-    ui.painter().galley(rect.min, galley.clone(), TEXT);
+    ui.painter().galley(rect.min, galley.clone(), colors.text);
     if response.hovered()
         && let Some(pointer) = response.hover_pos()
     {
