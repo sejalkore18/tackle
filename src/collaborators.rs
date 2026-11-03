@@ -208,9 +208,7 @@ impl Form {
         if enabled || self.members.is_some() {
             ui.scope(|ui| {
                 ui.set_width(access_width.min(ui.available_width()));
-                ui.add_space(18.0);
-                ui.separator();
-                ui.add_space(10.0);
+                ui.add_space(28.0);
                 ui.label(RichText::new("Workspace access").font(super::design::medium(11.0)));
                 if let Some(members) = &self.members {
                     member_row(ui, &members.owner, true, false, false, false);

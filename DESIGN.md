@@ -451,8 +451,9 @@ successful/already-added feedback in green. Sharing is available after the
 workspace has synced. Switching workspaces or accounts clears this form's draft
 and feedback. The recipient loads the shared workspace at their next sign-in.
 Below the input and feedback, constrain the Workspace access list to the measured
-width of the username input and Add collaborator button row. Its divider and
-trailing controls end at the button's right edge. The list shows the immutable
+width of the username input and Add collaborator button row. Leave 28 points
+above its heading without a divider. Trailing controls end at the button's
+right edge. The list shows the immutable
 owner with a right-aligned Owner caption and every collaborator. Only the owner sees
 right-aligned, 25-point trash icon actions beside collaborators, using the shared
 icon button with a username-specific removal tooltip; the owner has no removal
