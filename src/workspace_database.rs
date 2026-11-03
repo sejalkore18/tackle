@@ -165,13 +165,6 @@ fn upload(
     expected_revision: Option<Option<String>>,
 ) -> Result<String, String> {
     let db = client.database(workspace_id);
-    for name in ["projects", "issues", "pictures", "workspace_metadata"] {
-        if let Err(error) = db.create_collection(name).run()
-            && !matches!(error.kind.as_ref(), mongodb::error::ErrorKind::Command(error) if error.code == 48)
-        {
-            return Err("Could not create the workspace collections. Check MongoDB database permissions and cluster limits.".into());
-        }
-    }
     let mut session = client
         .start_session()
         .run()
@@ -189,6 +182,9 @@ fn upload(
             .session(&mut session)
             .run()?
             .ok_or_else(|| mongodb::error::Error::custom("Missing workspace metadata"))?;
+        if current.get_bool("deleting").ok() == Some(true) {
+            return Err(mongodb::error::Error::custom("Workspace deleted"));
+        }
         let members = super::workspace_members::Members::read(&current)
             .map_err(mongodb::error::Error::custom)?;
         if !members.contains(username) {
@@ -328,6 +324,12 @@ mod live_tests {
         impl Drop for Cleanup {
             fn drop(&mut self) {
                 let db = self.client.database(&self.id).drop().run();
+                let receipt = self
+                    .client
+                    .database("tackle_users")
+                    .collection::<Document>("workspace_lifecycle")
+                    .delete_one(doc! {"_id": &self.id})
+                    .run();
                 let owner = self
                     .client
                     .database("tackle_users")
@@ -335,7 +337,7 @@ mod live_tests {
                     .delete_one(doc! {"username": &self.username})
                     .run();
                 assert!(
-                    db.is_ok() && owner.is_ok(),
+                    db.is_ok() && owner.is_ok() && receipt.is_ok(),
                     "Temporary database cleanup failed"
                 );
             }
@@ -447,6 +449,9 @@ pub(super) fn download(
                     "Workspace metadata is missing or belongs to another account",
                 )
             })?;
+        if metadata.get_bool("deleting").ok() == Some(true) {
+            return Err(mongodb::error::Error::custom("Workspace deleted"));
+        }
         if metadata.contains_key("collaborators")
             && !super::workspace_members::Members::read(&metadata)
                 .map_err(mongodb::error::Error::custom)?

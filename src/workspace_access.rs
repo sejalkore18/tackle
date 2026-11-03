@@ -54,6 +54,9 @@ pub(super) fn indexes(client: &Client) -> Result<(), String> {
 }
 
 pub(super) fn member(client: &Client, username: &str, workspace_id: &str) -> Result<bool, String> {
+    if super::workspace_lifecycle::is_deleted(client, workspace_id)? {
+        return Ok(false);
+    }
     let linked = client
         .database("tackle_users")
         .collection::<Document>("user_workspaces")
@@ -79,6 +82,7 @@ pub(super) fn member(client: &Client, username: &str, workspace_id: &str) -> Res
     Ok(true)
 }
 
+#[cfg(test)]
 pub(super) fn grant(client: &Client, username: &str, workspace_id: &str) -> Result<(), String> {
     indexes(client)?;
     let users = client
@@ -109,38 +113,90 @@ pub(super) fn claim_or_authorize(
     id: &str,
     metadata: &Document,
 ) -> Result<String, String> {
-    let collection = client
-        .database(id)
-        .collection::<Document>("workspace_metadata");
-    // The first atomic insert reserves ownership. Existing ownership is never replaced here.
+    super::workspace_lifecycle::prepare(client)?;
+    indexes(client)?;
+    let db = client.database(id);
+    let names = db
+        .list_collection_names()
+        .run()
+        .map_err(|_| "Could not inspect the workspace database.".to_string())?;
+    let collection = db.collection::<Document>("workspace_metadata");
     let mut initial = metadata.clone();
     initial.insert("owner", username);
     initial.insert("collaborators", Vec::<String>::new());
-    collection
-        .update_one(doc! {"_id": id}, doc! {"$setOnInsert": initial})
-        .upsert(true)
+    let mut session = client
+        .start_session()
         .run()
-        .map_err(|_| "Could not reserve the workspace database.".to_string())?;
-    let saved = collection
-        .find_one(doc! {"_id": id})
+        .map_err(|_| "Could not reserve the workspace database.")?;
+    session
+        .start_transaction()
         .run()
-        .map_err(|_| "Could not verify workspace ownership.".to_string())?
-        .ok_or("Workspace metadata is missing.")?;
-    let owner = saved
-        .get_str("username")
-        .map_err(|_| "Invalid workspace owner.")?
-        .to_owned();
-    if owner.is_empty()
-        || saved.get_str("workspace_id").ok() != Some(id)
-        || saved.get_str("local_id").ok() != metadata.get_str("local_id").ok()
-    {
-        return Err("Invalid workspace ownership metadata.".into());
+        .map_err(|_| "Could not reserve the workspace database.")?;
+    let result = (|| {
+        super::workspace_lifecycle::fence(client, id, &mut session)?;
+        // Collection creation is fenced in the same transaction as ownership reservation.
+        // A delayed upload can never recreate collections after a database is dropped.
+        for name in ["projects", "issues", "pictures", "workspace_metadata"] {
+            if !names.iter().any(|existing| existing == name) {
+                db.create_collection(name)
+                    .session(&mut session)
+                    .run()
+                    .map_err(|_| "Could not create the workspace collections. Please retry.")?;
+            }
+        }
+        collection
+            .update_one(doc! {"_id": id}, doc! {"$setOnInsert": initial})
+            .upsert(true)
+            .session(&mut session)
+            .run()
+            .map_err(|_| "Could not reserve workspace ownership.")?;
+        let saved = collection
+            .find_one(doc! {"_id": id})
+            .session(&mut session)
+            .run()
+            .map_err(|_| "Could not verify workspace ownership.")?
+            .ok_or("Workspace metadata is missing.")?;
+        if saved.get_bool("deleting").ok() == Some(true) {
+            return Err(super::workspace_lifecycle::DELETED.into());
+        }
+        let owner = super::workspace_members::Members::read(&saved)?.owner;
+        if saved.get_str("workspace_id").ok() != Some(id)
+            || saved.get_str("local_id").ok() != metadata.get_str("local_id").ok()
+        {
+            return Err("Invalid workspace ownership metadata.".into());
+        }
+        let users = client
+            .database("tackle_users")
+            .collection::<Document>("user_workspaces");
+        if owner == username {
+            users.update_one(doc! {"username": username}, doc! {"$setOnInsert": {"username": username}, "$addToSet": {"workspace_ids": id}})
+                .upsert(true).session(&mut session).run().map_err(|_| "Could not register workspace ownership.")?;
+        } else {
+            if saved.contains_key("collaborators")
+                && !super::workspace_members::Members::read(&saved)?.contains(username)
+            {
+                return Err("You do not have access to this workspace.".into());
+            }
+            if users
+                .find_one(doc! {"username": username, "workspace_ids": id})
+                .session(&mut session)
+                .run()
+                .map_err(|_| "Could not verify workspace access.")?
+                .is_none()
+            {
+                return Err("You do not have access to this workspace.".into());
+            }
+        }
+        session
+            .commit_transaction()
+            .run()
+            .map_err(|_| "Could not reserve the workspace database. Please retry.")?;
+        Ok::<_, String>(owner)
+    })();
+    if result.is_err() {
+        let _ = session.abort_transaction().run();
     }
-    if owner == username {
-        grant(client, username, id)?;
-    } else if !member(client, username, id)? {
-        return Err("You do not have access to this workspace.".into());
-    }
+    let owner = result?;
     super::workspace_members::migrate(client, id)?;
     Ok(owner)
 }

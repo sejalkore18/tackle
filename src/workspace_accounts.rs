@@ -38,6 +38,9 @@ pub(super) struct Registry {
 }
 
 impl Registry {
+    pub fn busy(&self) -> bool {
+        self.pending.is_some()
+    }
     pub fn load(repo: &Repository) -> Self {
         let loaded = repo.load_workspace_links::<Vec<Link>>().and_then(|links| {
             let mut links = links.unwrap_or_default();
@@ -97,6 +100,18 @@ impl Registry {
             .iter()
             .find(|link| link.local_id == local_id && link.username == username && link.registered)
             .map(|link| link.workspace_id.as_str())
+    }
+    pub fn remote_id(&self, local_id: u64) -> Option<&str> {
+        self.links
+            .iter()
+            .find(|link| link.local_id == local_id)
+            .map(|link| link.workspace_id.as_str())
+    }
+    pub fn remote_ids(&self) -> Vec<String> {
+        self.links
+            .iter()
+            .map(|link| link.workspace_id.clone())
+            .collect()
     }
     pub fn read_links(repo: &Repository) -> Result<Vec<Link>, String> {
         let registry = Self::load(repo);
@@ -300,6 +315,9 @@ pub(super) fn register(username: &str, workspace_id: &str) -> Result<(), String>
 
 fn unregister(username: &str, workspace_id: &str) -> Result<(), String> {
     let client = super::auth::client()?;
+    if super::workspace_lifecycle::is_deleted(&client, workspace_id)? {
+        return Ok(());
+    }
     if client
         .database(workspace_id)
         .collection::<Document>("workspace_metadata")

@@ -30,7 +30,9 @@ mod window_chrome;
 mod workspace_access;
 mod workspace_accounts;
 mod workspace_database;
+mod workspace_deletion;
 mod workspace_identity;
+mod workspace_lifecycle;
 mod workspace_members;
 mod workspace_switcher;
 use design::{Icon, icon, icon_button, mix, pill};
@@ -144,6 +146,7 @@ struct Tackle {
     picture_editor: description_images::Editor,
     settings_message: String,
     collaborators: collaborators::Form,
+    workspace_deletion: workspace_deletion::Service,
     splash_until: Option<std::time::Instant>,
     #[cfg(feature = "snapshots")]
     snapshot_frames: usize,
@@ -232,6 +235,7 @@ impl Tackle {
             picture_editor: description_images::Editor::new(&cc.egui_ctx),
             settings_message: String::new(),
             collaborators: collaborators::Form::default(),
+            workspace_deletion: workspace_deletion::Service::default(),
             splash_until: if cfg!(feature = "snapshots") {
                 None
             } else {
@@ -452,6 +456,10 @@ impl Tackle {
         &mut self,
         change: impl FnOnce(&mut Workspace) -> Result<(), String>,
     ) -> Result<(), String> {
+        self.reject_deleted_workspace_edits()?;
+        if self.workspace_deletion.busy() {
+            return Err("Wait for workspace deletion to finish.".into());
+        }
         if self.storage_blocked {
             return Err("Storage is unavailable. Your existing file has been preserved. Fix the data file or folder permissions and restart Tackle.".into());
         }
@@ -462,6 +470,18 @@ impl Tackle {
             .prepare_change(&self.repo, &self.state, &next)?;
         self.repo.save(&next)?;
         self.state = next;
+        Ok(())
+    }
+    fn reject_deleted_workspace_edits(&self) -> Result<(), String> {
+        let deleted = self.base_repo.load_deleted_workspace_ids()?;
+        if self
+            .workspace_accounts
+            .remote_ids()
+            .iter()
+            .any(|id| deleted.contains(id))
+        {
+            return Err("A workspace in this account was permanently deleted. Cleanup will refresh the account; no edits were saved.".into());
+        }
         Ok(())
     }
     fn create_workspace(&mut self, name: &str) -> Result<(), String> {
@@ -609,7 +629,12 @@ impl Tackle {
             Status::Backlog
         }
     }
-    fn delete_workspace(&mut self, id: u64, confirmation: &str) -> Result<(), String> {
+    fn delete_workspace(
+        &mut self,
+        id: u64,
+        confirmation: &str,
+        ctx: &egui::Context,
+    ) -> Result<(), String> {
         if self.storage_blocked {
             return Err("Storage is unavailable. The workspace has not been deleted.".into());
         }
@@ -617,30 +642,89 @@ impl Tackle {
             .state
             .teamspaces
             .iter()
-            .find(|t| t.id == id)
+            .find(|team| team.id == id)
             .ok_or("This workspace no longer exists.")?
             .name
             .clone();
         if confirmation.trim() != name {
             return Err("Type the workspace name exactly to confirm deletion.".into());
         }
-        self.commit_with_backup(|state| state.delete_teamspace(id))?;
-        self.teamspace = self.state.teamspaces.first().map_or(0, |t| t.id);
-        self.select_project(
-            self.state
-                .projects
-                .iter()
-                .find(|p| p.teamspace_id == self.teamspace)
-                .map(|p| p.id),
-        );
+        if let Some(request) = self.workspace_deletion.retry_for(id) {
+            return self.workspace_deletion.start(request, ctx);
+        }
+        if self.workspace_accounts.busy() {
+            return Err("Wait for workspace sync to finish, then retry deletion.".into());
+        }
+        if let Some(saved) = self.repo.load()?
+            && serde_json::to_value(&saved).map_err(|e| e.to_string())?
+                != serde_json::to_value(&self.state).map_err(|e| e.to_string())?
+        {
+            return Err("The saved workspace changed in another app instance. Reopen Tackle before deleting it.".into());
+        }
+        let mut next = self.state.clone();
+        next.delete_teamspace(id)?;
+        next.validate()?;
+        self.workspace_deletion.start(
+            workspace_deletion::Request {
+                local_id: id,
+                name,
+                remote: self.workspace_accounts.remote_id(id).map(str::to_owned),
+                actor: self
+                    .auth
+                    .username
+                    .clone()
+                    .ok_or("Sign in before deleting a workspace.")?,
+                base: self.base_repo.path.clone(),
+                current: self.repo.path.clone(),
+            },
+            ctx,
+        )
+    }
+    fn reload_after_workspace_deletion(&mut self, ctx: &egui::Context) -> Result<(), String> {
+        let state = self
+            .repo
+            .load()?
+            .ok_or("The account cache is missing after workspace deletion.")?;
+        let links = workspace_accounts::Registry::read_links(&self.repo)?;
+        let preferences = self
+            .repo
+            .load_view_preferences::<filter_preferences::Preferences>()?
+            .unwrap_or_default();
+        preferences.validate()?;
+        self.state = state;
+        self.workspace_accounts = workspace_accounts::Registry::from_links(links);
+        self.column_preferences = preferences;
+        self.preferences_blocked = false;
+        self.storage_blocked = self.base_storage_error.is_some();
+        if !self
+            .state
+            .teamspaces
+            .iter()
+            .any(|team| team.id == self.teamspace)
+        {
+            self.teamspace = self.state.teamspaces.first().map_or(0, |team| team.id);
+            self.select_project(
+                self.state
+                    .projects
+                    .iter()
+                    .find(|project| project.teamspace_id == self.teamspace)
+                    .map(|project| project.id),
+            );
+        }
+        self.dialog = None;
+        self.dialog_error.clear();
+        self.picture_editor.reset();
+        self.collaborators = collaborators::Form::default();
+        self.board_state = board::State::default();
         self.view = View::Settings;
-        self.settings_message = format!("Deleted “{name}”. A local backup was saved.");
+        ctx.request_repaint();
         Ok(())
     }
     fn commit_with_backup(
         &mut self,
         change: impl FnOnce(&mut Workspace) -> Result<(), String>,
     ) -> Result<(), String> {
+        self.reject_deleted_workspace_edits()?;
         if self.storage_blocked {
             return Err("Storage is unavailable. Nothing has been deleted.".into());
         }
@@ -766,6 +850,7 @@ impl Tackle {
         self.project = None;
         self.repo = Repository::new(self.base_repo.path.clone());
         self.workspace_accounts = workspace_accounts::Registry::default();
+        self.workspace_deletion = workspace_deletion::Service::default();
         self.search.clear();
         self.filters = IssueFilter::default();
         self.column_preferences = filter_preferences::Preferences::default();
@@ -850,6 +935,9 @@ impl Tackle {
             .resizable(false)
             .frame(Frame::new().fill(SIDEBAR).inner_margin(0))
             .show(ctx, |ui| {
+                if self.workspace_deletion.busy() {
+                    ui.disable();
+                }
                 ui.spacing_mut().item_spacing.y = 0.0;
                 let (title, _) = ui.allocate_exact_size(
                     Vec2::new(ui.available_width(), HEADER_HEIGHT),
@@ -1443,7 +1531,8 @@ impl Tackle {
         // Consume dialog commands before painting: egui treats every Return as
         // activation of the focused button, even when Command is held.
         let picture_open = self.picture_editor.preview_is_open();
-        let mut save = !picture_open
+        let mut save = !self.workspace_deletion.busy()
+            && !picture_open
             && !egui::Popup::is_any_open(ctx)
             && ctx.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::Enter));
         let mut delete = false;
@@ -1512,6 +1601,9 @@ impl Tackle {
                     }),
             )
             .show(ctx, |ui| {
+                if self.workspace_deletion.busy() {
+                    ui.disable();
+                }
                 ui.set_width(modal_width);
                 ui.spacing_mut().button_padding = Vec2::new(11.0, 7.0);
                 // Static captions are not extra Tab stops in forms.
@@ -1559,6 +1651,7 @@ impl Tackle {
                             confirmation,
                             focus_name,
                             &self.dialog_error,
+                            self.workspace_deletion.busy(),
                         );
                         close |= actions.close;
                         save |= actions.delete;
@@ -1667,7 +1760,7 @@ impl Tackle {
                 } => self.delete_project(*id, confirmation),
                 Dialog::DeleteWorkspace {
                     id, confirmation, ..
-                } => self.delete_workspace(*id, confirmation),
+                } => self.delete_workspace(*id, confirmation, ctx),
                 Dialog::Teamspace { name, .. } => self.create_workspace(name),
                 Dialog::Project {
                     name,
@@ -1696,9 +1789,12 @@ impl Tackle {
                 }),
             };
             match result {
-                Ok(()) => close = true,
+                Ok(()) => close = !self.workspace_deletion.busy(),
                 Err(e) => self.dialog_error = e,
             }
+        }
+        if self.workspace_deletion.busy() {
+            close = false;
         }
         if !close {
             self.dialog = Some(dialog);
@@ -1713,8 +1809,53 @@ impl Tackle {
 
 impl Tackle {
     fn render(&mut self, ctx: &egui::Context) {
+        if let Some(result) = self.workspace_deletion.poll() {
+            match result {
+                Ok(workspace_deletion::Event::Deleted(request)) => {
+                    match self.reload_after_workspace_deletion(ctx) {
+                        Ok(()) => {
+                            self.settings_message = format!(
+                                "Permanently deleted “{}”. No backup was created.",
+                                request.name
+                            )
+                        }
+                        Err(error) => {
+                            self.storage_blocked = true;
+                            self.error = error;
+                        }
+                    }
+                }
+                #[cfg(not(any(test, feature = "snapshots")))]
+                Ok(workspace_deletion::Event::Observed(ids)) => {
+                    if !ids.is_empty() {
+                        let current_ids = self.workspace_accounts.remote_ids();
+                        let affected = current_ids.iter().any(|id| ids.contains(id));
+                        let result =
+                            workspace_deletion::purge_ids(&self.base_repo, &ids).and_then(|()| {
+                                if affected {
+                                    self.reload_after_workspace_deletion(ctx)
+                                } else {
+                                    Ok(())
+                                }
+                            });
+                        if let Err(error) = result {
+                            self.storage_blocked |= affected;
+                            self.error = error;
+                        }
+                    }
+                }
+                Err(error) => {
+                    self.dialog_error = error.clone();
+                    if self.dialog.is_none() {
+                        self.error = error;
+                    }
+                }
+            }
+        }
+        let deletion_busy = self.workspace_deletion.busy();
         let restore_focus = self.dialog.is_none();
-        if self.view != View::SignIn
+        if !deletion_busy
+            && self.view != View::SignIn
             && self.dialog.is_none()
             && !self.board_state.is_dragging()
             && !egui::Popup::is_any_open(ctx)
@@ -1835,6 +1976,9 @@ impl Tackle {
         egui::CentralPanel::default()
             .frame(Frame::new().fill(BG).inner_margin(0))
             .show(ctx, |ui| {
+                if deletion_busy {
+                    ui.disable();
+                }
                 ui.spacing_mut().item_spacing.y = 0.0;
                 if !self.error.is_empty() {
                     Frame::new()
@@ -1936,17 +2080,27 @@ impl Tackle {
                 }
             });
         self.dialogs(ctx);
-        if let Some(error) = self.workspace_accounts.update(
-            &self.repo,
-            &self.state,
-            self.auth.username.as_deref(),
-            ctx,
-        ) {
+        if !deletion_busy
+            && let Some(error) = self.workspace_accounts.update(
+                &self.repo,
+                &self.state,
+                self.auth.username.as_deref(),
+                ctx,
+            )
+        {
             if !self.error.is_empty() {
                 self.error.push('\n');
             }
             self.error.push_str(&error);
             ctx.request_repaint();
+        }
+        if let Some(actor) = self.auth.username.clone() {
+            self.workspace_deletion.check(
+                actor,
+                self.workspace_accounts.remote_ids(),
+                &self.base_repo,
+                ctx,
+            );
         }
         // egui retains the previous modal layer for one pass after closing.
         // Restore once more after the underlying controls become interactive.

@@ -38,6 +38,7 @@ fn fixture(name: &str) -> (Tackle, egui::Context, std::path::PathBuf) {
         picture_editor: description_images::Editor::default(),
         settings_message: String::new(),
         collaborators: collaborators::Form::default(),
+        workspace_deletion: workspace_deletion::Service::default(),
         splash_until: None,
         #[cfg(feature = "snapshots")]
         snapshot_frames: 0,
@@ -1731,7 +1732,7 @@ fn deletion_dialog_actions_remain_near_the_confirmation_field() {
 }
 
 #[test]
-fn settings_delete_requires_confirmation_keeps_backup_and_selects_remaining_workspace() {
+fn settings_delete_requires_confirmation_without_backup_and_selects_remaining_workspace() {
     let (mut app, ctx, dir) = fixture("settings_delete");
     let deleting = app.teamspace;
     let name = app.state.teamspaces[0].name.clone();
@@ -1778,14 +1779,13 @@ fn settings_delete_requires_confirmation_keeps_backup_and_selects_remaining_work
     assert_eq!(app.teamspace, keep);
     assert_eq!(app.project, Some(project));
     assert!(app.state.teamspaces.iter().all(|t| t.id != deleting));
-    let backups: Vec<_> = std::fs::read_dir(dir.join("backups"))
-        .unwrap()
-        .map(|e| e.unwrap().path())
-        .collect();
-    assert_eq!(backups.len(), 1);
-    assert_eq!(std::fs::read(&backups[0]).unwrap(), before);
+    assert!(!dir.join("backups").exists());
     assert_eq!(app.repo.load().unwrap().unwrap().teamspaces.len(), 1);
-    assert!(app.delete_workspace(keep, "Keep this workspace").is_ok());
+    assert!(
+        app.delete_workspace(keep, "Keep this workspace", &ctx)
+            .is_ok()
+    );
+    frame(&mut app, &ctx, vec![]);
     assert!(app.state.teamspaces.is_empty());
     assert_eq!(app.teamspace, 0);
     assert!(app.project.is_none());
@@ -1896,18 +1896,22 @@ fn settings_deletes_one_project_with_confirmation_backup_and_empty_project_handl
 
 #[test]
 fn workspace_delete_failure_or_external_changes_preserve_app_state() {
-    let (mut app, _ctx, dir) = fixture("settings_failure");
+    let (mut app, ctx, dir) = fixture("settings_failure");
     let before = serde_json::to_value(&app.state).unwrap();
     let bytes = std::fs::read(&app.repo.path).unwrap();
     let id = app.teamspace;
     let name = app.state.teamspaces[0].name.clone();
     std::fs::write(dir.join("backups"), b"occupied").unwrap();
-    assert!(app.delete_workspace(id, &name).is_err());
+    app.delete_workspace(id, &name, &ctx).unwrap();
+    frame(&mut app, &ctx, vec![]);
+    assert!(!app.dialog_error.is_empty());
     assert_eq!(serde_json::to_value(&app.state).unwrap(), before);
     assert_eq!(std::fs::read(&app.repo.path).unwrap(), bytes);
     std::fs::remove_file(dir.join("backups")).unwrap();
     std::fs::create_dir(app.repo.path.with_extension("json.tmp")).unwrap();
-    assert!(app.delete_workspace(id, &name).is_err());
+    app.delete_workspace(id, &name, &ctx).unwrap();
+    frame(&mut app, &ctx, vec![]);
+    assert!(!app.dialog_error.is_empty());
     assert_eq!(serde_json::to_value(&app.state).unwrap(), before);
     assert_eq!(std::fs::read(&app.repo.path).unwrap(), bytes);
     std::fs::remove_dir(app.repo.path.with_extension("json.tmp")).unwrap();
@@ -1915,12 +1919,110 @@ fn workspace_delete_failure_or_external_changes_preserve_app_state() {
     changed.add_teamspace("Changed elsewhere").unwrap();
     app.repo.save(&changed).unwrap();
     assert!(
-        app.delete_workspace(id, &name)
+        app.delete_workspace(id, &name, &ctx)
             .unwrap_err()
             .contains("another app instance")
     );
     assert_eq!(serde_json::to_value(&app.state).unwrap(), before);
     assert_eq!(app.repo.load().unwrap().unwrap().teamspaces.len(), 2);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn permanent_workspace_deletion_failure_keeps_saved_data_and_can_be_retried() {
+    let (mut app, ctx, dir) = fixture("permanent_delete_remote_failure");
+    let id = app.teamspace;
+    let name = app.state.teamspaces[0].name.clone();
+    let before = std::fs::read(&app.repo.path).unwrap();
+    let memory = serde_json::to_value(&app.state).unwrap();
+    app.workspace_deletion.test_result = Some(Err("Could not connect to MongoDB.".into()));
+    app.delete_workspace(id, &name, &ctx).unwrap();
+    assert!(app.workspace_deletion.busy());
+    frame(&mut app, &ctx, vec![]);
+    assert_eq!(serde_json::to_value(&app.state).unwrap(), memory);
+    assert_eq!(std::fs::read(&app.repo.path).unwrap(), before);
+    assert!(app.dialog_error.contains("Could not connect"));
+    assert!(!dir.join("backups").exists());
+    app.workspace_deletion.test_result = Some(Ok(()));
+    app.delete_workspace(id, &name, &ctx).unwrap();
+    frame(&mut app, &ctx, vec![]);
+    assert!(app.state.teamspaces.is_empty());
+    assert!(app.repo.load().unwrap().unwrap().teamspaces.is_empty());
+    assert!(!dir.join("backups").exists());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn deletion_receipts_prevent_another_instance_from_saving_stale_workspace_contents() {
+    let (mut app, ctx, dir) = fixture("permanent_delete_stale_instance");
+    app.create_workspace("Shared").unwrap();
+    for _ in 0..4 {
+        frame(&mut app, &ctx, vec![]);
+    }
+    let id = app.teamspace;
+    let remote = app.workspace_accounts.remote_id(id).unwrap().to_owned();
+    app.base_repo.save_deleted_workspace_ids(&[remote]).unwrap();
+    let before = std::fs::read(&app.repo.path).unwrap();
+    assert!(
+        app.commit(|state| {
+            state
+                .teamspaces
+                .iter_mut()
+                .find(|team| team.id == id)
+                .unwrap()
+                .name = "Must not save".into();
+            Ok(())
+        })
+        .is_err()
+    );
+    assert!(
+        app.commit_with_backup(|state| state.delete_teamspace(id))
+            .is_err()
+    );
+    assert_eq!(std::fs::read(&app.repo.path).unwrap(), before);
+    assert!(!dir.join("backups").exists());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn remembered_account_purges_pending_deleted_workspace_and_backups_without_network_access() {
+    let (app, _ctx, dir) = fixture("permanent_delete_offline_receipt");
+    let loaded =
+        account_loading::Loaded::for_test(&app.base_repo, "receipt-user", Workspace::demo())
+            .unwrap();
+    let remote = mongodb::bson::oid::ObjectId::new().to_hex();
+    loaded
+        .repo
+        .save_workspace_links(&vec![workspace_accounts::Link {
+            local_id: loaded.state.teamspaces[0].id,
+            username: "receipt-user".into(),
+            workspace_id: remote.clone(),
+            synced: false,
+            registered: true,
+            id_map: Default::default(),
+            remote_next_id: loaded.state.next_id,
+            remote_revision: None,
+            revision: 0,
+        }])
+        .unwrap();
+    let backup = loaded.repo.save_with_backup(&loaded.state).unwrap();
+    let unrelated = std::fs::read(&app.base_repo.path).unwrap();
+    app.base_repo
+        .save_deleted_workspace_ids(std::slice::from_ref(&remote))
+        .unwrap();
+    let restored = account_loading::Loaded::cached(&app.base_repo, "receipt-user").unwrap();
+    assert!(restored.state.teamspaces.is_empty() && restored.state.issues.is_empty());
+    assert!(!backup.exists());
+    assert!(
+        workspace_accounts::Registry::read_links(&loaded.repo)
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        app.base_repo.load_deleted_workspace_ids().unwrap(),
+        vec![remote]
+    );
+    assert_eq!(std::fs::read(&app.base_repo.path).unwrap(), unrelated);
     std::fs::remove_dir_all(dir).unwrap();
 }
 

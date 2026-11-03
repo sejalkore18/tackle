@@ -45,15 +45,18 @@ clarify ownership; avoid speculative frameworks and unrelated rewrites.
 
 - Route UI mutations through the app's commit helpers. Apply a change to a cloned
   workspace, validate and save it, then replace live state only after success.
-  Preserve the no-op handling for drag moves and the backup path for deletions.
+  Preserve the no-op handling for drag moves and the backup path for project deletions.
 - Never modify or silently reset malformed/unsupported saved data. Keep storage
   errors visible and preserve the read-only failure state.
 - Keep record IDs, project issue numbers, and saved order stable. Preserve loading
   of supported workspace versions (currently 1–5), serde defaults, and unknown
   legacy creation/completion dates. Schema changes require deliberate versioning
   and round-trip/migration tests; cleanup must not change the persisted format.
-- Workspace/project deletion requires the existing typed-name confirmation and a
-  durable complete backup before saving the destructive change.
+- Workspace deletion is owner-only and permanent: retain typed-name confirmation,
+  drop the MongoDB database, revoke all memberships, purge linked local caches and
+  managed backup contents, and create no backup. Preserve content-free deletion
+  receipts and resumable cleanup so stale clients cannot recreate deleted data.
+  Project deletion still requires a durable complete backup and typed-name confirmation.
 - Keep pictures draft-only until save, enforce existing size/count/dimension limits,
   and preserve full-resolution RGBA data when copying. Keep Markdown source intact.
 - Use `TACKLE_DATA_DIR` with a disposable directory for manual runs and snapshots.

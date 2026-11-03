@@ -25,6 +25,7 @@ fn account_repo(base: &Repository, username: &str) -> Repository {
 impl Loaded {
     #[cfg(any(not(feature = "snapshots"), test))]
     pub fn cached(base: &Repository, username: &str) -> Result<Self, String> {
+        super::workspace_deletion::purge_recorded(base)?;
         let repo = account_repo(base, username);
         let state = repo
             .load()?
@@ -62,6 +63,12 @@ impl Loaded {
             return Self::persist(base, username, Workspace::empty(), vec![]);
         }
         let client = super::auth::client()?;
+        super::workspace_deletion::purge_known_deleted(
+            base,
+            &account_repo(base, username),
+            username,
+            &client,
+        )?;
         let ids = workspace_ids(&client, username)?;
         let repo = account_repo(base, username);
         let cached = repo.load()?;
@@ -307,6 +314,12 @@ mod tests {
             fn drop(&mut self) {
                 for id in &self.ids {
                     let _ = self.client.database(id).drop().run();
+                    let _ = self
+                        .client
+                        .database("tackle_users")
+                        .collection::<Document>("workspace_lifecycle")
+                        .delete_one(doc! {"_id": id})
+                        .run();
                 }
                 let _ = self
                     .client

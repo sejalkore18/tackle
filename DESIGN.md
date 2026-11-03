@@ -472,8 +472,13 @@ surface and must not imply that a failed change was saved. Clipboard feedback is
 local to the triggering control; the agent-prompt copy confirmation lasts 3 seconds.
 
 Workspace/project deletion includes an impact description, typed-name confirmation,
-Cancel, and the existing disabled/enabled destructive action states. Preserve the
-backup requirement and explicit confirmation. Empty states offer a relevant next
+Cancel, and the existing disabled/enabled destructive action states. Workspace
+deletion is owner-only: clearly state that it permanently deletes the MongoDB
+database for everyone, removes local caches and managed backup contents, creates
+no backup, and cannot be undone. Explain that other devices purge cached copies
+when they reconnect. Show Deleting… and disable the app and confirmation controls
+while the worker runs; keep failures visible and allow retry without claiming
+success. Project deletion retains its complete local backup. Empty states offer a relevant next
 action and retain enough context to distinguish “no data” from “no filter matches”.
 
 ## 7. Elevation, iconography and motion

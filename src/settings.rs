@@ -233,10 +233,14 @@ pub fn show(
                             ui,
                             "Delete workspace",
                             None,
-                            "Includes projects, issues, and pictures.",
+                            if collaborators.is_owner() == Some(false) {
+                                "Only the workspace owner can permanently delete this workspace."
+                            } else {
+                                "Permanently removes all workspace data from MongoDB and this Mac."
+                            },
                             |ui| {
                                 let response = ui.add_enabled(
-                                    writable,
+                                    writable && collaborators.is_owner() != Some(false),
                                     egui::Button::new(
                                         RichText::new("Delete workspace…").size(10.5).color(RED),
                                     )
@@ -267,6 +271,7 @@ pub fn confirmation(
     typed: &mut String,
     focus: &mut bool,
     error: &str,
+    busy: bool,
 ) -> Confirmation {
     let name = state
         .teamspaces
@@ -278,9 +283,10 @@ pub fn confirmation(
         ui,
         Deletion {
             kind: "workspace",
+            busy,
             name,
             impact: format!(
-                "This removes {projects} {} and {issues} {}, including their pictures.",
+                "Permanently removes {projects} {} and {issues} {}, including pictures, for everyone.",
                 if projects == 1 { "project" } else { "projects" },
                 if issues == 1 { "issue" } else { "issues" }
             ),
@@ -309,6 +315,7 @@ pub fn project_confirmation(
         ui,
         Deletion {
             kind: "project",
+            busy: false,
             name: project.map(|p| p.name.as_str()),
             impact: format!(
                 "{} · This removes {count} {}, including their pictures.",
@@ -326,6 +333,7 @@ struct Deletion<'a> {
     kind: &'static str,
     name: Option<&'a str>,
     impact: String,
+    busy: bool,
 }
 fn confirm_delete(
     ui: &mut egui::Ui,
@@ -381,15 +389,6 @@ fn confirm_delete(
                     egui::Label::new(RichText::new(&target.impact).size(11.0).color(MUTED)).wrap(),
                 );
             });
-        ui.add_space(6.0);
-        ui.add(
-            egui::Label::new(
-                RichText::new("A complete backup is saved on this Mac before deletion.")
-                    .size(10.5)
-                    .color(MUTED),
-            )
-            .wrap(),
-        );
         ui.add_space(12.0);
         ui.label(RichText::new(format!("Type the {kind} name to confirm")).size(11.0));
         let response = ui.add_sized(
@@ -416,11 +415,16 @@ fn confirm_delete(
             ui.spacing_mut().item_spacing.x = 8.0;
             ui.horizontal(|ui| {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    let enabled = typed.trim() == name && target.name.is_some();
+                    let enabled = !target.busy && typed.trim() == name && target.name.is_some();
                     let response = ui.add_enabled(
                         enabled,
                         egui::Button::new(
-                            RichText::new(format!("Delete {kind}")).color(egui::Color32::WHITE),
+                            RichText::new(if target.busy {
+                                "Deleting…".into()
+                            } else {
+                                format!("Delete {kind}")
+                            })
+                            .color(egui::Color32::WHITE),
                         )
                         .fill(egui::Color32::from_rgb(166, 62, 78))
                         .min_size(Vec2::new(138.0, 32.0)),

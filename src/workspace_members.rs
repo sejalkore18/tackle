@@ -73,6 +73,9 @@ pub(super) fn migrate(client: &Client, id: &str) -> Result<Members, String> {
             .run()
             .map_err(|_| UNAVAILABLE)?
             .ok_or("This workspace has not finished syncing. Please retry once it is saved.")?;
+        if metadata.get_bool("deleting").ok() == Some(true) {
+            return Err(super::workspace_lifecycle::DELETED.into());
+        }
         let mut members = Members::read(&metadata)?;
         let version = metadata
             .get_i64("format_version")
@@ -176,6 +179,9 @@ pub(super) fn change(actor: &str, id: &str, change: Change<'_>) -> Result<Member
             .run()
             .map_err(|_| UNAVAILABLE)?
             .ok_or("Workspace metadata is missing.")?;
+        if saved.get_bool("deleting").ok() == Some(true) {
+            return Err(super::workspace_lifecycle::DELETED.into());
+        }
         let mut members = Members::read(&saved)?;
         if !matches!(change, Change::Leave)
             && (!members.contains(actor)

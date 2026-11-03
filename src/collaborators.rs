@@ -32,6 +32,11 @@ pub(super) struct Form {
     pub test_members: Option<Members>,
 }
 impl Form {
+    pub fn is_owner(&self) -> Option<bool> {
+        self.members
+            .as_ref()
+            .map(|members| members.owner == self.actor)
+    }
     #[cfg(feature = "snapshots")]
     pub fn preview(workspace: u64, show_error: bool) -> Self {
         Self {
@@ -486,6 +491,12 @@ mod tests {
             fn drop(&mut self) {
                 for id in &self.ids {
                     let _ = self.client.database(id).drop().run();
+                    let _ = self
+                        .client
+                        .database("tackle_users")
+                        .collection::<Document>("workspace_lifecycle")
+                        .delete_one(doc! {"_id": id})
+                        .run();
                 }
                 for collection in ["user_auth", "user_workspaces"] {
                     let _ = self
