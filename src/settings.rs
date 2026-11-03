@@ -104,7 +104,7 @@ pub fn show(
                             ui,
                             "Session",
                             None,
-                            "Return to the welcome screen. Your workspace stays on this Mac.",
+                            "Log out without removing your workspace.",
                             |ui| {
                                 let response = ui.add(
                                     egui::Button::new("Log out").min_size(Vec2::new(80.0, 28.0)),
@@ -132,7 +132,7 @@ pub fn show(
                             });
                         ui.add_space(14.0);
                     }
-                    let Some(team) = state.teamspaces.iter().find(|t| t.id == current) else {
+                    if !state.teamspaces.iter().any(|team| team.id == current) {
                         card().show(ui, |ui| {
                             ui.set_width(ui.available_width());
                             ui.label(RichText::new("No workspace yet").size(16.0).strong());
@@ -156,41 +156,8 @@ pub fn show(
                             }
                         });
                         return;
-                    };
-                    let (projects, issues) = counts(state, current);
-                    card().show(ui, |ui| {
-                        ui.set_width(ui.available_width());
-                        ui.horizontal(|ui| {
-                            super::project_mark(ui, ACCENT, 36.0);
-                            ui.add_space(8.0);
-                            ui.vertical(|ui| {
-                                ui.spacing_mut().item_spacing.y = 4.0;
-                                ui.add(
-                                    egui::Label::new(
-                                        RichText::new(&team.name).font(design::semibold(16.0)),
-                                    )
-                                    .wrap(),
-                                );
-                                ui.label(
-                                    RichText::new(format!(
-                                        "{projects} {} · {issues} {}",
-                                        if projects == 1 { "project" } else { "projects" },
-                                        if issues == 1 { "issue" } else { "issues" }
-                                    ))
-                                    .size(10.0)
-                                    .color(MUTED),
-                                );
-                            });
-                        });
-                    });
-                    ui.add_space(22.0);
-                    ui.label(RichText::new("Collaborators").font(design::semibold(14.0)));
-                    ui.add_space(5.0);
-                    ui.label(
-                        RichText::new("Add Tackle users who can view and edit this workspace.")
-                            .size(11.0)
-                            .color(MUTED),
-                    );
+                    }
+                    section_heading(ui, "Add Collaborators");
                     ui.add_space(12.0);
                     card().show(ui, |ui| {
                         ui.set_width(ui.available_width());
@@ -199,13 +166,7 @@ pub fn show(
                         }
                     });
                     ui.add_space(22.0);
-                    ui.label(RichText::new("Projects").font(design::semibold(14.0)));
-                    ui.add_space(5.0);
-                    ui.label(
-                        RichText::new("Manage the projects in this workspace.")
-                            .size(11.0)
-                            .color(MUTED),
-                    );
+                    section_heading(ui, "Manage Projects");
                     ui.add_space(12.0);
                     card().show(ui, |ui| {
                         ui.set_width(ui.available_width());
@@ -263,40 +224,36 @@ pub fn show(
                         }
                     });
                     ui.add_space(22.0);
-                    ui.label(RichText::new("Workspace data").font(design::semibold(14.0)));
+                    section_heading(ui, "Workspace data");
                     ui.add_space(12.0);
-                    card()
-                        .stroke(Stroke::new(1.0_f32, mix(BORDER, RED, 0.2)))
-                        .show(ui, |ui| {
-                            ui.set_width(ui.available_width());
-                            setting_row(
-                                ui,
-                                "Delete workspace",
-                                None,
-                                "Includes projects, issues, and pictures. A backup is saved first.",
-                                |ui| {
-                                    let response = ui.add_enabled(
-                                        writable,
-                                        egui::Button::new(
-                                            RichText::new("Delete workspace…")
-                                                .size(10.5)
-                                                .color(RED),
-                                        )
-                                        .fill(mix(CARD, RED, 0.06))
-                                        .stroke(Stroke::new(1.0_f32, mix(BORDER, RED, 0.25)))
-                                        .min_size(Vec2::new(124.0, 28.0)),
-                                    );
-                                    ui.interact(
-                                        response.rect,
-                                        Id::new("settings_delete"),
-                                        egui::Sense::hover(),
-                                    );
-                                    if response.clicked() {
-                                        action = Some(Action::Delete(current));
-                                    }
-                                },
-                            );
-                        });
+                    card().show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        setting_row(
+                            ui,
+                            "Delete workspace",
+                            None,
+                            "Includes projects, issues, and pictures. A backup is saved first.",
+                            |ui| {
+                                let response = ui.add_enabled(
+                                    writable,
+                                    egui::Button::new(
+                                        RichText::new("Delete workspace…").size(10.5).color(RED),
+                                    )
+                                    .fill(mix(CARD, RED, 0.06))
+                                    .stroke(Stroke::new(1.0_f32, mix(BORDER, RED, 0.25)))
+                                    .min_size(Vec2::new(124.0, 28.0)),
+                                );
+                                ui.interact(
+                                    response.rect,
+                                    Id::new("settings_delete"),
+                                    egui::Sense::hover(),
+                                );
+                                if response.clicked() {
+                                    action = Some(Action::Delete(current));
+                                }
+                            },
+                        );
+                    });
                 });
         });
     action
@@ -490,6 +447,15 @@ fn confirm_delete(
         });
     actions
 }
+fn section_heading(ui: &mut egui::Ui, title: &str) {
+    ui.add_space(8.0);
+    let (rect, _) =
+        ui.allocate_exact_size(Vec2::new(ui.available_width(), 1.0), egui::Sense::hover());
+    design::hairline(ui.painter(), rect.left_center(), rect.right_center());
+    ui.add_space(24.0);
+    ui.label(RichText::new(title).font(design::semibold(14.0)));
+}
+
 fn setting_row(
     ui: &mut egui::Ui,
     title: &str,

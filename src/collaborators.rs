@@ -14,10 +14,15 @@ pub(super) struct Form {
 }
 impl Form {
     #[cfg(feature = "snapshots")]
-    pub fn preview(workspace: u64) -> Self {
+    pub fn preview(workspace: u64, show_error: bool) -> Self {
         Self {
             workspace: Some(workspace),
-            username: "teammate".into(),
+            username: if show_error { "test" } else { "teammate" }.into(),
+            error: if show_error {
+                "No Tackle user named “test” was found.".into()
+            } else {
+                String::new()
+            },
             ..Default::default()
         }
     }
@@ -49,17 +54,20 @@ impl Form {
             }
         }
         ui.label(RichText::new("Username").font(super::design::medium(11.0)));
+        ui.add_space(8.0);
         let busy = self.pending.is_some();
         let ready = enabled && !busy && !self.username.trim().is_empty();
         let mut submit = false;
         ui.horizontal(|ui| {
-            let width = (ui.available_width() - 168.0).max(80.0);
+            ui.spacing_mut().item_spacing.x = 16.0;
+            let width = (ui.available_width() - 168.0).clamp(80.0, 320.0);
             let input = ui.add_sized(
                 [width, 36.0],
                 egui::TextEdit::singleline(&mut self.username)
                     .id(Id::new("collaborator_username"))
                     .interactive(enabled && !busy)
                     .font(FontId::proportional(12.0))
+                    .horizontal_align(egui::Align::Min)
                     .hint_text("Enter a Tackle username")
                     .margin(Vec2::new(10.0, 9.0)),
             );
@@ -84,11 +92,18 @@ impl Form {
                 && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
             submit = ready && (button.clicked() || enter);
         });
+        if !enabled || !self.error.is_empty() || !self.message.is_empty() {
+            ui.add_space(8.0);
+        }
         if !enabled {
-            ui.label(
-                RichText::new("This workspace must finish syncing before you can share it.")
-                    .size(11.0)
-                    .color(super::MUTED),
+            ui.add(
+                egui::Label::new(
+                    RichText::new("This workspace must finish syncing before you can share it.")
+                        .size(11.0)
+                        .color(super::MUTED),
+                )
+                .wrap()
+                .halign(egui::Align::Min),
             );
         }
         if !self.error.is_empty() {
@@ -98,7 +113,8 @@ impl Form {
                         .size(11.0)
                         .color(egui::Color32::LIGHT_RED),
                 )
-                .wrap(),
+                .wrap()
+                .halign(egui::Align::Min),
             );
         }
         if !self.message.is_empty() {
@@ -108,7 +124,8 @@ impl Form {
                         .size(11.0)
                         .color(super::COLORS[1]),
                 )
-                .wrap(),
+                .wrap()
+                .halign(egui::Align::Min),
             );
         }
         submit

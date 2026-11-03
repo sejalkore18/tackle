@@ -378,12 +378,13 @@ impl Tackle {
                     app.view = View::Settings;
                 }
                 Ok("sign-in") | Ok("create-user") => app.log_out(&cc.egui_ctx),
-                Ok("collaborators") => {
+                Ok(scene @ ("collaborators" | "collaborators-error")) => {
                     app.view = View::Settings;
                     app.auth.username = Some("preview".into());
                     app.workspace_accounts =
                         workspace_accounts::Registry::preview(app.teamspace, "preview");
-                    app.collaborators = collaborators::Form::preview(app.teamspace);
+                    app.collaborators =
+                        collaborators::Form::preview(app.teamspace, scene == "collaborators-error");
                 }
                 Ok("settings") => app.view = View::Settings,
                 Ok("delete-project-after-issue") | Ok("delete-workspace-after-issue") => {

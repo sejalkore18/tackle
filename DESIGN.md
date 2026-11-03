@@ -423,10 +423,19 @@ and saved view preferences are isolated by account.
 
 ### Workspace collaborators
 
-Settings places a Collaborators section below the workspace identity card using
-the existing 14-point section heading, muted description, bordered card, recessed
-username input, and shared violet primary action. The field and action stay on one
-row at the minimum window size. Return submits a nonblank username; plain N keeps
+Settings places an Add Collaborators section below the Session card using
+the existing 14-point section heading without a subtitle, bordered card, recessed
+username input, and shared violet primary action. Add 8 points of space below the
+Username label and cap the input width at 320 points, shrinking with the available
+space. Leave 16 points between the field and action; they stay on one row at the
+minimum window size.
+Leave 8 additional points below the input row before sync guidance, errors, or
+success feedback. Align these messages and wrapped lines to the field's left edge.
+Add Collaborators, Manage Projects, and Workspace data each have a full-width 1-point
+`BORDER` divider above their heading, with 44 points of space above the divider
+and 24 points below it.
+Manage Projects has no subtitle.
+Return submits a nonblank username; plain N keeps
 typing in this field. While adding, disable the input/action and show Adding….
 Show missing-user and connection errors inline in the existing error color, and
 successful/already-added feedback in green. Sharing is available after the
