@@ -1,5 +1,5 @@
 use super::{
-    ACCENT, BG, BORDER, COLORS, Issue, MUTED, Priority, SUBTLE, Status, TEXT, Workspace, avatar,
+    Issue, Priority, Status, Workspace, avatar,
     design::{self, Icon, icon, icon_button},
     issue_date, keyboard, mix, primary, status_dot,
 };
@@ -25,6 +25,7 @@ pub struct IssueEditor<'a> {
 
 impl IssueEditor<'_> {
     pub fn show(self, ui: &mut egui::Ui) -> Actions {
+        let colors = crate::theme::palette(ui.ctx());
         let mut actions = Actions::default();
         let width = ui.available_width();
         ui.spacing_mut().item_spacing = Vec2::ZERO;
@@ -33,12 +34,6 @@ impl IssueEditor<'_> {
             .projects
             .iter()
             .find(|p| p.id == self.draft.project_id);
-        let team = self
-            .workspace
-            .teamspaces
-            .iter()
-            .find(|t| t.id == self.teamspace)
-            .map_or("Workspace", |t| t.name.as_str());
         let key = if self.is_new {
             "New issue".into()
         } else {
@@ -49,14 +44,15 @@ impl IssueEditor<'_> {
             )
         };
         Frame::new()
-            .fill(Color::header())
+            .fill(colors.header)
             .inner_margin(Margin::symmetric(20, 10))
             .show(ui, |ui| {
                 ui.set_width(width - 40.0);
                 ui.spacing_mut().interact_size.y = 14.0;
                 ui.horizontal(|ui| {
                     let project_name = project.map_or("Project", |p| p.name.as_str());
-                    let project_color = project.map_or(ACCENT, |p| COLORS[p.color % 6]);
+                    let project_color =
+                        project.map_or(colors.accent, |p| colors.categories[p.color % 6]);
                     let project_badge = project_badge(
                         ui,
                         "issue_header_project",
@@ -88,7 +84,7 @@ impl IssueEditor<'_> {
                         });
                     }
                     ui.add_space(9.0);
-                    ui.label(RichText::new("/").color(SUBTLE));
+                    ui.label(RichText::new("/").color(colors.subtle));
                     ui.add_space(9.0);
                     let copy = identifier_badge(ui, &key);
                     if copy.on_hover_text("Copy issue identifier").clicked() {
@@ -98,7 +94,7 @@ impl IssueEditor<'_> {
                         if icon_button(ui, Icon::Close, "Close · Escape").clicked() {
                             actions.close = true;
                         }
-                        design::mono_pill(ui, "Esc", MUTED);
+                        design::mono_pill(ui, "Esc", colors.muted);
                         ui.add_space(10.0);
                         let (r, _) =
                             ui.allocate_exact_size(Vec2::splat(25.0), egui::Sense::hover());
@@ -106,9 +102,9 @@ impl IssueEditor<'_> {
                             ui.painter(),
                             r.shrink(5.0),
                             if self.draft.starred {
-                                COLORS[2]
+                                colors.categories[2]
                             } else {
-                                SUBTLE
+                                colors.subtle
                             },
                             self.draft.starred,
                         );
@@ -152,7 +148,7 @@ impl IssueEditor<'_> {
                                     .desired_width(ui.available_width())
                                     .hint_text(
                                         RichText::new("Give your issue a clear title...")
-                                            .color(SUBTLE),
+                                            .color(colors.subtle),
                                     )
                                     .frame(false)
                                     .margin(Vec2::new(0.0, 2.0)),
@@ -166,8 +162,10 @@ impl IssueEditor<'_> {
                             }
                             ui.add_space(22.0);
                             ui.horizontal(|ui| {
-                                icon(ui, Icon::List, SUBTLE, 13.0);
-                                ui.label(RichText::new("Description").size(11.5).color(MUTED));
+                                icon(ui, Icon::List, colors.subtle, 13.0);
+                                ui.label(
+                                    RichText::new("Description").size(11.5).color(colors.muted),
+                                );
                                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                     ui.allocate_ui_with_layout(
                                         Vec2::new(96.0, 23.0),
@@ -192,8 +190,8 @@ impl IssueEditor<'_> {
                                 });
                             }
                             Frame::new()
-                                .fill(mix(BG, TEXT, 0.01))
-                                .stroke(Stroke::new(1.0_f32, BORDER))
+                                .fill(mix(colors.bg, colors.text, 0.01))
+                                .stroke(Stroke::new(1.0_f32, colors.border))
                                 .corner_radius(egui::CornerRadius {
                                     nw: 0,
                                     ne: 0,
@@ -205,12 +203,6 @@ impl IssueEditor<'_> {
                                     ui.set_width(ui.available_width());
                                     ui.spacing_mut().interact_size.y = 12.0;
                                     ui.horizontal(|ui| {
-                                        design::color_dot(ui, COLORS[1], 5.0);
-                                        ui.label(
-                                            RichText::new("Local draft • Saved with issue")
-                                                .size(10.5)
-                                                .color(SUBTLE),
-                                        );
                                         ui.with_layout(
                                             Layout::right_to_left(Align::Center),
                                             |ui| {
@@ -218,7 +210,7 @@ impl IssueEditor<'_> {
                                                     RichText::new("Markdown supported")
                                                         .monospace()
                                                         .size(9.5)
-                                                        .color(SUBTLE),
+                                                        .color(colors.subtle),
                                                 );
                                             },
                                         );
@@ -231,12 +223,6 @@ impl IssueEditor<'_> {
                             ui.separator();
                             ui.add_space(12.0);
                             ui.horizontal(|ui| {
-                                avatar(ui, "You", 16.0);
-                                ui.label(
-                                    RichText::new(format!("Created in {team} local vault"))
-                                        .size(11.0)
-                                        .color(SUBTLE),
-                                );
                                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                     ui.label(
                                         RichText::new(if self.is_new {
@@ -246,7 +232,7 @@ impl IssueEditor<'_> {
                                         })
                                         .monospace()
                                         .size(10.5)
-                                        .color(SUBTLE),
+                                        .color(colors.subtle),
                                     );
                                 });
                             });
@@ -254,7 +240,7 @@ impl IssueEditor<'_> {
                 });
             });
             Frame::new()
-                .fill(Color::header())
+                .fill(colors.header)
                 .inner_margin(24)
                 .show(ui, |ui| {
                     ui.vertical(|ui| {
@@ -267,7 +253,7 @@ impl IssueEditor<'_> {
                                 .extra_letter_spacing(1.0)
                                 .monospace()
                                 .size(10.0)
-                                .color(SUBTLE),
+                                .color(colors.subtle),
                         );
                         ui.add_space(18.0);
                         let status = self.draft.status;
@@ -335,7 +321,11 @@ impl IssueEditor<'_> {
                                 128.0
                             } else {
                                 ui.painter()
-                                    .layout_no_wrap(label.into(), FontId::proportional(13.0), TEXT)
+                                    .layout_no_wrap(
+                                        label.into(),
+                                        FontId::proportional(13.0),
+                                        colors.text,
+                                    )
                                     .size()
                                     .x
                                     + 44.0
@@ -396,7 +386,8 @@ impl IssueEditor<'_> {
                         ui.add_space(16.0);
                         property(ui, "Project", |ui| {
                             let name = project.map_or("Project", |p| p.name.as_str());
-                            let color = project.map_or(ACCENT, |p| COLORS[p.color % 6]);
+                            let color =
+                                project.map_or(colors.accent, |p| colors.categories[p.color % 6]);
                             let response = project_badge(
                                 ui,
                                 "issue_project",
@@ -545,10 +536,13 @@ impl IssueEditor<'_> {
                             };
                             let response = ui.add(
                                 egui::Label::new(
-                                    RichText::new(label)
-                                        .monospace()
-                                        .size(10.5)
-                                        .color(if self.is_new { SUBTLE } else { TEXT }),
+                                    RichText::new(label).monospace().size(10.5).color(
+                                        if self.is_new {
+                                            colors.subtle
+                                        } else {
+                                            colors.text
+                                        },
+                                    ),
                                 )
                                 .selectable(false),
                             );
@@ -567,11 +561,11 @@ impl IssueEditor<'_> {
                 });
         });
         if !self.error.is_empty() {
-            ui.colored_label(egui::Color32::LIGHT_RED, self.error);
+            ui.colored_label(ui.visuals().error_fg_color, self.error);
         }
         rule(ui);
         Frame::new()
-            .fill(Color::header())
+            .fill(colors.header)
             .inner_margin(Margin::symmetric(24, 16))
             .show(ui, |ui| {
                 ui.set_width(width - 48.0);
@@ -581,7 +575,7 @@ impl IssueEditor<'_> {
                         ui.label(
                             RichText::new("Permanently delete this issue?")
                                 .size(11.0)
-                                .color(egui::Color32::LIGHT_RED),
+                                .color(ui.visuals().error_fg_color),
                         );
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             if ui
@@ -599,24 +593,24 @@ impl IssueEditor<'_> {
                         });
                     } else {
                         if self.is_new {
-                            design::color_dot(ui, ACCENT, 6.0);
+                            design::color_dot(ui, colors.accent, 6.0);
                             ui.label(
                                 RichText::new("Local-first • Saved on this Mac")
                                     .size(11.5)
-                                    .color(MUTED),
+                                    .color(colors.muted),
                             );
                         } else {
                             ui.allocate_ui_with_layout(
                                 Vec2::new(105.0, 32.0),
                                 Layout::left_to_right(Align::Center),
                                 |ui| {
-                                    icon(ui, Icon::Trash, MUTED, 13.0);
+                                    icon(ui, Icon::Trash, colors.muted, 13.0);
                                     if ui
                                         .add(
                                             egui::Button::new(
                                                 RichText::new("Delete issue")
                                                     .size(11.5)
-                                                    .color(MUTED),
+                                                    .color(colors.muted),
                                             )
                                             .frame(false),
                                         )
@@ -650,8 +644,8 @@ impl IssueEditor<'_> {
                             {
                                 actions.close = true;
                             }
-                            design::mono_pill(ui, "↵", MUTED);
-                            design::mono_pill(ui, "⌘", MUTED);
+                            design::mono_pill(ui, "↵", colors.muted);
+                            design::mono_pill(ui, "⌘", colors.muted);
                         });
                     }
                 });
@@ -659,17 +653,12 @@ impl IssueEditor<'_> {
         actions
     }
 }
-struct Color;
-impl Color {
-    fn header() -> egui::Color32 {
-        egui::Color32::from_rgb(11, 13, 20)
-    }
-}
 fn rule(ui: &mut egui::Ui) {
     let (r, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 1.0), egui::Sense::hover());
     design::hairline(ui.painter(), r.left_top(), r.right_top());
 }
 fn property(ui: &mut egui::Ui, label: &str, contents: impl FnOnce(&mut egui::Ui)) {
+    let colors = crate::theme::palette(ui.ctx());
     let (row, _) =
         ui.allocate_exact_size(Vec2::new(ui.available_width(), 32.0), egui::Sense::hover());
     let caption = egui::Rect::from_min_max(row.min, egui::pos2(row.left() + 70.0, row.bottom()));
@@ -678,7 +667,7 @@ fn property(ui: &mut egui::Ui, label: &str, contents: impl FnOnce(&mut egui::Ui)
         egui::Align2::LEFT_CENTER,
         label,
         FontId::proportional(11.5),
-        MUTED,
+        colors.muted,
     );
     ui.interact(
         caption,
@@ -727,10 +716,11 @@ fn project_badge(
     max_width: f32,
     clickable: bool,
 ) -> egui::Response {
+    let colors = crate::theme::palette(ui.ctx());
     let font = FontId::proportional(12.0);
     let natural = ui
         .painter()
-        .layout_no_wrap(name.replace('\n', " "), font.clone(), TEXT)
+        .layout_no_wrap(name.replace('\n', " "), font.clone(), colors.text)
         .size()
         .x
         + 34.0;
@@ -749,8 +739,8 @@ fn project_badge(
         r,
         6,
         mix(
-            BG,
-            TEXT,
+            colors.bg,
+            colors.text,
             if response.hovered() && clickable {
                 0.07
             } else {
@@ -758,8 +748,12 @@ fn project_badge(
             },
         ),
     );
-    ui.painter()
-        .rect_stroke(r, 6, Stroke::new(1.0_f32, BORDER), egui::StrokeKind::Inside);
+    ui.painter().rect_stroke(
+        r,
+        6,
+        Stroke::new(1.0_f32, colors.border),
+        egui::StrokeKind::Inside,
+    );
     let clip = r.shrink2(Vec2::new(8.0, 2.0));
     let painter = ui.painter().with_clip_rect(clip.intersect(ui.clip_rect()));
     painter.rect_filled(
@@ -767,11 +761,11 @@ fn project_badge(
         2,
         color,
     );
-    let text = chip_text(ui, name, font, TEXT, r.width() - 32.0);
+    let text = chip_text(ui, name, font, colors.text, r.width() - 32.0);
     painter.galley(
         r.left_center() + Vec2::new(23.0, -text.size().y / 2.0),
         text,
-        TEXT,
+        colors.text,
     );
     response.widget_info(|| {
         egui::WidgetInfo::labeled(
@@ -794,39 +788,46 @@ fn project_badge(
     }
 }
 fn identifier_badge(ui: &mut egui::Ui, key: &str) -> egui::Response {
+    let colors = crate::theme::palette(ui.ctx());
     let font = FontId::monospace(11.5);
     let natural = ui
         .painter()
-        .layout_no_wrap(key.into(), font.clone(), MUTED)
+        .layout_no_wrap(key.into(), font.clone(), colors.muted)
         .size()
         .x
         + 36.0;
     let (r, response) =
         ui.allocate_exact_size(Vec2::new(natural.min(180.0), 26.0), egui::Sense::click());
-    ui.painter().rect_filled(r, 6, mix(BG, TEXT, 0.03));
     ui.painter()
-        .rect_stroke(r, 6, Stroke::new(1.0_f32, BORDER), egui::StrokeKind::Inside);
-    let text = chip_text(ui, key, font, MUTED, r.width() - 34.0);
+        .rect_filled(r, 6, mix(colors.bg, colors.text, 0.03));
+    ui.painter().rect_stroke(
+        r,
+        6,
+        Stroke::new(1.0_f32, colors.border),
+        egui::StrokeKind::Inside,
+    );
+    let text = chip_text(ui, key, font, colors.muted, r.width() - 34.0);
     ui.painter().with_clip_rect(r.shrink(4.0)).galley(
         r.left_center() + Vec2::new(8.0, -text.size().y / 2.0),
         text,
-        MUTED,
+        colors.muted,
     );
     design::draw(
         ui.painter(),
         egui::Rect::from_center_size(r.right_center() - Vec2::new(12.0, 0.0), Vec2::splat(12.0)),
         Icon::Copy,
-        SUBTLE,
+        colors.subtle,
     );
     keyboard::focus(ui, &response);
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 fn label_badge(ui: &mut egui::Ui, label: &str) -> egui::Response {
+    let colors = crate::theme::palette(ui.ctx());
     let text = if label.is_empty() { "Add label" } else { label };
     let color = if label.is_empty() {
-        MUTED
+        colors.muted
     } else {
-        mix(super::label_color(label), TEXT, 0.2)
+        mix(super::label_color(label, colors), colors.text, 0.2)
     };
     let font = FontId::proportional(11.5);
     let natural = ui
@@ -838,7 +839,7 @@ fn label_badge(ui: &mut egui::Ui, label: &str) -> egui::Response {
     let (_, r) = ui.allocate_space(Vec2::new(natural.min(ui.available_width()).max(28.0), 23.0));
     let response = ui.interact(r, Id::new("issue_label_picker"), egui::Sense::click());
     let background = mix(
-        super::CARD,
+        colors.card,
         color,
         if response.hovered() { 0.15 } else { 0.10 },
     );
@@ -875,6 +876,7 @@ fn picker(
     render: impl FnOnce(&mut egui::Ui),
     menu: impl FnOnce(&mut egui::Ui),
 ) {
+    let colors = crate::theme::palette(ui.ctx());
     let width = width.min(ui.available_width()).max(28.0);
     let (_, r) = ui.allocate_space(Vec2::new(width, 28.0));
     let response = ui.interact(r, Id::new(id), egui::Sense::click());
@@ -884,12 +886,16 @@ fn picker(
     ui.painter().rect_filled(
         r,
         8,
-        mix(BG, TEXT, if response.hovered() { 0.07 } else { 0.04 }),
+        mix(
+            colors.bg,
+            colors.text,
+            if response.hovered() { 0.07 } else { 0.04 },
+        ),
     );
     ui.painter().rect_stroke(
         r,
         8,
-        Stroke::new(1.0_f32, mix(BORDER, TEXT, 0.025)),
+        Stroke::new(1.0_f32, mix(colors.border, colors.text, 0.025)),
         egui::StrokeKind::Inside,
     );
     ui.scope_builder(
@@ -929,6 +935,7 @@ fn value_picker(
     empty: bool,
     menu: impl FnOnce(&mut egui::Ui),
 ) {
+    let colors = crate::theme::palette(ui.ctx());
     picker(
         ui,
         id,
@@ -936,7 +943,7 @@ fn value_picker(
         |ui| {
             let (rect, response) =
                 ui.allocate_exact_size(Vec2::new(ui.available_width(), 18.0), egui::Sense::hover());
-            let color = if empty { SUBTLE } else { TEXT };
+            let color = if empty { colors.subtle } else { colors.text };
             let galley = chip_text(
                 ui,
                 text,
@@ -956,7 +963,7 @@ fn value_picker(
                     Vec2::splat(10.0),
                 ),
                 Icon::ChevronDown,
-                MUTED,
+                colors.muted,
             );
             response.on_hover_text(text);
         },
@@ -965,38 +972,43 @@ fn value_picker(
 }
 
 fn subtask_section(ui: &mut egui::Ui, draft: &mut Issue) {
+    let colors = crate::theme::palette(ui.ctx());
     let input_id = Id::new(("subtask_input", draft.id));
     let total = draft.subtasks.len();
     let done = draft.subtasks.iter().filter(|task| task.done).count();
     let width = ui.available_width();
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 7.0;
-        icon(ui, Icon::List, MUTED, 13.0);
+        icon(ui, Icon::List, colors.muted, 13.0);
         ui.label(
             RichText::new("Subtasks")
                 .font(design::semibold(12.0))
-                .color(TEXT),
+                .color(colors.text),
         );
         design::mono_pill(
             ui,
             &format!("{done}/{total}"),
             if total > 0 && done == total {
-                COLORS[1]
+                colors.categories[1]
             } else {
-                MUTED
+                colors.muted
             },
         );
         if total > 0 {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let (track, _) = ui.allocate_exact_size(Vec2::new(64.0, 4.0), egui::Sense::hover());
-                ui.painter().rect_filled(track, 2, BORDER);
+                ui.painter().rect_filled(track, 2, colors.border);
                 if done > 0 {
                     let mut fill = track;
                     fill.max.x = fill.left() + fill.width() * done as f32 / total as f32;
                     ui.painter().rect_filled(
                         fill,
                         2,
-                        if done == total { COLORS[1] } else { ACCENT },
+                        if done == total {
+                            colors.categories[1]
+                        } else {
+                            colors.accent
+                        },
                     );
                 }
             });
@@ -1004,8 +1016,8 @@ fn subtask_section(ui: &mut egui::Ui, draft: &mut Issue) {
     });
     ui.add_space(4.0);
     Frame::new()
-        .fill(BG)
-        .stroke(Stroke::new(1.0_f32, BORDER))
+        .fill(colors.bg)
+        .stroke(Stroke::new(1.0_f32, colors.border))
         .corner_radius(10)
         .inner_margin(1)
         .show(ui, |ui| {
@@ -1018,7 +1030,7 @@ fn subtask_section(ui: &mut egui::Ui, draft: &mut Issue) {
                         ui.label(
                             RichText::new("No subtasks yet. Add your first step below.")
                                 .size(11.5)
-                                .color(SUBTLE),
+                                .color(colors.subtle),
                         );
                     });
             }
@@ -1044,10 +1056,10 @@ fn subtask_section(ui: &mut egui::Ui, draft: &mut Issue) {
                                     &mut widgets.active,
                                 ] {
                                     state.corner_radius = egui::CornerRadius::same(3);
-                                    state.bg_fill = if checked { ACCENT } else { BG };
+                                    state.bg_fill = if checked { colors.accent } else { colors.bg };
                                     state.bg_stroke =
-                                        Stroke::new(1.0_f32, if checked { ACCENT } else { SUBTLE });
-                                    state.fg_stroke = Stroke::new(1.4_f32, TEXT);
+                                        Stroke::new(1.0_f32, if checked { colors.accent } else { colors.subtle });
+                                    state.fg_stroke = Stroke::new(1.4_f32, if checked { colors.on_accent } else { colors.text });
                                     state.expansion = 0.0;
                                 }
                                 ui.checkbox(&mut task.done, "");
@@ -1067,13 +1079,13 @@ fn subtask_section(ui: &mut egui::Ui, draft: &mut Issue) {
                                             egui::TextEdit::singleline(&mut task.text)
                                                 .id(edit_id)
                                                 .font(FontId::proportional(12.0))
-                                                .hint_text(RichText::new("Subtask title").color(SUBTLE))
+                                                .hint_text(RichText::new("Subtask title").color(colors.subtle))
                                                 .margin(Vec2::new(4.0, 3.0)),
                                         );
                                     } else {
                                         let text = RichText::new(if task.text.is_empty() { "Subtask title" } else { &task.text })
                                             .size(12.0)
-                                            .color(if task.done || task.text.is_empty() { SUBTLE } else { TEXT });
+                                            .color(if task.done || task.text.is_empty() { colors.subtle } else { colors.text });
                                         if ui.add(
                                             egui::Label::new(if task.done { text.strikethrough() } else { text })
                                                 .wrap().selectable(false).sense(egui::Sense::click()),
@@ -1110,7 +1122,7 @@ fn subtask_section(ui: &mut egui::Ui, draft: &mut Issue) {
                 .unwrap_or_default();
             let mut add = false;
             Frame::new()
-                .fill(mix(BG, TEXT, 0.015))
+                .fill(mix(colors.bg, colors.text, 0.015))
                 .inner_margin(Margin::symmetric(10, 8))
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {
@@ -1120,7 +1132,7 @@ fn subtask_section(ui: &mut egui::Ui, draft: &mut Issue) {
                             egui::TextEdit::singleline(&mut value)
                                 .id(input_id)
                                 .font(FontId::proportional(12.0))
-                                .hint_text(RichText::new("Add a subtask…").color(SUBTLE))
+                                .hint_text(RichText::new("Add a subtask…").color(colors.subtle))
                                 .frame(false)
                                 .margin(Vec2::new(3.0, 6.0)),
                         );
@@ -1128,18 +1140,18 @@ fn subtask_section(ui: &mut egui::Ui, draft: &mut Issue) {
                         let button = ui.add_enabled(
                             enabled,
                             egui::Button::new(RichText::new("Add").size(11.5).color(if enabled {
-                                TEXT
+                                egui::Color32::from_rgb(241, 245, 249)
                             } else {
-                                SUBTLE
+                                colors.subtle
                             }))
                             .fill(if enabled {
-                                super::PRIMARY
+                                colors.primary
                             } else {
-                                mix(BG, TEXT, 0.04)
+                                mix(colors.bg, colors.text, 0.04)
                             })
                             .stroke(Stroke::new(
                                 1.0_f32,
-                                if enabled { super::PRIMARY } else { BORDER },
+                                if enabled { colors.primary } else { colors.border },
                             ))
                             .corner_radius(6)
                             .min_size(Vec2::new(44.0, 30.0)),

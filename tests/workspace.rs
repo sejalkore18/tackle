@@ -25,6 +25,85 @@ fn issue(project_id: u64, title: &str) -> Issue {
 }
 
 #[test]
+fn permanent_workspace_purge_removes_history_and_pictures_without_copying_other_workspaces() {
+    let dir = std::env::temp_dir().join(format!("tackle-purge-history-{}", std::process::id()));
+    let repo = Repository::new(dir.join("workspace.json"));
+    let mut state = Workspace::demo();
+    let deleted = state.teamspaces[0].id;
+    state.issues[0]
+        .pictures
+        .push(tackle::pictures::Picture::from_rgba(1, 1, &[1, 2, 3, 255]).unwrap());
+    let keep = state.add_teamspace("Keep").unwrap();
+    state
+        .add_project(keep, "Unrelated", "KEEP", "Preserved", 0)
+        .unwrap();
+    repo.save(&state).unwrap();
+    let mixed_backup = repo.save_with_backup(&state).unwrap();
+    let mut only_deleted = state.clone();
+    only_deleted.delete_teamspace(keep).unwrap();
+    let historical = dir.join("backups/workspace-before-delete-old.json");
+    Repository::new(&historical).save(&only_deleted).unwrap();
+    let before = std::fs::read(&repo.path).unwrap();
+    let plan = repo.prepare_purge_teamspace(deleted).unwrap();
+    assert_eq!(std::fs::read(&repo.path).unwrap(), before);
+    plan.commit().unwrap();
+    let mut expected = state;
+    expected.delete_teamspace(deleted).unwrap();
+    assert_eq!(
+        serde_json::to_value(repo.load().unwrap().unwrap()).unwrap(),
+        serde_json::to_value(&expected).unwrap()
+    );
+    assert_eq!(
+        serde_json::to_value(Repository::new(mixed_backup).load().unwrap().unwrap()).unwrap(),
+        serde_json::to_value(expected).unwrap()
+    );
+    assert!(!historical.exists());
+    assert_eq!(std::fs::read_dir(dir.join("backups")).unwrap().count(), 1);
+    assert!(!std::fs::read_dir(&dir).unwrap().any(|entry| {
+        entry
+            .unwrap()
+            .file_name()
+            .to_string_lossy()
+            .starts_with(".tackle-purge-")
+    }));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn permanent_purge_preserves_malformed_history_and_concurrent_edits() {
+    let dir = std::env::temp_dir().join(format!("tackle-purge-failure-{}", std::process::id()));
+    let repo = Repository::new(dir.join("workspace.json"));
+    let state = Workspace::demo();
+    repo.save(&state).unwrap();
+    std::fs::create_dir_all(dir.join("backups")).unwrap();
+    let broken = dir.join("backups/workspace-before-delete-broken.json");
+    std::fs::write(&broken, "malformed backup").unwrap();
+    let original = std::fs::read(&repo.path).unwrap();
+    assert!(
+        repo.prepare_purge_teamspace(state.teamspaces[0].id)
+            .is_err()
+    );
+    assert_eq!(std::fs::read(&repo.path).unwrap(), original);
+    assert_eq!(
+        std::fs::read_to_string(&broken).unwrap(),
+        "malformed backup"
+    );
+    std::fs::remove_file(&broken).unwrap();
+    let purge = repo
+        .prepare_purge_teamspace(state.teamspaces[0].id)
+        .unwrap();
+    let mut edited = state;
+    edited.add_teamspace("Saved elsewhere").unwrap();
+    repo.save(&edited).unwrap();
+    assert!(purge.commit().is_err());
+    assert_eq!(
+        serde_json::to_value(repo.load().unwrap().unwrap()).unwrap(),
+        serde_json::to_value(edited).unwrap()
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn editing_project_details_preserves_identity_issues_and_numbering() {
     let mut state = Workspace::demo();
     let original = state.projects[0].clone();

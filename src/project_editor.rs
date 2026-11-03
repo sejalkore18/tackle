@@ -1,5 +1,4 @@
 use super::{
-    BG, BORDER, CARD, COLORS, MUTED, TEXT,
     design::{self, Icon, icon_button, mix, pill},
     primary, project_mark,
 };
@@ -24,6 +23,7 @@ pub struct ProjectEditor<'a> {
 
 impl ProjectEditor<'_> {
     pub fn show(self, ui: &mut egui::Ui) -> Actions {
+        let colors = crate::theme::palette(ui.ctx());
         let mut actions = Actions::default();
         ui.set_width(660.0);
         ui.spacing_mut().item_spacing = Vec2::ZERO;
@@ -32,7 +32,11 @@ impl ProjectEditor<'_> {
             .show(ui, |ui| {
                 ui.set_width(612.0);
                 ui.horizontal(|ui| {
-                    project_mark(ui, COLORS[*self.color % COLORS.len()], 36.0);
+                    project_mark(
+                        ui,
+                        colors.categories[*self.color % colors.categories.len()],
+                        36.0,
+                    );
                     ui.add_space(12.0);
                     ui.allocate_ui_with_layout(
                         Vec2::new(450.0, 40.0),
@@ -49,7 +53,7 @@ impl ProjectEditor<'_> {
                                         self.workspace_name
                                     ))
                                     .size(10.5)
-                                    .color(MUTED),
+                                    .color(colors.muted),
                                 )
                                 .truncate(),
                             )
@@ -80,7 +84,7 @@ impl ProjectEditor<'_> {
                             egui::TextEdit::singleline(self.name)
                                 .id(Id::new("project_name"))
                                 .font(FontId::proportional(12.0))
-                                .hint_text(RichText::new("e.g. Platform").color(MUTED))
+                                .hint_text(RichText::new("e.g. Platform").color(colors.muted))
                                 .margin(Vec2::new(11.0, 10.0)),
                         )
                         .changed()
@@ -98,7 +102,7 @@ impl ProjectEditor<'_> {
                                     .id(Id::new("project_key"))
                                     .font(FontId::monospace(12.0))
                                     .char_limit(8)
-                                    .hint_text(RichText::new("PRJ").color(MUTED))
+                                    .hint_text(RichText::new("PRJ").color(colors.muted))
                                     .margin(Vec2::new(11.0, 10.0)),
                             )
                             .changed()
@@ -111,12 +115,12 @@ impl ProjectEditor<'_> {
                             ui.label(
                                 RichText::new("Used in every issue ID")
                                     .size(10.0)
-                                    .color(MUTED),
+                                    .color(colors.muted),
                             );
                             ui.label(
                                 RichText::new("1–8 letters or numbers")
                                     .size(9.0)
-                                    .color(MUTED),
+                                    .color(colors.muted),
                             );
                         });
                     });
@@ -124,12 +128,12 @@ impl ProjectEditor<'_> {
                     ui.horizontal(|ui| {
                         heading(ui, "Description");
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            ui.label(RichText::new("Optional").size(9.0).color(MUTED));
+                            ui.label(RichText::new("Optional").size(9.0).color(colors.muted));
                         });
                     });
                     Frame::new()
-                        .fill(mix(CARD, BG, 0.65))
-                        .stroke(Stroke::new(1.0_f32, BORDER))
+                        .fill(mix(colors.card, colors.bg, 0.65))
+                        .stroke(Stroke::new(1.0_f32, colors.border))
                         .corner_radius(8)
                         .inner_margin(11)
                         .show(ui, |ui| {
@@ -151,7 +155,7 @@ impl ProjectEditor<'_> {
                                                 RichText::new(
                                                     "What is this project working toward?",
                                                 )
-                                                .color(MUTED),
+                                                .color(colors.muted),
                                             ),
                                     );
                                 });
@@ -159,7 +163,7 @@ impl ProjectEditor<'_> {
                 });
             });
             Frame::new()
-                .fill(mix(BG, CARD, 0.45))
+                .fill(mix(colors.bg, colors.card, 0.45))
                 .inner_margin(Margin::symmetric(20, 24))
                 .show(ui, |ui| {
                     ui.vertical(|ui| {
@@ -171,7 +175,7 @@ impl ProjectEditor<'_> {
                         ui.add_space(4.0);
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing.x = 8.0;
-                            for (index, color) in COLORS.iter().enumerate() {
+                            for (index, color) in colors.categories.iter().enumerate() {
                                 let (rect, _) =
                                     ui.allocate_exact_size(Vec2::splat(25.0), egui::Sense::hover());
                                 let response = ui.interact(
@@ -187,7 +191,7 @@ impl ProjectEditor<'_> {
                                         11.5,
                                         Stroke::new(
                                             if selected { 1.5_f32 } else { 1.0_f32 },
-                                            if selected { TEXT } else { MUTED },
+                                            if selected { colors.text } else { colors.muted },
                                         ),
                                     );
                                 }
@@ -195,11 +199,11 @@ impl ProjectEditor<'_> {
                                     let c = rect.center();
                                     ui.painter().line_segment(
                                         [c + Vec2::new(-3.5, 0.0), c + Vec2::new(-1.0, 2.5)],
-                                        Stroke::new(1.5_f32, BG),
+                                        Stroke::new(1.5_f32, colors.bg),
                                     );
                                     ui.painter().line_segment(
                                         [c + Vec2::new(-1.0, 2.5), c + Vec2::new(4.0, -2.5)],
-                                        Stroke::new(1.5_f32, BG),
+                                        Stroke::new(1.5_f32, colors.bg),
                                     );
                                 }
                                 let label =
@@ -226,18 +230,18 @@ impl ProjectEditor<'_> {
                             RichText::new("PROJECT PREVIEW")
                                 .monospace()
                                 .size(9.0)
-                                .color(MUTED),
+                                .color(colors.muted),
                         );
                         ui.add_space(4.0);
-                        let color = COLORS[*self.color % COLORS.len()];
+                        let color = colors.categories[*self.color % colors.categories.len()];
                         let key = if self.key.trim().is_empty() {
                             "PRJ".into()
                         } else {
                             self.key.trim().to_ascii_uppercase()
                         };
                         Frame::new()
-                            .fill(CARD)
-                            .stroke(Stroke::new(1.0_f32, mix(BORDER, color, 0.28)))
+                            .fill(colors.card)
+                            .stroke(Stroke::new(1.0_f32, mix(colors.border, color, 0.28)))
                             .corner_radius(10)
                             .inner_margin(16)
                             .show(ui, |ui| {
@@ -245,7 +249,7 @@ impl ProjectEditor<'_> {
                                 ui.horizontal(|ui| {
                                     project_mark(ui, color, 32.0);
                                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                        pill(ui, &key, color, mix(CARD, color, 0.12));
+                                        pill(ui, &key, color, mix(colors.card, color, 0.12));
                                     });
                                 });
                                 ui.add_space(8.0);
@@ -258,9 +262,9 @@ impl ProjectEditor<'_> {
                                     },
                                     design::semibold(15.0),
                                     if self.name.trim().is_empty() {
-                                        MUTED
+                                        colors.muted
                                     } else {
-                                        TEXT
+                                        colors.text
                                     },
                                     2,
                                 );
@@ -272,7 +276,7 @@ impl ProjectEditor<'_> {
                                         self.description.trim()
                                     },
                                     FontId::proportional(10.5),
-                                    MUTED,
+                                    colors.muted,
                                     3,
                                 );
                                 ui.add_space(8.0);
@@ -282,11 +286,21 @@ impl ProjectEditor<'_> {
                                     RichText::new("ISSUE IDS")
                                         .monospace()
                                         .size(8.0)
-                                        .color(MUTED),
+                                        .color(colors.muted),
                                 );
                                 ui.horizontal(|ui| {
-                                    pill(ui, &format!("{key}-1"), MUTED, mix(BG, TEXT, 0.025));
-                                    pill(ui, &format!("{key}-2"), MUTED, mix(BG, TEXT, 0.025));
+                                    pill(
+                                        ui,
+                                        &format!("{key}-1"),
+                                        colors.muted,
+                                        mix(colors.bg, colors.text, 0.025),
+                                    );
+                                    pill(
+                                        ui,
+                                        &format!("{key}-2"),
+                                        colors.muted,
+                                        mix(colors.bg, colors.text, 0.025),
+                                    );
                                 });
                             });
                     });
@@ -294,14 +308,14 @@ impl ProjectEditor<'_> {
         });
         if !self.error.is_empty() {
             Frame::new()
-                .fill(mix(CARD, Color32::LIGHT_RED, 0.08))
+                .fill(mix(colors.card, ui.visuals().error_fg_color, 0.08))
                 .inner_margin(Margin::symmetric(24, 10))
                 .show(ui, |ui| {
                     ui.set_width(612.0);
                     ui.label(
                         RichText::new(self.error)
                             .size(11.0)
-                            .color(Color32::LIGHT_RED),
+                            .color(ui.visuals().error_fg_color),
                     );
                 });
         }
@@ -312,7 +326,11 @@ impl ProjectEditor<'_> {
                 ui.set_width(612.0);
                 ui.spacing_mut().item_spacing.x = 8.0;
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new("Saved on this Mac").size(10.0).color(MUTED));
+                    ui.label(
+                        RichText::new("Saved on this Mac")
+                            .size(10.0)
+                            .color(colors.muted),
+                    );
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if primary(ui, "Create project").clicked() {
                             actions.save = true;
@@ -324,7 +342,7 @@ impl ProjectEditor<'_> {
                             actions.close = true;
                         }
                         ui.add_space(4.0);
-                        design::mono_pill(ui, "⌘↵", MUTED);
+                        design::mono_pill(ui, "⌘↵", colors.muted);
                     });
                 });
             });
@@ -338,6 +356,7 @@ pub fn edit_details(
     description: &mut String,
     error: &str,
 ) -> Actions {
+    let colors = crate::theme::palette(ui.ctx());
     let mut actions = Actions::default();
     ui.set_width(560.0);
     ui.spacing_mut().item_spacing = Vec2::ZERO;
@@ -352,7 +371,7 @@ pub fn edit_details(
                     ui.label(
                         RichText::new("Update the project name and description.")
                             .size(10.5)
-                            .color(MUTED),
+                            .color(colors.muted),
                     );
                 });
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -370,19 +389,19 @@ pub fn edit_details(
             egui::TextEdit::singleline(name)
                 .id(Id::new("project_name"))
                 .font(FontId::proportional(12.0))
-                .hint_text(RichText::new("Project name").color(MUTED))
+                .hint_text(RichText::new("Project name").color(colors.muted))
                 .margin(Vec2::new(11.0, 10.0)),
         );
         ui.add_space(9.0);
         ui.horizontal(|ui| {
             heading(ui, "Description");
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                ui.label(RichText::new("Optional").size(9.0).color(MUTED));
+                ui.label(RichText::new("Optional").size(9.0).color(colors.muted));
             });
         });
         Frame::new()
-            .fill(mix(CARD, BG, 0.65))
-            .stroke(Stroke::new(1.0_f32, BORDER))
+            .fill(mix(colors.card, colors.bg, 0.65))
+            .stroke(Stroke::new(1.0_f32, colors.border))
             .corner_radius(8)
             .inner_margin(11)
             .show(ui, |ui| {
@@ -402,14 +421,19 @@ pub fn edit_details(
                                 .margin(Vec2::ZERO)
                                 .hint_text(
                                     RichText::new("What is this project working toward?")
-                                        .color(MUTED),
+                                        .color(colors.muted),
                                 ),
                         );
                     });
             });
         if !error.is_empty() {
             ui.add(
-                egui::Label::new(RichText::new(error).size(11.0).color(Color32::LIGHT_RED)).wrap(),
+                egui::Label::new(
+                    RichText::new(error)
+                        .size(11.0)
+                        .color(ui.visuals().error_fg_color),
+                )
+                .wrap(),
             );
         }
     });
@@ -420,7 +444,7 @@ pub fn edit_details(
             ui.set_width(512.0);
             ui.spacing_mut().item_spacing.x = 8.0;
             ui.horizontal(|ui| {
-                design::mono_pill(ui, "⌘↵", MUTED);
+                design::mono_pill(ui, "⌘↵", colors.muted);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     let save = primary(ui, "Save changes");
                     ui.interact(
@@ -459,14 +483,20 @@ fn generated_key(name: &str) -> String {
 }
 
 fn heading(ui: &mut egui::Ui, text: &str) {
-    ui.label(RichText::new(text).font(design::medium(11.0)).color(TEXT));
+    let colors = crate::theme::palette(ui.ctx());
+    ui.label(
+        RichText::new(text)
+            .font(design::medium(11.0))
+            .color(colors.text),
+    );
 }
 
 fn rule(ui: &mut egui::Ui) {
+    let colors = crate::theme::palette(ui.ctx());
     let (rect, _) =
         ui.allocate_exact_size(Vec2::new(ui.available_width(), 1.0), egui::Sense::hover());
     ui.painter().line_segment(
         [rect.left_center(), rect.right_center()],
-        Stroke::new(1.0_f32, BORDER),
+        Stroke::new(1.0_f32, colors.border),
     );
 }

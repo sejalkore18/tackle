@@ -1,7 +1,4 @@
-use super::{
-    BG, BORDER, CARD, MUTED,
-    design::{Icon, icon_button, mix},
-};
+use super::design::{Icon, icon_button, mix};
 use eframe::egui::{self, FontId, Frame, Id, RichText, Stroke, Vec2};
 use std::{
     collections::HashMap,
@@ -188,6 +185,7 @@ impl Editor {
         })
     }
     pub fn mode_switch(&mut self, ui: &mut egui::Ui) {
+        let colors = crate::theme::palette(ui.ctx());
         for (label, preview, id) in [
             ("Write", false, "issue_description_write"),
             ("Preview", true, "issue_description_preview"),
@@ -200,7 +198,7 @@ impl Editor {
                 ui.painter().rect_filled(
                     rect,
                     5,
-                    mix(BG, super::TEXT, if active { 0.08 } else { 0.04 }),
+                    mix(colors.bg, colors.text, if active { 0.08 } else { 0.04 }),
                 );
             }
             ui.painter().text(
@@ -208,7 +206,7 @@ impl Editor {
                 egui::Align2::CENTER_CENTER,
                 label,
                 FontId::proportional(10.5),
-                if active { super::TEXT } else { MUTED },
+                if active { colors.text } else { colors.muted },
             );
             response.widget_info(|| {
                 egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, active, label)
@@ -223,6 +221,7 @@ impl Editor {
         }
     }
     pub fn paste_button(&mut self, ui: &mut egui::Ui) {
+        let colors = crate::theme::palette(ui.ctx());
         let (_, rect) = ui.allocate_space(Vec2::new(104.0, 28.0));
         let response = ui.interact(
             rect,
@@ -230,7 +229,7 @@ impl Editor {
             egui::Sense::click(),
         );
         if response.hovered() || response.has_focus() {
-            ui.painter().rect_filled(rect, 5, CARD);
+            ui.painter().rect_filled(rect, 5, colors.card);
         }
         super::design::draw(
             ui.painter(),
@@ -239,7 +238,7 @@ impl Editor {
                 Vec2::splat(14.0),
             ),
             Icon::Image,
-            super::ACCENT,
+            colors.accent,
         );
         ui.painter().text(
             rect.left_center() + Vec2::new(28.0, 0.0),
@@ -247,9 +246,9 @@ impl Editor {
             "Paste image",
             FontId::proportional(11.0),
             if response.hovered() {
-                super::TEXT
+                colors.text
             } else {
-                MUTED
+                colors.muted
             },
         );
         super::keyboard::focus(ui, &response);
@@ -289,6 +288,7 @@ impl Editor {
         self.preview.is_some()
     }
     pub fn show_preview(&mut self, ctx: &egui::Context) -> bool {
+        let colors = crate::theme::palette(ctx);
         let Some((texture, picture, number)) = self.preview.clone() else {
             return false;
         };
@@ -307,8 +307,8 @@ impl Editor {
             .backdrop_color(egui::Color32::from_black_alpha(190))
             .frame(
                 Frame::new()
-                    .fill(CARD)
-                    .stroke(Stroke::new(1.0_f32, BORDER))
+                    .fill(colors.card)
+                    .stroke(Stroke::new(1.0_f32, colors.border))
                     .corner_radius(10)
                     .inner_margin(18),
             )
@@ -318,7 +318,7 @@ impl Editor {
                     ui.label(
                         RichText::new(format!("Picture {number}"))
                             .size(11.0)
-                            .color(MUTED),
+                            .color(colors.muted),
                     );
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if icon_button(ui, Icon::Close, "Close picture · Escape").clicked() {
@@ -342,7 +342,7 @@ impl Editor {
                     });
                 });
                 if !self.copy_error.is_empty() {
-                    ui.colored_label(egui::Color32::LIGHT_RED, &self.copy_error);
+                    ui.colored_label(ui.visuals().error_fg_color, &self.copy_error);
                 }
                 if self.recently_copied(&picture.id) {
                     ctx.request_repaint_after(std::time::Duration::from_secs(2));
@@ -360,12 +360,13 @@ impl Editor {
         true
     }
     pub fn description(&mut self, ui: &mut egui::Ui, draft: &mut Issue) {
+        let colors = crate::theme::palette(ui.ctx());
         let count = draft.pictures.len();
         self.apply_pending(draft);
         let pasted = draft.pictures.len() > count;
         Frame::new()
-            .fill(mix(CARD, BG, 0.6))
-            .stroke(Stroke::new(1.0_f32, BORDER))
+            .fill(mix(colors.card, colors.bg, 0.6))
+            .stroke(Stroke::new(1.0_f32, colors.border))
             .corner_radius(egui::CornerRadius {
                 nw: 0,
                 ne: 0,
@@ -393,7 +394,7 @@ impl Editor {
                             // egui 0.33 leaves the last glyph of intermediate selected
                             // rows in the normal text color. Keep both colors identical so
                             // the selection background is the consistent visual cue.
-                            ui.visuals_mut().selection.stroke.color = super::TEXT;
+                            ui.visuals_mut().selection.stroke.color = colors.text;
                             ui.add(
                                 egui::TextEdit::multiline(&mut draft.description)
                                     .lock_focus(false)
@@ -405,7 +406,7 @@ impl Editor {
                                         RichText::new(
                                             "Add context, technical notes, or paste a picture...",
                                         )
-                                        .color(super::SUBTLE),
+                                        .color(colors.subtle),
                                     )
                                     .frame(false)
                                     .margin(Vec2::ZERO),
@@ -420,11 +421,11 @@ impl Editor {
                             ui.spacing_mut().item_spacing = Vec2::new(8.0, 8.0);
                             for (index, picture) in draft.pictures.iter().enumerate() {
                                 let (_, tile) = ui.allocate_space(Vec2::new(132.0, 96.0));
-                                ui.painter().rect_filled(tile, 7, CARD);
+                                ui.painter().rect_filled(tile, 7, colors.card);
                                 ui.painter().rect_stroke(
                                     tile,
                                     7,
-                                    Stroke::new(1.0_f32, BORDER),
+                                    Stroke::new(1.0_f32, colors.border),
                                     egui::StrokeKind::Inside,
                                 );
                                 let texture =
@@ -459,7 +460,7 @@ impl Editor {
                                             egui::Align2::CENTER_CENTER,
                                             "Preview unavailable",
                                             FontId::proportional(9.0),
-                                            MUTED,
+                                            colors.muted,
                                         );
                                         ui.interact(
                                             tile,
@@ -538,7 +539,7 @@ impl Editor {
                                     copy_rect.shrink(4.0),
                                     Icon::Copy,
                                     if copy_button.hovered() || over_copy {
-                                        super::TEXT
+                                        colors.text
                                     } else {
                                         egui::Color32::from_gray(210)
                                     },
@@ -578,7 +579,7 @@ impl Editor {
                                         close_rect.shrink(4.0),
                                         Icon::Close,
                                         if close.hovered() || over_close {
-                                            super::TEXT
+                                            colors.text
                                         } else {
                                             egui::Color32::from_gray(210)
                                         },
@@ -611,14 +612,14 @@ impl Editor {
                             self.error.clear();
                         }
                         if !self.copy_error.is_empty() {
-                            ui.colored_label(egui::Color32::LIGHT_RED, &self.copy_error);
+                            ui.colored_label(ui.visuals().error_fg_color, &self.copy_error);
                         }
                         if !self.error.is_empty() {
                             ui.add_space(7.0);
                             ui.label(
                                 RichText::new(&self.error)
                                     .size(10.0)
-                                    .color(egui::Color32::LIGHT_RED),
+                                    .color(ui.visuals().error_fg_color),
                             );
                         }
                     });
@@ -635,9 +636,9 @@ impl Editor {
                         })
                         .size(9.0)
                         .color(if copied {
-                            super::COLORS[1]
+                            colors.categories[1]
                         } else {
-                            MUTED
+                            colors.muted
                         }),
                     );
                     if copied {

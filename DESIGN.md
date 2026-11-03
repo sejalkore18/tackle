@@ -12,9 +12,12 @@ omit that adjustment. Display scale and zoom affect the final rasterization.
 ## 1. Design direction
 
 Tackle is a focused desktop workspace for organizing issues. Its aesthetic is a
-dense, quiet, obsidian interface: near-black blue-tinted surfaces, fine borders,
-soft elevation, clear typography, and sparing violet accents. The layout is
-inspired by Linear, with native macOS window behavior and an offline-first workflow.
+dense, quiet interface with Dark and Light appearance options. Dark uses near-black
+blue-tinted surfaces; Light keeps that blue-black character with lifted blacks
+and brighter metadata. Both use
+fine borders, soft elevation, clear typography, and sparing violet accents. The
+layout is inspired by Linear, with native macOS window behavior and an offline-first
+workflow.
 
 Use these principles when deciding how a new feature should look:
 
@@ -42,12 +45,13 @@ avatar gradient and drag glows are localized effects, not general panel styles.
 
 The implementation uses immediate-mode `eframe`/`egui`, with reusable painted
 primitives and feature-specific components. It is not a CSS theme or a retained
-widget hierarchy. Names in the tables refer to real Rust constants/functions;
+widget hierarchy. Names in the tables refer to Rust functions and palette roles;
 additional surface descriptions are documentation labels, not new code tokens.
 
 | Concern | Authoritative implementation |
 | --- | --- |
-| Core colors, global style, fonts, app shell, status/label mapping | [src/main.rs](src/main.rs), especially `configure`, `status_color`, `priority_color`, `label_color` |
+| Theme palettes and appearance persistence | [src/theme.rs](src/theme.rs), especially `Theme::palette`, `apply`, `Appearance` |
+| Global style, fonts, app shell, status/label mapping | [src/main.rs](src/main.rs), especially `configure`, `status_color`, `priority_color`, `label_color` |
 | Icons, text weights, buttons, chips, tabs, dropdown styling | [src/design.rs](src/design.rs) |
 | Timing, easing, hover and drag poses | [src/motion.rs](src/motion.rs) |
 | Board wells, placement feedback, scrolling and drag state | [src/board.rs](src/board.rs) |
@@ -57,6 +61,7 @@ additional surface descriptions are documentation labels, not new code tokens.
 | Description formatting, attachments and Markdown | [src/description_toolbar.rs](src/description_toolbar.rs), [src/description_images.rs](src/description_images.rs), [src/markdown_preview.rs](src/markdown_preview.rs) |
 | Workspace navigation and creation | [src/workspace_switcher.rs](src/workspace_switcher.rs), [src/teamspace_editor.rs](src/teamspace_editor.rs), [src/project_editor.rs](src/project_editor.rs) |
 | Settings and destructive confirmations | [src/settings.rs](src/settings.rs) |
+| Local welcome and sign-in form | [src/sign_in.rs](src/sign_in.rs) |
 | Native titlebar integration | [src/window_chrome.rs](src/window_chrome.rs) |
 
 ### Component and state patterns
@@ -83,7 +88,33 @@ do not use an old screenshot as justification for silently redesigning the UI.
 
 ## 3. Color palette
 
+### Theme selection
+
+Settings → Appearance provides Dark and Light buttons in one row.
+Reserve 156 points for the 148-point picker and its gap so both choices fit
+beside the caption at the minimum window size. A selected button has a violet
+outline; all options support Tab and Return/Space with the shared focus
+indicator. Selection applies immediately after a successful atomic save to the
+installation's `appearance.json`, alongside the base repository. Dark remains the
+default. The choice survives restarts, workspace/account switching, and logout;
+it is not synced or stored in workspace records. Invalid/unsupported appearance
+files remain preserved and block preference writes until resolved. Previously
+saved retired theme names load as Dark without rewriting the file; selecting
+Light saves through the normal preference commit path. The renamed palette keeps
+its `sejal` preference identifier and widget IDs, preserving existing selections
+and distinguishing it from the retired pale theme's `light` identifier.
+
+Rendering obtains its `Palette` from the current egui context using
+`theme::palette`; helpers without a UI receive the palette explicitly. Keep
+palette state per context and preserve IDs, geometry, typography, and motion
+across appearances. Use theme tokens for custom painting, dropdowns, editors,
+Markdown, errors, and native app content. White primary-action text and image
+pixels retain their original colors.
+
 ### Core tokens
+
+The historical uppercase token names below describe Dark's palette fields
+(`BG` → `Palette::bg`, etc.). Values are defined in `theme.rs`.
 
 | Rust token | Hex | RGB | Existing role |
 | --- | --- | --- | --- |
@@ -102,9 +133,29 @@ a substitute for primary labels or actionable error text. This palette documents
 existing values; it is not a claim that every combination has a verified contrast
 rating. Check contrast and legibility when adding new pairings.
 
+### Light palette
+
+Light stays close to Dark's blue-black palette while lifting the darkest surfaces
+and increasing secondary/tertiary text contrast. Use `bg #11131A`,
+`sidebar #0F1117`, `card #1B1F2B`, `border #2E3443`, `text #F1F5F9`,
+`muted #BAC6D8`, `subtle #9EADC4`, and `accent #98A1FF`.
+Board wells use `#151822`, modals `#181B25`, headers `#141720`, recessed controls
+`#101219`, and progress tracks `#0F1118`. Hover and active fills are `#232837`
+and `#2B2F43`; card hover uses `#202534`. Text selection retains Dark's
+`#3B3658` fill. Primary actions use white text on `#635FD8`, with `#6C67E0`
+hover and `#5753C7` pressed fills. Filled accent checkboxes use `#11131A`
+checkmarks for contrast.
+
+Reuse Dark's typography, motion, geometry, shadows, errors, and categorical hues;
+category index 0 uses Light's accent. Saved project color indexes remain stable.
+The shared contrast tests require at least 4.5:1 for text, semantic chips, and
+primary-action states, and at least 3:1 for filled checkbox checkmarks. Verify
+that Light's canvas, sidebar, wells, and cards remain lighter than Dark.
+
 ### Shared categorical/project palette
 
-`COLORS` is ordered and project colors are selected with `COLORS[color % 6]`.
+`Palette::categories` is ordered and project colors are selected with
+`categories[color % 6]`.
 Preserve its ordering: existing saved projects store the color index.
 
 | Index | Hex | RGB | Existing association |
@@ -158,7 +209,7 @@ These are existing component-specific values, not replacements for core tokens.
 | Primary action hover/focus | `#7A77F2` | `primary()` button |
 | Primary action pressed | `#5753D2` | `primary()` button |
 | Primary action text | `#FFFFFF` | Filled primary action only |
-| Modal scrim | RGBA 3, 4, 8, 242 | Shared modal backdrop; alpha is on a 0–255 scale |
+| Modal scrim | RGBA 3, 4, 8, 180 | Shared modal backdrop; keeps the board faintly visible; alpha is on a 0–255 scale |
 | Persistent storage-error banner | `#44252A` | App-level error surface |
 | Settings destructive emphasis | `#E17382` | Deletion labels and destructive accents |
 | Settings delete action fill | `#A63E4E` | Confirmed destructive action |
@@ -250,9 +301,15 @@ and description content where their existing components do.
 - Initial native viewport: 1280 × 800; minimum: 1000 × 600. These are viewport
   settings, distinct from logical layout dimensions after zoom.
 - Sidebar width: 244. Keep workspace switching and creation actions at the top,
-  navigation/projects in the middle, and personal workspace/settings at the bottom.
+  navigation/projects in the middle, and account identity/settings at the bottom.
+  Show the signed-in username on one line, vertically centered beside its avatar,
+  with its uppercase initial in the avatar and no subtitle. Truncate
+  long usernames with a full-name tooltip, reserving room for the Settings button.
+  Leave 16 points between the workspace selector and the New issue/search row.
 - Shared header height: 48. Sidebar and main-content header baselines/borders align.
-- Toolbar height: 44, with 20-point horizontal inset. It holds view tabs, filters,
+  The main-content header shows workspace/project breadcrumbs. The Projects view
+  also provides the New project action.
+- Toolbar height: 56, with 20-point horizontal inset. It holds view tabs, filters,
   issue count, and search without becoming another page heading.
 - Sidebar navigation rows: 32 high, 5-point radius, 3 × 20 accent selection marker.
 - Board content inset: 20 × 20. List content inset: 24 × 16. Roadmap page inset:
@@ -329,8 +386,9 @@ the draft open. Use shared status symbols, priority bars, and a vector filter ic
 Column panels identify the affected status in their header. Fields form a draft
 until Apply; close/Cancel/Escape/outside click discards the draft.
 
-A 40-point row beneath the toolbar shows every active page and column rule as a
-compact badge. Page values use violet; column values use the status color, with an
+A 48-point row beneath the toolbar, with 10-point vertical padding, shows every
+active page and column rule as a compact badge. Page values use violet; column
+values use the status color, with an
 explicit column-name prefix. Clicking a badge opens its filter editor; its separate
 × action removes only that rule. Column removals save through the app's preference
 commit helper. Long values truncate with full-text tooltips; additional badges
@@ -348,7 +406,7 @@ to the current project or workspace-wide view and shared by Board and List.
 
 ### Buttons and menus
 
-Use `primary()` for the established flat violet primary action, `icon_button()`
+Use `primary()` for the shared flat violet primary action, `icon_button()`
 for compact icon actions, and `design::action_button()` for sidebar actions with
 shortcut badges. Destructive actions use the existing red confirmation treatment.
 Keep labels short and specific: “Create project”, “Save”, “Cancel”, “Paste image”.
@@ -385,11 +443,94 @@ inspector, and footer actions. Keep Write/Preview, formatting controls, image
 thumbnails, and agent-prompt copying within this hierarchy. Formatting restores
 focus to the description and remains undoable. Inline subtask edits stay in the
 issue draft; Enter or clicking away finishes editing the subtask title.
+The description footer shows the Markdown hint, and the row below subtasks shows
+the issue date aligned to the right.
 
 Use the existing offline Markdown renderer. Preserve source text, inline style,
 code, task-list and table behavior. Images retain aspect ratio, wrap into available
 space, and open a larger preview. Copy exports the full-resolution image; the
 thumbnail's display dimensions must not affect saved or copied data.
+
+### Account welcome
+
+Launch opens the remembered account's validated local cache when a saved session
+exists. Otherwise, launch and Settings → Log out open the standalone welcome page
+without the sidebar.
+Use the bundled mark, 24-point semibold heading, and centered 456-point dark card
+with 28-point padding, fine border, and 14-point radius. Username and masked password
+fields are 40 points high. The violet Sign in action enables for nonblank fields.
+Create new user switches to the matching creation form; Back to sign in clears the
+fields. Focus Username on entry and support Tab, Shift-Tab, and Return. Workspace
+shortcuts are inactive here.
+
+Authentication runs on a worker thread. Disable submission and form switching while
+connecting; show Connecting… and inline errors without leaving the page. Only a
+successful MongoDB signup or password verification plus workspace loading opens the app. Duplicate
+usernames, invalid credentials, and database failures keep the form open. Passwords
+are cleared on submission; only salted hashes are saved remotely. Logout clears
+form state and preserves local workspace data. A successful sign-in atomically
+stores only its username in the local session marker. Restoring a session uses the
+account's validated local cache; no password or hash is stored in the marker.
+Explicit sign-in refreshes remote data. Logout must durably clear the marker before
+closing the account; a clear failure remains visible and leaves the account open.
+Invalid session or cache files remain preserved and cannot open an account.
+Each account loads only its linked workspaces; new accounts start empty
+on Settings with the existing Create workspace action. Logout immediately clears
+the visible workspace, drafts, navigation, and filters. A failed remote load keeps
+the welcome screen open without exposing a previous account's data. Local caches
+and saved view preferences are isolated by account.
+
+### Workspace storage
+
+The create-workspace dialog has a draft Storage choice below the name: Local
+(default) and MongoDB. Reuse the appearance picker's compact outlined buttons,
+shared keyboard focus ring, and selected violet border, with 76-point minimum
+button widths and a 6-point gap. A muted description explains the selected mode.
+Cancel discards the choice; Create workspace persists it with the new workspace.
+
+Settings places Workspace storage in a bordered card after Appearance. Keep the
+166-point control region beside wrapped explanatory text at the minimum window
+size. Local has no collaborator section. MongoDB keeps the existing collaborator
+controls; moving to Local is disabled until owner access loads. Selecting MongoDB
+for a Local workspace queues its complete upload. Selecting Local for a MongoDB
+workspace opens the shared destructive modal with typed workspace-name
+confirmation, explicitly explaining permanent cloud deletion for everyone and
+retention of only this computer's current workspace. Disable controls while the
+worker runs; a failed/interrupted move shows pending guidance and can be retried.
+
+### Workspace collaborators
+
+Settings places an Add Collaborators section below the Session card using
+the existing 14-point section heading without a subtitle, bordered card, recessed
+username input, and shared violet primary action. Add 8 points of space below the
+Username label and cap the input width at 320 points, shrinking with the available
+space. Leave 16 points between the field and action; they stay on one row at the
+minimum window size.
+Leave 8 additional points below the input row before sync guidance, errors, or
+success feedback. Align these messages and wrapped lines to the field's left edge.
+Add Collaborators, Manage Projects, and Workspace data each have a full-width 1-point
+`BORDER` divider above their heading, with 44 points of space above the divider
+and 24 points below it.
+Manage Projects has no subtitle.
+Return submits a nonblank username; plain N keeps
+typing in this field. While adding, disable the input/action and show Adding….
+Show missing-user and connection errors inline in the existing error color, and
+successful/already-added feedback in green. Sharing is available after the
+workspace has synced. Switching workspaces or accounts clears this form's draft
+and feedback. The recipient loads the shared workspace at their next sign-in.
+Below the input and feedback, constrain the Workspace access list to the measured
+width of the username input and Add collaborator button row. Leave 28 points
+above its heading without a divider. Trailing controls end at the button's
+right edge. The list shows the immutable
+owner with a right-aligned Owner caption and every collaborator. Only the owner sees
+right-aligned, 25-point trash icon actions beside collaborators, using the shared
+icon button with a username-specific removal tooltip; the owner has no removal
+action. Keep rows 32 points high,
+truncate long usernames with a full-name tooltip, and retain the list on failure.
+Load access automatically on a worker thread without a Refresh action in the header.
+Disable changes while a request is
+pending, show a spinner on the selected row, and update the list after a successful
+save.
 
 ### Feedback and destructive flows
 
@@ -399,8 +540,13 @@ surface and must not imply that a failed change was saved. Clipboard feedback is
 local to the triggering control; the agent-prompt copy confirmation lasts 3 seconds.
 
 Workspace/project deletion includes an impact description, typed-name confirmation,
-Cancel, and the existing disabled/enabled destructive action states. Preserve the
-backup requirement and explicit confirmation. Empty states offer a relevant next
+Cancel, and the existing disabled/enabled destructive action states. Workspace
+deletion is owner-only: clearly state that it permanently deletes the MongoDB
+database for everyone, removes local caches and managed backup contents, creates
+no backup, and cannot be undone. Explain that other devices purge cached copies
+when they reconnect. Show Deleting… and disable the app and confirmation controls
+while the worker runs; keep failures visible and allow retry without claiming
+success. Project deletion retains its complete local backup. Empty states offer a relevant next
 action and retain enough context to distinguish “no data” from “no filter matches”.
 
 ## 7. Elevation, iconography and motion
@@ -414,8 +560,8 @@ action and retain enough context to distinguish “no data” from “no filter 
 | Roadmap project card | (0, 2), 6, 32/255 |
 | Board issue card, resting → hovered | Y offset 4 → 14; blur 12 → 28; alpha 140 → 190/255 |
 
-These shadows have zero spread. Avoid adding a large shadow to every recessed
-panel. Small semantic dots and drop targets use localized glows; they should not
+Dark and Light share these shadows with zero spread. Avoid adding a
+large shadow to every recessed panel. Small semantic dots and drop targets use localized glows; they should not
 turn into neon panel outlines.
 
 ### Iconography and branding

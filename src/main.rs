@@ -1,10 +1,12 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use eframe::egui::{
-    self, Align, Align2, Color32, CornerRadius, FontId, Frame, Id, Layout, Margin, RichText,
-    Stroke, Vec2,
+    self, Align, Align2, Color32, FontId, Frame, Id, Layout, Margin, RichText, Stroke, Vec2,
 };
+mod account_loading;
+mod auth;
 mod board;
+mod collaborators;
 mod description_images;
 mod description_toolbar;
 mod design;
@@ -18,40 +20,36 @@ mod markdown_preview;
 mod motion;
 mod project_editor;
 mod project_overview;
+mod session;
 mod settings;
+mod sign_in;
 mod teamspace_editor;
+mod theme;
 #[cfg(target_os = "macos")]
 mod window_chrome;
+mod workspace_access;
+mod workspace_accounts;
+mod workspace_database;
+mod workspace_deletion;
+mod workspace_identity;
+mod workspace_lifecycle;
+mod workspace_members;
+mod workspace_storage;
 mod workspace_switcher;
 use design::{Icon, icon, icon_button, mix, pill};
+use workspace_accounts::Storage;
 
 use tackle::{
     model::{Issue, IssueFilter, Priority, Status, Workspace},
     storage::Repository,
 };
 
-const BG: Color32 = Color32::from_rgb(10, 12, 18);
-const SIDEBAR: Color32 = Color32::from_rgb(8, 9, 14);
-const CARD: Color32 = Color32::from_rgb(18, 21, 32);
-const BORDER: Color32 = Color32::from_rgb(27, 29, 38);
-const TEXT: Color32 = Color32::from_rgb(241, 245, 249);
-const MUTED: Color32 = Color32::from_rgb(148, 163, 184);
-const ACCENT: Color32 = Color32::from_rgb(129, 140, 248);
-const PRIMARY: Color32 = Color32::from_rgb(106, 102, 232);
 const HEADER_HEIGHT: f32 = 48.0;
 const NATIVE_CONTROL_CENTER_Y: f32 = 23.0;
-const SUBTLE: Color32 = Color32::from_rgb(100, 116, 139);
-const COLORS: [Color32; 6] = [
-    ACCENT,
-    Color32::from_rgb(45, 212, 155),
-    Color32::from_rgb(251, 191, 36),
-    Color32::from_rgb(34, 211, 238),
-    Color32::from_rgb(251, 113, 133),
-    Color32::from_rgb(196, 197, 207),
-];
 
 #[derive(Clone, Copy, PartialEq)]
 enum View {
+    SignIn,
     Board,
     Today,
     List,
@@ -84,7 +82,13 @@ enum Dialog {
         confirmation: String,
         focus_name: bool,
     },
+    LocalizeWorkspace {
+        id: u64,
+        confirmation: String,
+        focus_name: bool,
+    },
     Teamspace {
+        storage: Storage,
         name: String,
         focus_name: bool,
     },
@@ -109,12 +113,18 @@ enum Dialog {
 struct Tackle {
     state: Workspace,
     repo: Repository,
+    base_repo: Repository,
+    base_storage_error: Option<String>,
     storage_blocked: bool,
     teamspace: u64,
     project: Option<u64>,
     view: View,
+    sign_in: sign_in::Draft,
+    auth: auth::Service,
+    workspace_accounts: workspace_accounts::Registry,
     search: String,
     filters: IssueFilter,
+    appearance: theme::Appearance,
     column_preferences: filter_preferences::Preferences,
     preferences_blocked: bool,
     sidebar_open: bool,
@@ -127,6 +137,8 @@ struct Tackle {
     board_state: board::State,
     picture_editor: description_images::Editor,
     settings_message: String,
+    collaborators: collaborators::Form,
+    workspace_deletion: workspace_deletion::Service,
     splash_until: Option<std::time::Instant>,
     #[cfg(feature = "snapshots")]
     snapshot_frames: usize,
@@ -136,6 +148,7 @@ impl Tackle {
     fn new(cc: &eframe::CreationContext<'_>) -> Self {
         configure(&cc.egui_ctx);
         let path = Repository::default_path();
+        let base_storage_error = path.as_ref().err().cloned();
         let repo = Repository::new(
             path.as_ref()
                 .cloned()
@@ -143,6 +156,7 @@ impl Tackle {
         );
         let (state, mut error, storage_blocked) = match path {
             Err(e) => (Workspace::empty(), e, true),
+            Ok(_) if !cfg!(feature = "snapshots") => (Workspace::empty(), String::new(), false),
             Ok(_) => match repo.load() {
                 Ok(Some(s)) => (s, String::new(), false),
                 Ok(None) => {
@@ -171,21 +185,44 @@ impl Tackle {
                 (filter_preferences::Preferences::default(), true)
             }
         };
+        let (appearance, appearance_error) = theme::Appearance::load(&repo);
+        if let Some(message) = appearance_error {
+            if !error.is_empty() {
+                error.push('\n');
+            }
+            error.push_str(&message);
+        }
+        theme::apply(&cc.egui_ctx, appearance.selected);
         let teamspace = state.teamspaces.first().map_or(0, |t| t.id);
         let project = state
             .projects
             .iter()
             .find(|p| p.teamspace_id == teamspace)
             .map(|p| p.id);
+        let workspace_accounts = if cfg!(feature = "snapshots") {
+            workspace_accounts::Registry::load(&repo)
+        } else {
+            workspace_accounts::Registry::default()
+        };
         let app = Self {
             state,
+            base_repo: Repository::new(repo.path.clone()),
+            base_storage_error,
             repo,
             storage_blocked,
             teamspace,
             project,
-            view: View::Board,
+            view: if cfg!(feature = "snapshots") {
+                View::Board
+            } else {
+                View::SignIn
+            },
+            sign_in: sign_in::Draft::default(),
+            auth: auth::Service::default(),
+            workspace_accounts,
             search: String::new(),
             filters: IssueFilter::default(),
+            appearance,
             column_preferences,
             preferences_blocked,
             sidebar_open: true,
@@ -198,6 +235,8 @@ impl Tackle {
             board_state: board::State::default(),
             picture_editor: description_images::Editor::new(&cc.egui_ctx),
             settings_message: String::new(),
+            collaborators: collaborators::Form::default(),
+            workspace_deletion: workspace_deletion::Service::default(),
             splash_until: if cfg!(feature = "snapshots") {
                 None
             } else {
@@ -205,6 +244,12 @@ impl Tackle {
             },
             #[cfg(feature = "snapshots")]
             snapshot_frames: 0,
+        };
+        #[cfg(not(feature = "snapshots"))]
+        let app = {
+            let mut app = app;
+            app.restore_session(&cc.egui_ctx);
+            app
         };
         #[cfg(feature = "snapshots")]
         let app = {
@@ -295,6 +340,7 @@ impl Tackle {
                 | Ok("cycle-dropdown")
                 | Ok("estimate-dropdown") => app.new_issue(Status::Backlog),
                 Ok("teamspace") => app.show_dialog(Dialog::Teamspace {
+                    storage: Storage::Local,
                     name: String::new(),
                     focus_name: true,
                 }),
@@ -331,6 +377,35 @@ impl Tackle {
                     {
                         issue.completed_at = Some(chrono::Utc::now().timestamp() - 40 * 86400);
                     }
+                }
+                Ok("empty-account") => {
+                    app.state = Workspace::empty();
+                    app.teamspace = 0;
+                    app.project = None;
+                    app.view = View::Settings;
+                }
+                Ok("sign-in") | Ok("create-user") => app.log_out(&cc.egui_ctx),
+                Ok(scene @ ("storage-mongo" | "storage-local-confirm")) => {
+                    app.view = View::Settings;
+                    app.auth.username = Some("preview".into());
+                    app.workspace_accounts =
+                        workspace_accounts::Registry::preview(app.teamspace, "preview");
+                    app.collaborators = collaborators::Form::preview(app.teamspace, false);
+                    if scene == "storage-local-confirm" {
+                        app.show_dialog(Dialog::LocalizeWorkspace {
+                            id: app.teamspace,
+                            confirmation: String::new(),
+                            focus_name: true,
+                        });
+                    }
+                }
+                Ok(scene @ ("collaborators" | "collaborators-error")) => {
+                    app.view = View::Settings;
+                    app.auth.username = Some("preview".into());
+                    app.workspace_accounts =
+                        workspace_accounts::Registry::preview(app.teamspace, "preview");
+                    app.collaborators =
+                        collaborators::Form::preview(app.teamspace, scene == "collaborators-error");
                 }
                 Ok("settings") => app.view = View::Settings,
                 Ok("delete-project-after-issue") | Ok("delete-workspace-after-issue") => {
@@ -397,13 +472,56 @@ impl Tackle {
         &mut self,
         change: impl FnOnce(&mut Workspace) -> Result<(), String>,
     ) -> Result<(), String> {
+        self.reject_deleted_workspace_edits()?;
+        if self.workspace_deletion.busy() {
+            return Err("Wait for workspace deletion to finish.".into());
+        }
         if self.storage_blocked {
             return Err("Storage is unavailable. Your existing file has been preserved. Fix the data file or folder permissions and restart Tackle.".into());
         }
         let mut next = self.state.clone();
         change(&mut next)?;
+        next.validate()?;
+        self.workspace_accounts
+            .prepare_change(&self.repo, &self.state, &next)?;
         self.repo.save(&next)?;
         self.state = next;
+        Ok(())
+    }
+    fn reject_deleted_workspace_edits(&self) -> Result<(), String> {
+        let deleted = self.base_repo.load_deleted_workspace_ids()?;
+        if self
+            .workspace_accounts
+            .remote_ids()
+            .iter()
+            .any(|id| deleted.contains(id))
+        {
+            return Err("A workspace in this account was permanently deleted. Cleanup will refresh the account; no edits were saved.".into());
+        }
+        Ok(())
+    }
+    fn create_workspace(&mut self, name: &str, storage: Storage) -> Result<(), String> {
+        let username = self
+            .auth
+            .username
+            .clone()
+            .ok_or("Sign in before creating a workspace.")?;
+        // Validate the draft before writing its durable account link; commit still owns the mutation.
+        let mut next = self.state.clone();
+        let id = next.add_teamspace(name)?;
+        if self.storage_blocked {
+            return Err("Storage is unavailable. Your existing file has been preserved.".into());
+        }
+        self.workspace_accounts
+            .prepare(&self.repo, id, &username, storage)?;
+        self.commit(|state| {
+            state.add_teamspace(name)?;
+            Ok(())
+        })?;
+        self.workspace_accounts.retry();
+        self.teamspace = id;
+        self.select_project(None);
+        self.view = View::Projects;
         Ok(())
     }
     fn show_dialog(&mut self, dialog: Dialog) {
@@ -415,6 +533,7 @@ impl Tackle {
     fn new_issue(&mut self, status: Status) {
         if self.teamspace == 0 {
             self.show_dialog(Dialog::Teamspace {
+                storage: Storage::Local,
                 name: String::new(),
                 focus_name: true,
             });
@@ -528,7 +647,12 @@ impl Tackle {
             Status::Backlog
         }
     }
-    fn delete_workspace(&mut self, id: u64, confirmation: &str) -> Result<(), String> {
+    fn delete_workspace(
+        &mut self,
+        id: u64,
+        confirmation: &str,
+        ctx: &egui::Context,
+    ) -> Result<(), String> {
         if self.storage_blocked {
             return Err("Storage is unavailable. The workspace has not been deleted.".into());
         }
@@ -536,30 +660,89 @@ impl Tackle {
             .state
             .teamspaces
             .iter()
-            .find(|t| t.id == id)
+            .find(|team| team.id == id)
             .ok_or("This workspace no longer exists.")?
             .name
             .clone();
         if confirmation.trim() != name {
             return Err("Type the workspace name exactly to confirm deletion.".into());
         }
-        self.commit_with_backup(|state| state.delete_teamspace(id))?;
-        self.teamspace = self.state.teamspaces.first().map_or(0, |t| t.id);
-        self.select_project(
-            self.state
-                .projects
-                .iter()
-                .find(|p| p.teamspace_id == self.teamspace)
-                .map(|p| p.id),
-        );
+        if let Some(request) = self.workspace_deletion.retry_for(id) {
+            return self.workspace_deletion.start(request, ctx);
+        }
+        if self.workspace_accounts.busy() {
+            return Err("Wait for workspace sync to finish, then retry deletion.".into());
+        }
+        if let Some(saved) = self.repo.load()?
+            && serde_json::to_value(&saved).map_err(|e| e.to_string())?
+                != serde_json::to_value(&self.state).map_err(|e| e.to_string())?
+        {
+            return Err("The saved workspace changed in another app instance. Reopen Tackle before deleting it.".into());
+        }
+        let mut next = self.state.clone();
+        next.delete_teamspace(id)?;
+        next.validate()?;
+        self.workspace_deletion.start(
+            workspace_deletion::Request {
+                local_id: id,
+                name,
+                remote: self.workspace_accounts.remote_id(id).map(str::to_owned),
+                actor: self
+                    .auth
+                    .username
+                    .clone()
+                    .ok_or("Sign in before deleting a workspace.")?,
+                base: self.base_repo.path.clone(),
+                current: self.repo.path.clone(),
+            },
+            ctx,
+        )
+    }
+    fn reload_after_workspace_deletion(&mut self, ctx: &egui::Context) -> Result<(), String> {
+        let state = self
+            .repo
+            .load()?
+            .ok_or("The account cache is missing after workspace deletion.")?;
+        let links = workspace_accounts::Registry::read_links(&self.repo)?;
+        let preferences = self
+            .repo
+            .load_view_preferences::<filter_preferences::Preferences>()?
+            .unwrap_or_default();
+        preferences.validate()?;
+        self.state = state;
+        self.workspace_accounts = workspace_accounts::Registry::from_links(links);
+        self.column_preferences = preferences;
+        self.preferences_blocked = false;
+        self.storage_blocked = self.base_storage_error.is_some();
+        if !self
+            .state
+            .teamspaces
+            .iter()
+            .any(|team| team.id == self.teamspace)
+        {
+            self.teamspace = self.state.teamspaces.first().map_or(0, |team| team.id);
+            self.select_project(
+                self.state
+                    .projects
+                    .iter()
+                    .find(|project| project.teamspace_id == self.teamspace)
+                    .map(|project| project.id),
+            );
+        }
+        self.dialog = None;
+        self.dialog_error.clear();
+        self.picture_editor.reset();
+        self.collaborators = collaborators::Form::default();
+        self.board_state = board::State::default();
         self.view = View::Settings;
-        self.settings_message = format!("Deleted “{name}”. A local backup was saved.");
+        ctx.request_repaint();
         Ok(())
     }
     fn commit_with_backup(
         &mut self,
         change: impl FnOnce(&mut Workspace) -> Result<(), String>,
     ) -> Result<(), String> {
+        self.reject_deleted_workspace_edits()?;
         if self.storage_blocked {
             return Err("Storage is unavailable. Nothing has been deleted.".into());
         }
@@ -571,6 +754,9 @@ impl Tackle {
         }
         let mut next = self.state.clone();
         change(&mut next)?;
+        next.validate()?;
+        self.workspace_accounts
+            .prepare_change(&self.repo, &self.state, &next)?;
         self.repo.save_with_backup(&next)?;
         self.state = next;
         Ok(())
@@ -601,14 +787,172 @@ impl Tackle {
         self.settings_message = format!("Deleted project “{name}”. A local backup was saved.");
         Ok(())
     }
+    #[cfg(any(not(feature = "snapshots"), test))]
+    fn restore_session(&mut self, ctx: &egui::Context) {
+        if self.base_storage_error.is_some() {
+            return;
+        }
+        let restored = session::username(&self.base_repo).and_then(|username| {
+            username
+                .map(|username| account_loading::Loaded::cached(&self.base_repo, &username))
+                .transpose()
+        });
+        match restored {
+            Ok(Some(loaded)) => {
+                self.activate_account(loaded);
+                ctx.request_repaint();
+            }
+            Ok(None) => {}
+            Err(error) => self.sign_in.set_error(error),
+        }
+    }
+    fn finish_sign_in(&mut self, loaded: account_loading::Loaded) -> Result<(), String> {
+        session::remember(&self.base_repo, &loaded.username)?;
+        self.activate_account(loaded);
+        Ok(())
+    }
+    fn activate_account(&mut self, loaded: account_loading::Loaded) {
+        self.state = loaded.state;
+        self.repo = loaded.repo;
+        self.auth.username = Some(loaded.username);
+        self.workspace_accounts = loaded.registry;
+        self.column_preferences = loaded.preferences;
+        self.storage_blocked = false;
+        self.preferences_blocked = false;
+        self.teamspace = self.state.teamspaces.first().map_or(0, |team| team.id);
+        self.project = self
+            .state
+            .projects
+            .iter()
+            .find(|project| project.teamspace_id == self.teamspace)
+            .map(|project| project.id);
+        self.search.clear();
+        self.filters = IssueFilter::default();
+        self.focus_search = false;
+        self.board_state = board::State::default();
+        self.picture_editor.reset();
+        self.error.clear();
+        self.settings_message.clear();
+        self.collaborators = collaborators::Form::default();
+        self.sign_in = sign_in::Draft::default();
+        self.view = if self.teamspace == 0 {
+            View::Settings
+        } else {
+            View::Board
+        };
+    }
+    fn log_out(&mut self, ctx: &egui::Context) {
+        if let Err(error) = session::clear(&self.base_repo) {
+            self.error = format!(
+                "Could not log out because the saved sign-in could not be cleared: {error}"
+            );
+            ctx.request_repaint();
+            return;
+        }
+        self.clear_account(ctx);
+    }
+    fn clear_account(&mut self, ctx: &egui::Context) {
+        self.view = View::SignIn;
+        #[cfg(test)]
+        let test_result = self.auth.test_result.clone();
+        #[cfg(test)]
+        let test_state = self.auth.test_state.clone();
+        self.auth = auth::Service::default();
+        #[cfg(test)]
+        {
+            self.auth.test_result = test_result;
+            self.auth.test_state = test_state;
+        }
+        self.state = Workspace::empty();
+        self.teamspace = 0;
+        self.project = None;
+        self.repo = Repository::new(self.base_repo.path.clone());
+        self.workspace_accounts = workspace_accounts::Registry::default();
+        self.workspace_deletion = workspace_deletion::Service::default();
+        self.search.clear();
+        self.filters = IssueFilter::default();
+        self.column_preferences = filter_preferences::Preferences::default();
+        self.storage_blocked = false;
+        self.preferences_blocked = false;
+        self.error.clear();
+        self.sign_in = sign_in::Draft::default();
+        self.dialog = None;
+        self.dialog_error.clear();
+        self.dialog_return_focus = None;
+        self.focus_dialog = false;
+        self.focus_search = false;
+        self.settings_message.clear();
+        self.collaborators = collaborators::Form::default();
+        self.picture_editor.reset();
+        self.board_state.cancel();
+        self.splash_until = None;
+        egui::DragAndDrop::clear_payload(ctx);
+        egui::Popup::close_all(ctx);
+        ctx.memory_mut(|memory| {
+            if let Some(id) = memory.focused() {
+                memory.surrender_focus(id);
+            }
+        });
+        ctx.request_repaint();
+    }
     fn settings(&mut self, ui: &mut egui::Ui) {
+        let workspace_id = self
+            .auth
+            .username
+            .as_deref()
+            .and_then(|username| {
+                self.workspace_accounts
+                    .shareable_id(self.teamspace, username)
+            })
+            .map(str::to_owned);
+        self.collaborators.prepare(
+            self.teamspace,
+            self.auth.username.as_deref().unwrap_or_default(),
+            workspace_id.as_deref(),
+            ui.ctx(),
+        );
+        let storage_control = settings::StorageControl {
+            mode: self.workspace_accounts.storage(self.teamspace),
+            shareable: workspace_id.is_some(),
+            busy: self.workspace_accounts.busy() || self.collaborators.busy(),
+        };
         match settings::show(
             ui,
             &self.state,
             self.teamspace,
             !self.storage_blocked,
             &self.settings_message,
+            &mut self.collaborators,
+            storage_control,
         ) {
+            Some(settings::Action::Storage(Storage::Local)) => {
+                self.show_dialog(Dialog::LocalizeWorkspace {
+                    id: self.teamspace,
+                    confirmation: String::new(),
+                    focus_name: true,
+                })
+            }
+            Some(settings::Action::Storage(Storage::Mongo)) => {
+                if let Err(error) = self.enable_workspace_sync() {
+                    self.error = error;
+                }
+            }
+            Some(settings::Action::Storage(Storage::MovingToLocal)) => {}
+            Some(settings::Action::Collaborators(action)) => {
+                if let (Some(username), Some(workspace_id)) =
+                    (self.auth.username.clone(), workspace_id)
+                {
+                    self.collaborators
+                        .start(action, username, workspace_id, ui.ctx());
+                }
+            }
+            Some(settings::Action::Theme(selected)) => {
+                match self.appearance.set(&self.base_repo, selected) {
+                    Ok(()) => theme::apply(ui.ctx(), self.appearance.selected),
+                    Err(error) => self.error = error,
+                }
+            }
+            Some(settings::Action::LogOut) => self.log_out(ui.ctx()),
             Some(settings::Action::Delete(id)) => self.show_dialog(Dialog::DeleteWorkspace {
                 id,
                 confirmation: String::new(),
@@ -621,6 +965,7 @@ impl Tackle {
             }),
             Some(settings::Action::Shortcuts) => self.show_dialog(Dialog::Shortcuts),
             Some(settings::Action::Create) => self.show_dialog(Dialog::Teamspace {
+                storage: Storage::Local,
                 name: String::new(),
                 focus_name: true,
             }),
@@ -628,11 +973,15 @@ impl Tackle {
         }
     }
     fn sidebar(&mut self, ctx: &egui::Context) {
+        let colors = crate::theme::palette(ctx);
         egui::SidePanel::left("sidebar")
             .exact_width(244.0)
             .resizable(false)
-            .frame(Frame::new().fill(SIDEBAR).inner_margin(0))
+            .frame(Frame::new().fill(colors.sidebar).inner_margin(0))
             .show(ctx, |ui| {
+                if self.workspace_deletion.busy() {
+                    ui.disable();
+                }
                 ui.spacing_mut().item_spacing.y = 0.0;
                 let (title, _) = ui.allocate_exact_size(
                     Vec2::new(ui.available_width(), HEADER_HEIGHT),
@@ -664,7 +1013,7 @@ impl Tackle {
                         let logo = logo(ui, 24.0);
                         ui.interact(logo.rect, Id::new("sidebar_logo"), egui::Sense::hover());
                         ui.label(RichText::new("Tackle").font(design::semibold(14.0)));
-                        design::mono_pill(ui, "v1.0", MUTED);
+                        design::mono_pill(ui, "v1.0", colors.muted);
                     },
                 );
                 ui.advance_cursor_after_rect(title);
@@ -692,6 +1041,7 @@ impl Tackle {
                             }
                             Some(workspace_switcher::Action::Create) => {
                                 self.show_dialog(Dialog::Teamspace {
+                                    storage: Storage::Local,
                                     name: String::new(),
                                     focus_name: true,
                                 })
@@ -699,7 +1049,7 @@ impl Tackle {
                             None => {}
                         }
 
-                        ui.add_space(8.0);
+                        ui.add_space(16.0);
                         ui.horizontal(|ui| {
                             if design::action_button(ui, Icon::Compose, "New issue", "N", 180.0)
                                 .clicked()
@@ -717,7 +1067,7 @@ impl Tackle {
                             }
                         });
                         ui.add_space(20.0);
-                        ui.label(RichText::new("  WORKSPACE").size(10.5).color(SUBTLE));
+                        ui.label(RichText::new("  WORKSPACE").size(10.5).color(colors.subtle));
                         ui.add_space(10.0);
                         let current: Vec<_> = self
                             .state
@@ -764,11 +1114,12 @@ impl Tackle {
                         ui.add_space(23.0);
                         ui.horizontal(|ui| {
                             ui.add_space(5.0);
-                            ui.label(RichText::new("PROJECTS").size(10.5).color(SUBTLE));
+                            ui.label(RichText::new("PROJECTS").size(10.5).color(colors.subtle));
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                 if icon_button(ui, Icon::Plus, "Create project").clicked() {
                                     if self.teamspace == 0 {
                                         self.show_dialog(Dialog::Teamspace {
+                                            storage: Storage::Local,
                                             name: String::new(),
                                             focus_name: true,
                                         });
@@ -805,7 +1156,7 @@ impl Tackle {
                                         &p.name,
                                         self.project == Some(p.id)
                                             && matches!(self.view, View::Board | View::List),
-                                        Some((COLORS[p.color % 6], count)),
+                                        Some((colors.categories[p.color % 6], count)),
                                     ) {
                                         selected = Some(p.id);
                                     }
@@ -825,14 +1176,22 @@ impl Tackle {
                         })
                         .show(ui, |ui| {
                             ui.horizontal(|ui| {
-                                personal_avatar(ui);
-                                ui.vertical(|ui| {
-                                    ui.spacing_mut().item_spacing.y = 0.0;
-                                    ui.label(RichText::new("Personal workspace").size(12.0));
-                                    ui.label(
-                                        RichText::new("Saved on this Mac").size(10.5).color(SUBTLE),
-                                    );
-                                });
+                                let username = self.auth.username.as_deref().unwrap_or("You");
+                                personal_avatar(ui, username);
+                                let text_width =
+                                    (ui.available_width() - 25.0 - ui.spacing().item_spacing.x)
+                                        .max(0.0);
+                                ui.allocate_ui_with_layout(
+                                    Vec2::new(text_width, 28.0),
+                                    Layout::left_to_right(Align::Center),
+                                    |ui| {
+                                        ui.add(
+                                            egui::Label::new(RichText::new(username).size(12.0))
+                                                .truncate(),
+                                        )
+                                        .on_hover_text(username);
+                                    },
+                                );
                                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                     if settings::button(ui, self.view == View::Settings) {
                                         self.view = View::Settings;
@@ -846,11 +1205,13 @@ impl Tackle {
                         .inner_margin(Margin::symmetric(16, 10))
                         .show(ui, |ui| {
                             ui.horizontal(|ui| {
-                                design::mono_pill(ui, "N", MUTED);
+                                design::mono_pill(ui, "N", colors.muted);
                                 if ui
                                     .add(
                                         egui::Button::new(
-                                            RichText::new("New issue").size(11.0).color(MUTED),
+                                            RichText::new("New issue")
+                                                .size(11.0)
+                                                .color(colors.muted),
                                         )
                                         .frame(false),
                                     )
@@ -862,7 +1223,9 @@ impl Tackle {
                                     if ui
                                         .add(
                                             egui::Button::new(
-                                                RichText::new("Search").size(11.0).color(MUTED),
+                                                RichText::new("Search")
+                                                    .size(11.0)
+                                                    .color(colors.muted),
                                             )
                                             .frame(false),
                                         )
@@ -870,7 +1233,7 @@ impl Tackle {
                                     {
                                         self.focus_search = true;
                                     }
-                                    design::mono_pill(ui, "⌘F", MUTED);
+                                    design::mono_pill(ui, "⌘F", colors.muted);
                                 });
                             });
                         });
@@ -879,6 +1242,7 @@ impl Tackle {
             });
     }
     fn header(&mut self, ui: &mut egui::Ui) {
+        let colors = crate::theme::palette(ui.ctx());
         let team = self
             .state
             .teamspaces
@@ -901,7 +1265,8 @@ impl Tackle {
             Vec2::new(ui.available_width(), HEADER_HEIGHT),
             egui::Sense::hover(),
         );
-        ui.painter().rect_filled(rect, 0, mix(BG, SIDEBAR, 0.5));
+        ui.painter()
+            .rect_filled(rect, 0, mix(colors.bg, colors.sidebar, 0.5));
         let drag = ui.interact(
             rect,
             Id::new("main_title_drag"),
@@ -928,20 +1293,23 @@ impl Tackle {
                 if icon_button(ui, Icon::Sidebar, "Toggle sidebar").clicked() {
                     self.sidebar_open = !self.sidebar_open;
                 }
-                ui.label(RichText::new("/").color(SUBTLE));
-                icon(ui, Icon::Projects, SUBTLE, 14.0);
+                ui.label(RichText::new("/").color(colors.subtle));
+                icon(ui, Icon::Projects, colors.subtle, 14.0);
                 if ui
                     .add(
-                        egui::Button::new(RichText::new(team).size(13.0).color(MUTED)).frame(false),
+                        egui::Button::new(RichText::new(team).size(13.0).color(colors.muted))
+                            .frame(false),
                     )
                     .clicked()
                 {
                     self.view = View::Projects;
                 }
-                ui.label(RichText::new("/").color(SUBTLE));
+                ui.label(RichText::new("/").color(colors.subtle));
                 design::color_dot(
                     ui,
-                    project.as_ref().map_or(ACCENT, |p| COLORS[p.color % 6]),
+                    project
+                        .as_ref()
+                        .map_or(colors.accent, |p| colors.categories[p.color % 6]),
                     10.0,
                 );
                 let project_title = ui.label(RichText::new(title).font(design::semibold(13.0)));
@@ -958,23 +1326,17 @@ impl Tackle {
                         } else {
                             project.as_ref().map_or("ALL", |p| p.key.as_str())
                         },
-                        MUTED,
+                        colors.muted,
                     );
                 }
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    let action = primary(
-                        ui,
-                        if self.view == View::Projects {
-                            "+  New project"
-                        } else {
-                            "+  New issue"
-                        },
-                    );
-                    ui.interact(action.rect, Id::new("header_action"), egui::Sense::hover());
-                    if action.clicked() {
-                        if self.view == View::Projects {
+                if self.view == View::Projects {
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        let action = primary(ui, "+  New project");
+                        ui.interact(action.rect, Id::new("header_action"), egui::Sense::hover());
+                        if action.clicked() {
                             if self.teamspace == 0 {
                                 self.show_dialog(Dialog::Teamspace {
+                                    storage: Storage::Local,
                                     name: String::new(),
                                     focus_name: true,
                                 });
@@ -986,49 +1348,18 @@ impl Tackle {
                                     color: 0,
                                 });
                             }
-                        } else {
-                            self.new_issue(self.new_issue_status());
                         }
-                    }
-                    if rect.width() > 820.0 {
-                        let engine = Frame::new()
-                            .fill(mix(BG, TEXT, 0.025))
-                            .stroke(Stroke::new(1.0_f32, BORDER))
-                            .corner_radius(6)
-                            .inner_margin(Margin::symmetric(10, 6))
-                            .show(ui, |ui| {
-                                if window_controls_inset(ui.ctx()) > 0.0 {
-                                    ui.spacing_mut().interact_size.y = 18.0;
-                                }
-                                ui.horizontal(|ui| {
-                                    ui.label(
-                                        RichText::new("0ms latency")
-                                            .monospace()
-                                            .size(10.5)
-                                            .color(MUTED),
-                                    );
-                                    ui.label(RichText::new("·").color(SUBTLE));
-                                    ui.label(
-                                        RichText::new("Local-first Engine").size(11.5).color(MUTED),
-                                    );
-                                    design::color_dot(ui, COLORS[1], 6.0);
-                                });
-                            });
-                        ui.interact(
-                            engine.response.rect,
-                            Id::new("header_engine"),
-                            egui::Sense::hover(),
-                        );
-                    }
-                });
+                    });
+                }
             },
         );
         ui.advance_cursor_after_rect(rect);
         design::hairline(ui.painter(), rect.left_bottom(), rect.right_bottom());
     }
     fn toolbar(&mut self, ui: &mut egui::Ui, count: usize) {
+        let colors = crate::theme::palette(ui.ctx());
         let (rect, _) =
-            ui.allocate_exact_size(Vec2::new(ui.available_width(), 44.0), egui::Sense::hover());
+            ui.allocate_exact_size(Vec2::new(ui.available_width(), 56.0), egui::Sense::hover());
         ui.interact(rect, Id::new("toolbar_bounds"), egui::Sense::hover());
         ui.scope_builder(
             egui::UiBuilder::new()
@@ -1037,8 +1368,8 @@ impl Tackle {
             |ui| {
                 ui.spacing_mut().item_spacing.x = 6.0;
                 Frame::new()
-                    .fill(Color32::from_rgb(6, 7, 10))
-                    .stroke(Stroke::new(1.0_f32, BORDER))
+                    .fill(colors.recessed)
+                    .stroke(Stroke::new(1.0_f32, colors.border))
                     .corner_radius(8)
                     .inner_margin(3)
                     .show(ui, |ui| {
@@ -1057,11 +1388,7 @@ impl Tackle {
                         });
                     });
                 ui.add_space(6.0);
-                design::mono_pill(
-                    ui,
-                    &format!("{count} issues"),
-                    Color32::from_rgb(203, 213, 225),
-                );
+                design::mono_pill(ui, &format!("{count} issues"), colors.muted);
                 if rect.width() > 1000.0 {
                     ui.add_space(6.0);
                     if design::filter_tab(ui, "All", None, self.filters.label.is_none()) {
@@ -1071,7 +1398,7 @@ impl Tackle {
                         if design::filter_tab(
                             ui,
                             label,
-                            Some(label_color(label)),
+                            Some(label_color(label, colors)),
                             self.filters.label.as_deref() == Some(label),
                         ) {
                             self.filters.label = Some(label.into());
@@ -1082,12 +1409,11 @@ impl Tackle {
                     let width = if rect.width() > 1000.0 { 255.0 } else { 190.0 };
                     let (search_rect, _) =
                         ui.allocate_exact_size(Vec2::new(width, 28.0), egui::Sense::hover());
-                    ui.painter()
-                        .rect_filled(search_rect, 6, Color32::from_rgb(6, 8, 11));
+                    ui.painter().rect_filled(search_rect, 6, colors.recessed);
                     ui.painter().rect_stroke(
                         search_rect,
                         6,
-                        Stroke::new(1.0_f32, BORDER),
+                        Stroke::new(1.0_f32, colors.border),
                         egui::StrokeKind::Inside,
                     );
                     ui.scope_builder(
@@ -1095,12 +1421,14 @@ impl Tackle {
                             .max_rect(search_rect.shrink2(Vec2::new(10.0, 3.0)))
                             .layout(Layout::left_to_right(Align::Center)),
                         |ui| {
-                            icon(ui, Icon::Search, SUBTLE, 14.0);
+                            icon(ui, Icon::Search, colors.subtle, 14.0);
                             let response = ui.add(
                                 egui::TextEdit::singleline(&mut self.search)
                                     .id(Id::new("search"))
                                     .font(FontId::proportional(12.0))
-                                    .hint_text(RichText::new("Search issues...").color(SUBTLE))
+                                    .hint_text(
+                                        RichText::new("Search issues...").color(colors.subtle),
+                                    )
                                     .desired_width(width - 40.0)
                                     .frame(false)
                                     .margin(Vec2::ZERO),
@@ -1221,6 +1549,8 @@ impl Tackle {
         }
         let mut next = self.state.clone();
         if next.move_issue(id, status, before)? {
+            self.workspace_accounts
+                .prepare_change(&self.repo, &self.state, &next)?;
             self.repo.save(&next)?;
             self.state = next;
         }
@@ -1248,6 +1578,7 @@ impl Tackle {
         }
     }
     fn dialogs(&mut self, ctx: &egui::Context) {
+        let colors = crate::theme::palette(ctx);
         let Some(mut dialog) = self.dialog.take() else {
             return;
         };
@@ -1255,7 +1586,8 @@ impl Tackle {
         // Consume dialog commands before painting: egui treats every Return as
         // activation of the focused button, even when Command is held.
         let picture_open = self.picture_editor.preview_is_open();
-        let mut save = !picture_open
+        let mut save = !self.workspace_deletion.busy()
+            && !picture_open
             && !egui::Popup::is_any_open(ctx)
             && ctx.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::Enter));
         let mut delete = false;
@@ -1305,25 +1637,29 @@ impl Tackle {
             Dialog::EditProject { .. } => 560.0,
             Dialog::Shortcuts => 680.0,
             Dialog::Teamspace { .. }
+            | Dialog::LocalizeWorkspace { .. }
             | Dialog::DeleteWorkspace { .. }
             | Dialog::DeleteProject { .. } => 480.0,
         };
         let response = egui::Modal::new(Id::new("editor"))
-            .backdrop_color(Color32::from_rgba_unmultiplied(3, 4, 8, 242))
+            .backdrop_color(Color32::from_rgba_unmultiplied(3, 4, 8, 180))
             .frame(
                 Frame::new()
-                    .fill(Color32::from_rgb(14, 16, 24))
-                    .stroke(Stroke::new(1.0_f32, BORDER))
+                    .fill(colors.modal)
+                    .stroke(Stroke::new(1.0_f32, colors.border))
                     .corner_radius(14)
                     .inner_margin(1)
                     .shadow(egui::epaint::Shadow {
                         offset: [0, 12],
                         blur: 36,
                         spread: 0,
-                        color: Color32::from_black_alpha(120),
+                        color: Color32::from_black_alpha(colors.modal_shadow),
                     }),
             )
             .show(ctx, |ui| {
+                if self.workspace_deletion.busy() {
+                    ui.disable();
+                }
                 ui.set_width(modal_width);
                 ui.spacing_mut().button_padding = Vec2::new(11.0, 7.0);
                 // Static captions are not extra Tab stops in forms.
@@ -1359,6 +1695,23 @@ impl Tackle {
                         close |= actions.close;
                         save |= actions.delete;
                     }
+                    Dialog::LocalizeWorkspace {
+                        id,
+                        confirmation,
+                        focus_name,
+                    } => {
+                        let actions = settings::local_storage_confirmation(
+                            ui,
+                            &self.state,
+                            *id,
+                            confirmation,
+                            focus_name,
+                            &self.dialog_error,
+                            self.workspace_deletion.busy(),
+                        );
+                        close |= actions.close;
+                        save |= actions.delete;
+                    }
                     Dialog::DeleteWorkspace {
                         id,
                         confirmation,
@@ -1371,13 +1724,23 @@ impl Tackle {
                             confirmation,
                             focus_name,
                             &self.dialog_error,
+                            self.workspace_deletion.busy(),
                         );
                         close |= actions.close;
                         save |= actions.delete;
                     }
-                    Dialog::Teamspace { name, focus_name } => {
-                        let actions =
-                            teamspace_editor::show(ui, name, focus_name, &self.dialog_error);
+                    Dialog::Teamspace {
+                        name,
+                        focus_name,
+                        storage,
+                    } => {
+                        let actions = teamspace_editor::show(
+                            ui,
+                            name,
+                            focus_name,
+                            storage,
+                            &self.dialog_error,
+                        );
                         close |= actions.close;
                         save |= actions.save;
                     }
@@ -1479,20 +1842,11 @@ impl Tackle {
                 } => self.delete_project(*id, confirmation),
                 Dialog::DeleteWorkspace {
                     id, confirmation, ..
-                } => self.delete_workspace(*id, confirmation),
-                Dialog::Teamspace { name, .. } => {
-                    let mut id = 0;
-                    let result = self.commit(|s| {
-                        id = s.add_teamspace(name)?;
-                        Ok(())
-                    });
-                    if result.is_ok() {
-                        self.teamspace = id;
-                        self.select_project(None);
-                        self.view = View::Projects;
-                    }
-                    result
-                }
+                } => self.delete_workspace(*id, confirmation, ctx),
+                Dialog::LocalizeWorkspace {
+                    id, confirmation, ..
+                } => self.move_workspace_local(*id, confirmation, ctx),
+                Dialog::Teamspace { name, storage, .. } => self.create_workspace(name, *storage),
                 Dialog::Project {
                     name,
                     key,
@@ -1520,9 +1874,12 @@ impl Tackle {
                 }),
             };
             match result {
-                Ok(()) => close = true,
+                Ok(()) => close = !self.workspace_deletion.busy(),
                 Err(e) => self.dialog_error = e,
             }
+        }
+        if self.workspace_deletion.busy() {
+            close = false;
         }
         if !close {
             self.dialog = Some(dialog);
@@ -1537,8 +1894,68 @@ impl Tackle {
 
 impl Tackle {
     fn render(&mut self, ctx: &egui::Context) {
+        theme::apply(ctx, self.appearance.selected);
+        let colors = crate::theme::palette(ctx);
+        if let Some(result) = self.workspace_deletion.poll() {
+            match result {
+                Ok(workspace_deletion::Event::Deleted(request)) => {
+                    match self.reload_after_workspace_deletion(ctx) {
+                        Ok(()) => {
+                            self.settings_message = if self
+                                .state
+                                .teamspaces
+                                .iter()
+                                .any(|team| team.id == request.local_id)
+                            {
+                                format!(
+                                    "“{}” is now stored only on this computer. Its MongoDB database was permanently deleted and shared access revoked.",
+                                    request.name
+                                )
+                            } else {
+                                format!(
+                                    "Permanently deleted “{}”. No backup was created.",
+                                    request.name
+                                )
+                            }
+                        }
+                        Err(error) => {
+                            self.storage_blocked = true;
+                            self.error = error;
+                        }
+                    }
+                }
+                #[cfg(not(any(test, feature = "snapshots")))]
+                Ok(workspace_deletion::Event::Observed(ids)) => {
+                    if !ids.is_empty() {
+                        let current_ids = self.workspace_accounts.remote_ids();
+                        let affected = current_ids.iter().any(|id| ids.contains(id));
+                        let result =
+                            workspace_deletion::purge_ids(&self.base_repo, &ids).and_then(|()| {
+                                if affected {
+                                    self.reload_after_workspace_deletion(ctx)
+                                } else {
+                                    Ok(())
+                                }
+                            });
+                        if let Err(error) = result {
+                            self.storage_blocked |= affected;
+                            self.error = error;
+                        }
+                    }
+                }
+                Err(error) => {
+                    self.dialog_error = error.clone();
+                    if self.dialog.is_none() {
+                        self.error = error;
+                    }
+                }
+            }
+        }
+        let deletion_busy = self.workspace_deletion.busy();
         let restore_focus = self.dialog.is_none();
-        if self.dialog.is_none()
+        if !deletion_busy
+            && self.view != View::SignIn
+            && self.dialog.is_none()
             && !self.board_state.is_dragging()
             && !egui::Popup::is_any_open(ctx)
         {
@@ -1561,12 +1978,14 @@ impl Tackle {
                 )
             }) {
                 self.show_dialog(Dialog::Teamspace {
+                    storage: Storage::Local,
                     name: String::new(),
                     focus_name: true,
                 });
             } else if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::N)) {
                 self.new_issue(self.new_issue_status());
             } else if !ctx.memory(|memory| memory.has_focus(Id::new("search")))
+                && !ctx.memory(|memory| memory.has_focus(Id::new("collaborator_username")))
                 && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::N))
             {
                 // A plain-key shortcut can also carry a text event. Do not type
@@ -1647,7 +2066,7 @@ impl Tackle {
                 }
             }
         }
-        if self.sidebar_open {
+        if self.sidebar_open && self.view != View::SignIn {
             self.sidebar(ctx);
         }
         if self.dialog.is_some() || !matches!(self.view, View::Board | View::Today) {
@@ -1655,21 +2074,47 @@ impl Tackle {
             egui::DragAndDrop::clear_payload(ctx);
         }
         egui::CentralPanel::default()
-            .frame(Frame::new().fill(BG).inner_margin(0))
+            .frame(Frame::new().fill(colors.bg).inner_margin(0))
             .show(ctx, |ui| {
+                if deletion_busy {
+                    ui.disable();
+                }
                 ui.spacing_mut().item_spacing.y = 0.0;
                 if !self.error.is_empty() {
                     Frame::new()
-                        .fill(Color32::from_rgb(68, 37, 42))
+                        .fill(colors.error_bg)
                         .corner_radius(6)
                         .inner_margin(12)
                         .show(ui, |ui| {
-                            ui.label(RichText::new(&self.error).color(Color32::LIGHT_RED));
+                            ui.label(RichText::new(&self.error).color(ui.visuals().error_fg_color));
                             if !self.storage_blocked && ui.small_button("Dismiss").clicked() {
                                 self.error.clear();
                             }
                         });
                     ui.add_space(10.0);
+                }
+                if self.view == View::SignIn {
+                    if let Some(result) = self.auth.poll() {
+                        match result {
+                            Ok(loaded) => {
+                                if let Err(error) = self.finish_sign_in(loaded) {
+                                    self.auth.username = None;
+                                    self.sign_in.set_error(error);
+                                }
+                                ctx.request_repaint();
+                                return;
+                            }
+                            Err(message) => self.sign_in.set_error(message),
+                        }
+                    }
+                    if let Some(request) = sign_in::show(ui, &mut self.sign_in, self.auth.busy()) {
+                        if let Some(error) = &self.base_storage_error {
+                            self.sign_in.set_error(error.clone());
+                        } else {
+                            self.auth.start(request, &self.base_repo, ctx);
+                        }
+                    }
+                    return;
                 }
                 if self.view == View::Settings {
                     self.settings(ui);
@@ -1735,6 +2180,28 @@ impl Tackle {
                 }
             });
         self.dialogs(ctx);
+        if !deletion_busy
+            && let Some(error) = self.workspace_accounts.update(
+                &self.repo,
+                &self.state,
+                self.auth.username.as_deref(),
+                ctx,
+            )
+        {
+            if !self.error.is_empty() {
+                self.error.push('\n');
+            }
+            self.error.push_str(&error);
+            ctx.request_repaint();
+        }
+        if let Some(actor) = self.auth.username.clone() {
+            self.workspace_deletion.check(
+                actor,
+                self.workspace_accounts.remote_ids(),
+                &self.base_repo,
+                ctx,
+            );
+        }
         // egui retains the previous modal layer for one pass after closing.
         // Restore once more after the underlying controls become interactive.
         if restore_focus
@@ -1759,7 +2226,7 @@ impl Tackle {
                 .show(ctx, |ui| {
                     let (rect, _) =
                         ui.allocate_exact_size(ctx.content_rect().size(), egui::Sense::click());
-                    ui.painter().rect_filled(rect, 0, BG);
+                    ui.painter().rect_filled(rect, 0, colors.bg);
                     let texture = brand_texture(ctx);
                     let mark = egui::Rect::from_center_size(
                         rect.center() - Vec2::new(0.0, 24.0),
@@ -1776,7 +2243,7 @@ impl Tackle {
                         Align2::CENTER_CENTER,
                         "Tackle",
                         design::semibold(26.0),
-                        TEXT,
+                        colors.text,
                     );
                 });
             ctx.request_repaint_after(std::time::Duration::from_millis(16));
@@ -1787,7 +2254,12 @@ impl Tackle {
                 .fixed_pos(egui::pos2(260.0, 90.0))
                 .resizable(false)
                 .collapsible(false)
-                .frame(Frame::new().fill(BG).inner_margin(24).corner_radius(10))
+                .frame(
+                    Frame::new()
+                        .fill(colors.bg)
+                        .inner_margin(24)
+                        .corner_radius(10),
+                )
                 .show(ctx, |ui| {
                     let icons = [
                         ("Search", Icon::Search),
@@ -1817,7 +2289,7 @@ impl Tackle {
                                     ui.label(*name);
                                     ui.horizontal(|ui| {
                                         for size in [12.0, 16.0, 20.0, 28.0] {
-                                            icon(ui, *glyph, TEXT, size);
+                                            icon(ui, *glyph, colors.text, size);
                                         }
                                     });
                                 });
@@ -1903,6 +2375,20 @@ impl eframe::App for Tackle {
         #[cfg(feature = "snapshots")]
         {
             let dropdown_scene = std::env::var("TACKLE_SNAPSHOT_SCENE").unwrap_or_default();
+            if dropdown_scene == "create-user"
+                && matches!(self.snapshot_frames, 3 | 4)
+                && let Some(response) = ctx.read_response(Id::new("sign_in_create_user"))
+            {
+                let pos = response.rect.center();
+                input.events.push(egui::Event::PointerMoved(pos));
+                input.events.push(egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed: self.snapshot_frames == 3,
+                    modifiers: egui::Modifiers::NONE,
+                });
+            }
+
             if self.snapshot_frames == 5 {
                 match dropdown_scene.as_str() {
                     "delete-project-after-issue" => {
@@ -2154,30 +2640,9 @@ fn configure(ctx: &egui::Context) {
     {
         style.animation_time = 0.0;
     }
-    style.visuals.override_text_color = Some(TEXT);
-    style.visuals.panel_fill = BG;
-    style.visuals.window_fill = SIDEBAR;
-    style.visuals.extreme_bg_color = BG;
-    style.visuals.faint_bg_color = CARD;
-    style.visuals.selection.bg_fill = Color32::from_rgb(59, 54, 88);
-    style.visuals.selection.stroke = Stroke::new(1.0_f32, ACCENT);
-    style.visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, BORDER);
-    style.visuals.widgets.inactive.bg_fill = CARD;
-    style.visuals.widgets.inactive.weak_bg_fill = CARD;
-    style.visuals.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, BORDER);
-    style.visuals.widgets.hovered.bg_fill = Color32::from_rgb(26, 30, 44);
-    style.visuals.widgets.hovered.weak_bg_fill = Color32::from_rgb(26, 30, 44);
-    style.visuals.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, Color32::from_rgb(86, 80, 122));
-    style.visuals.widgets.active.bg_fill = Color32::from_rgb(35, 38, 58);
-    style.visuals.widgets.active.weak_bg_fill = Color32::from_rgb(35, 38, 58);
-    style.visuals.widgets.inactive.corner_radius = CornerRadius::same(5);
-    style.visuals.widgets.hovered.corner_radius = CornerRadius::same(5);
-    style.visuals.widgets.active.corner_radius = CornerRadius::same(5);
     style.spacing.item_spacing = Vec2::new(7.0, 5.0);
     style.spacing.button_padding = Vec2::new(10.0, 6.0);
     style.spacing.interact_size.y = 25.0;
-    style.visuals.widgets.noninteractive.fg_stroke.color = MUTED;
-    style.visuals.widgets.inactive.fg_stroke.color = MUTED;
     style.spacing.text_edit_width = 220.0;
     style.spacing.scroll = egui::style::ScrollStyle {
         bar_width: 5.0,
@@ -2194,19 +2659,21 @@ fn configure(ctx: &egui::Context) {
         .text_styles
         .insert(egui::TextStyle::Button, FontId::proportional(12.0));
     ctx.set_style(style);
+    theme::apply(ctx, theme::Theme::Dark);
 }
 fn primary(ui: &mut egui::Ui, text: &str) -> egui::Response {
+    let colors = crate::theme::palette(ui.ctx());
     let galley =
         ui.painter()
             .layout_no_wrap(text.into(), FontId::proportional(12.5), Color32::WHITE);
     let (rect, response) =
         ui.allocate_exact_size(galley.size() + Vec2::new(30.0, 16.0), egui::Sense::click());
     let fill = if response.is_pointer_button_down_on() {
-        Color32::from_rgb(87, 83, 210)
+        colors.primary_pressed
     } else if response.hovered() || response.has_focus() {
-        Color32::from_rgb(122, 119, 242)
+        colors.primary_hover
     } else {
-        PRIMARY
+        colors.primary
     };
     ui.painter().rect_filled(rect, 8, fill);
     ui.painter()
@@ -2221,6 +2688,7 @@ fn nav(
     selected: bool,
     project: Option<(Color32, usize)>,
 ) -> bool {
+    let colors = crate::theme::palette(ui.ctx());
     let (rect, response) =
         ui.allocate_exact_size(Vec2::new(ui.available_width(), 32.0), egui::Sense::click());
     if kind == "today" {
@@ -2231,9 +2699,9 @@ fn nav(
             rect,
             5,
             if selected {
-                mix(SIDEBAR, TEXT, 0.07)
+                mix(colors.sidebar, colors.text, 0.07)
             } else {
-                CARD
+                colors.card
             },
         );
     }
@@ -2241,7 +2709,7 @@ fn nav(
         ui.painter().rect_filled(
             egui::Rect::from_min_size(rect.left_top() + Vec2::new(0.0, 6.0), Vec2::new(3.0, 20.0)),
             1,
-            ACCENT,
+            colors.accent,
         );
     }
     let icon_rect =
@@ -2259,7 +2727,7 @@ fn nav(
             } else {
                 Icon::Projects
             },
-            if selected { TEXT } else { MUTED },
+            if selected { colors.text } else { colors.muted },
         );
     }
     let text_rect = egui::Rect::from_min_max(
@@ -2269,13 +2737,13 @@ fn nav(
     let galley = ui.painter().layout(
         text.into(),
         FontId::proportional(13.0),
-        if selected { TEXT } else { MUTED },
+        if selected { colors.text } else { colors.muted },
         text_rect.width(),
     );
     ui.painter().with_clip_rect(text_rect).galley(
         text_rect.left_center() - Vec2::new(0.0, galley.size().y / 2.0),
         galley,
-        if selected { TEXT } else { MUTED },
+        if selected { colors.text } else { colors.muted },
     );
     if let Some((_, count)) = project {
         ui.painter().text(
@@ -2283,7 +2751,7 @@ fn nav(
             Align2::RIGHT_CENTER,
             count,
             FontId::monospace(10.5),
-            SUBTLE,
+            colors.subtle,
         );
     }
     keyboard::focus(ui, &response);
@@ -2292,13 +2760,14 @@ fn nav(
         .clicked()
 }
 fn project_mark(ui: &mut egui::Ui, color: Color32, size: f32) {
+    let colors = crate::theme::palette(ui.ctx());
     let (r, _) = ui.allocate_exact_size(Vec2::splat(size), egui::Sense::hover());
     let r = r.shrink(2.0);
-    ui.painter().rect_filled(r, 8, mix(BG, color, 0.10));
+    ui.painter().rect_filled(r, 8, mix(colors.bg, color, 0.10));
     ui.painter().rect_stroke(
         r,
         8,
-        Stroke::new(0.7_f32, mix(BG, color, 0.35)),
+        Stroke::new(0.7_f32, mix(colors.bg, color, 0.35)),
         egui::StrokeKind::Inside,
     );
     ui.painter().rect_filled(
@@ -2360,14 +2829,20 @@ fn logo(ui: &mut egui::Ui, size: f32) -> egui::Response {
 }
 
 fn avatar(ui: &mut egui::Ui, name: &str, size: f32) {
+    let colors = crate::theme::palette(ui.ctx());
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(size), egui::Sense::hover());
     if name.is_empty() {
         ui.painter().circle_stroke(
             rect.center(),
             size / 2.0 - 1.0,
-            Stroke::new(1.0_f32, mix(BORDER, MUTED, 0.3)),
+            Stroke::new(1.0_f32, mix(colors.border, colors.muted, 0.3)),
         );
-        design::draw(ui.painter(), rect.shrink(size * 0.22), Icon::Person, MUTED);
+        design::draw(
+            ui.painter(),
+            rect.shrink(size * 0.22),
+            Icon::Person,
+            colors.muted,
+        );
     } else {
         let index = match name {
             "You" => 0,
@@ -2379,25 +2854,26 @@ fn avatar(ui: &mut egui::Ui, name: &str, size: f32) {
                     % 6
             }
         };
-        let color = COLORS[index];
+        let color = colors.categories[index];
         ui.painter()
-            .circle_filled(rect.center(), size / 2.0, mix(CARD, color, 0.22));
+            .circle_filled(rect.center(), size / 2.0, mix(colors.card, color, 0.22));
         ui.painter().circle_stroke(
             rect.center(),
             size / 2.0,
-            Stroke::new(0.7_f32, mix(CARD, color, 0.4)),
+            Stroke::new(0.7_f32, mix(colors.card, color, 0.4)),
         );
         ui.painter().text(
             rect.center(),
             Align2::CENTER_CENTER,
             name.chars().next().unwrap().to_uppercase(),
             FontId::monospace(size * 0.48),
-            mix(color, TEXT, 0.25),
+            mix(color, colors.text, 0.25),
         );
     }
     response.on_hover_text(if name.is_empty() { "Unassigned" } else { name });
 }
-fn personal_avatar(ui: &mut egui::Ui) {
+fn personal_avatar(ui: &mut egui::Ui, username: &str) {
+    let colors = crate::theme::palette(ui.ctx());
     let (r, _) = ui.allocate_exact_size(Vec2::splat(28.0), egui::Sense::hover());
     design::gradient(
         ui.painter(),
@@ -2409,20 +2885,20 @@ fn personal_avatar(ui: &mut egui::Ui) {
     ui.painter().text(
         r.center(),
         Align2::CENTER_CENTER,
-        "Y",
+        username.chars().next().unwrap_or('Y').to_uppercase(),
         FontId::proportional(12.0),
-        TEXT,
+        Color32::from_rgb(241, 245, 249),
     );
     let c = r.right_bottom() - Vec2::splat(3.0);
-    ui.painter().circle_filled(c, 4.8, SIDEBAR);
-    ui.painter().circle_filled(c, 3.4, COLORS[1]);
+    ui.painter().circle_filled(c, 4.8, colors.sidebar);
+    ui.painter().circle_filled(c, 3.4, colors.categories[1]);
 }
-fn status_color(status: Status) -> Color32 {
+fn status_color(status: Status, colors: theme::Palette) -> Color32 {
     match status {
-        Status::Backlog => MUTED,
-        Status::InProgress => Color32::from_rgb(251, 191, 36),
-        Status::InReview => ACCENT,
-        Status::Done => COLORS[1],
+        Status::Backlog => colors.muted,
+        Status::InProgress => colors.categories[2],
+        Status::InReview => colors.accent,
+        Status::Done => colors.categories[1],
     }
 }
 fn status_dot(ui: &mut egui::Ui, status: Status) {
@@ -2430,10 +2906,11 @@ fn status_dot(ui: &mut egui::Ui, status: Status) {
     draw_status(ui.painter(), r, status);
 }
 fn draw_status(p: &egui::Painter, r: egui::Rect, status: Status) {
+    let colors = crate::theme::palette(p.ctx());
     let c = r.center();
     let radius = r.width().min(r.height()) * 0.36;
     let scale = radius / 5.4;
-    let color = status_color(status);
+    let color = status_color(status, colors);
     let stroke = Stroke::new(1.3_f32 * scale, color);
     if status == Status::Backlog {
         for n in 0..8 {
@@ -2480,31 +2957,32 @@ fn draw_status(p: &egui::Painter, r: egui::Rect, status: Status) {
         }
     }
 }
-fn priority_color(p: Priority) -> Color32 {
+fn priority_color(p: Priority, colors: theme::Palette) -> Color32 {
     match p {
-        Priority::Urgent => Color32::from_rgb(237, 120, 125),
-        Priority::High => Color32::from_rgb(245, 158, 11),
-        _ => MUTED,
+        Priority::Urgent => colors.urgent,
+        Priority::High => colors.high,
+        _ => colors.muted,
     }
 }
-fn label_color(text: &str) -> Color32 {
+fn label_color(text: &str, colors: theme::Palette) -> Color32 {
     match text {
-        "Design" => COLORS[4],
-        "Feature" => ACCENT,
-        "Improvement" => COLORS[3],
-        "Docs" => COLORS[2],
-        "Bug" => COLORS[4],
-        _ => MUTED,
+        "Design" => colors.categories[4],
+        "Feature" => colors.accent,
+        "Improvement" => colors.categories[3],
+        "Docs" => colors.categories[2],
+        "Bug" => colors.categories[4],
+        _ => colors.muted,
     }
 }
 fn badge(ui: &mut egui::Ui, text: &str) {
-    let color = label_color(text);
+    let colors = crate::theme::palette(ui.ctx());
+    let color = label_color(text, colors);
     design::chip(
         ui,
         text,
         FontId::proportional(11.0),
-        mix(color, TEXT, 0.2),
-        mix(CARD, color, 0.10),
+        mix(color, colors.text, 0.2),
+        mix(colors.card, color, 0.10),
         true,
     );
 }
@@ -2539,6 +3017,7 @@ fn issue_card_with_id(
     id: Id,
     lifted: Option<f32>,
 ) -> egui::Response {
+    let colors = crate::theme::palette(ui.ctx());
     let dragging = egui::DragAndDrop::payload::<u64>(ui.ctx());
     let is_source = dragging.as_deref() == Some(&issue.id);
     let hovered = dragging.is_none()
@@ -2548,14 +3027,14 @@ fn issue_card_with_id(
             .is_some_and(|response| response.hovered());
     let hover = lifted.unwrap_or_else(|| motion::hover(ui.ctx(), id, hovered));
     let inner = Frame::new()
-        .fill(mix(CARD, Color32::from_rgb(22, 26, 40), hover))
+        .fill(mix(colors.card, colors.card_hover, hover))
         .stroke(Stroke::new(
             1.0_f32,
             if is_source {
-                ACCENT
+                colors.accent
             } else {
-                let border = mix(BORDER, TEXT, 0.035 + hover * 0.065);
-                lifted.map_or(border, |lift| mix(border, ACCENT, lift))
+                let border = mix(colors.border, colors.text, 0.035 + hover * 0.065);
+                lifted.map_or(border, |lift| mix(border, colors.accent, lift))
             },
         ))
         .corner_radius(11)
@@ -2564,7 +3043,11 @@ fn issue_card_with_id(
             offset: [0, (4.0 + 10.0 * hover).round() as i8],
             blur: (12.0 + 16.0 * hover).round() as u8,
             spread: 0,
-            color: Color32::from_black_alpha((140.0 + 50.0 * hover) as u8),
+            color: Color32::from_black_alpha(
+                (f32::from(colors.card_shadow[0])
+                    + f32::from(colors.card_shadow[1] - colors.card_shadow[0]) * hover)
+                    as u8,
+            ),
         })
         .show(ui, |ui| {
             ui.set_width(width - 30.0);
@@ -2576,11 +3059,11 @@ fn issue_card_with_id(
                     RichText::new(format!("{key}-{}", issue.number))
                         .monospace()
                         .size(11.0)
-                        .color(MUTED),
+                        .color(colors.muted),
                 );
                 if issue.starred {
                     let (r, _) = ui.allocate_exact_size(Vec2::splat(12.0), egui::Sense::hover());
-                    design::star(ui.painter(), r, COLORS[2], true);
+                    design::star(ui.painter(), r, colors.categories[2], true);
                 }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     design::priority(ui, issue.priority);
@@ -2591,7 +3074,7 @@ fn issue_card_with_id(
                 egui::Label::new(
                     RichText::new(&issue.title)
                         .font(design::medium(13.0))
-                        .color(TEXT),
+                        .color(colors.text),
                 )
                 .wrap(),
             );
@@ -2599,26 +3082,27 @@ fn issue_card_with_id(
             if !issue.subtasks.is_empty() {
                 let done = issue.subtasks.iter().filter(|s| s.done).count();
                 Frame::new()
-                    .fill(mix(CARD, TEXT, 0.03))
-                    .stroke(Stroke::new(0.5_f32, BORDER))
+                    .fill(mix(colors.card, colors.text, 0.03))
+                    .stroke(Stroke::new(0.5_f32, colors.border))
                     .corner_radius(4)
                     .inner_margin(Margin::symmetric(8, 3))
                     .show(ui, |ui| {
                         ui.horizontal(|ui| {
-                            design::check(ui, ACCENT, 12.0);
+                            design::check(ui, colors.accent, 12.0);
                             ui.label(
                                 RichText::new(format!("{done}/{} subtasks", issue.subtasks.len()))
                                     .monospace()
                                     .size(10.5)
-                                    .color(MUTED),
+                                    .color(colors.muted),
                             );
                             let (r, _) =
                                 ui.allocate_exact_size(Vec2::new(32.0, 4.0), egui::Sense::hover());
-                            ui.painter().rect_filled(r, 2, mix(CARD, TEXT, 0.08));
+                            ui.painter()
+                                .rect_filled(r, 2, mix(colors.card, colors.text, 0.08));
                             let mut f = r;
                             f.max.x =
                                 f.min.x + r.width() * done as f32 / issue.subtasks.len() as f32;
-                            ui.painter().rect_filled(f, 2, ACCENT);
+                            ui.painter().rect_filled(f, 2, colors.accent);
                         });
                     });
             } else if !issue.description.is_empty() {
@@ -2626,7 +3110,7 @@ fn issue_card_with_id(
                     egui::Label::new(
                         RichText::new(issue.description.lines().next().unwrap_or(""))
                             .size(12.0)
-                            .color(SUBTLE),
+                            .color(colors.subtle),
                     )
                     .truncate(),
                 );
@@ -2639,7 +3123,7 @@ fn issue_card_with_id(
                     badge(ui, &issue.label);
                 }
                 if issue.estimate > 0 {
-                    design::mono_pill(ui, &format!("{} pts", issue.estimate), SUBTLE);
+                    design::mono_pill(ui, &format!("{} pts", issue.estimate), colors.subtle);
                 }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     avatar(ui, &issue.assignee, 20.0);
@@ -2653,7 +3137,7 @@ fn issue_card_with_id(
             r.left_top() + Vec2::new(11.0, 1.0),
             r.right_top() + Vec2::new(-11.0, 1.0),
         ],
-        Stroke::new(0.5_f32, mix(BORDER, TEXT, 0.06)),
+        Stroke::new(0.5_f32, mix(colors.border, colors.text, 0.06)),
     );
     let response = ui.interact(r, id, egui::Sense::click_and_drag());
     keyboard::focus(ui, &response);

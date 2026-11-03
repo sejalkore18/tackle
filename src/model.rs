@@ -55,12 +55,12 @@ impl Priority {
     }
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Teamspace {
     pub id: u64,
     pub name: String,
 }
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Project {
     pub id: u64,
     pub teamspace_id: u64,
@@ -70,13 +70,13 @@ pub struct Project {
     pub color: usize,
     pub next_issue: u64,
 }
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Subtask {
     pub text: String,
     pub done: bool,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Issue {
     pub id: u64,
     pub project_id: u64,
@@ -589,7 +589,25 @@ impl Workspace {
             ),
         ];
         for (title, status, priority, assignee, label) in cards {
-            s.add_issue(Issue { id: 0, project_id: p, number: 0, title: title.into(), created_at: None, completed_at: None, pictures: vec![], description: "This is a sample issue. Edit it, move it across the board, or create something of your own.\n\nYour changes are saved automatically on this Mac.".into(), status, priority, assignee: assignee.into(), label: label.into(), starred: false, estimate: 0, cycle: String::new(), subtasks: vec![] }).unwrap();
+            s.add_issue(Issue {
+                id: 0,
+                project_id: p,
+                number: 0,
+                title: title.into(),
+                created_at: None,
+                completed_at: None,
+                pictures: vec![],
+                description: String::new(),
+                status,
+                priority,
+                assignee: assignee.into(),
+                label: label.into(),
+                starred: false,
+                estimate: 0,
+                cycle: String::new(),
+                subtasks: vec![],
+            })
+            .unwrap();
         }
         s.add_issue(Issue {
             id: 0,
@@ -598,7 +616,7 @@ impl Workspace {
             title: "Sketch the new homepage".into(),
             created_at: None,
             completed_at: None,
-            description: "Find a clear story for our next launch.".into(),
+            description: String::new(),
             pictures: vec![],
             status: Status::Backlog,
             priority: Priority::Medium,
