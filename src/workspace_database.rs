@@ -149,10 +149,17 @@ pub(super) fn sync(
         &documents.metadata,
     )?;
     documents.metadata.insert("username", owner);
-    upload(&client, workspace_id, documents, expected_revision)
+    upload(
+        &client,
+        username,
+        workspace_id,
+        documents,
+        expected_revision,
+    )
 }
 fn upload(
     client: &Client,
+    username: &str,
     workspace_id: &str,
     mut documents: Documents,
     expected_revision: Option<Option<String>>,
@@ -174,14 +181,23 @@ fn upload(
     })?;
     let revision = bson::oid::ObjectId::new().to_hex();
     let mut conflict = false;
+    let mut access_denied = false;
     let result = (|| {
+        let current = db
+            .collection::<Document>("workspace_metadata")
+            .find_one(doc! {"_id": workspace_id})
+            .session(&mut session)
+            .run()?
+            .ok_or_else(|| mongodb::error::Error::custom("Missing workspace metadata"))?;
+        let members = super::workspace_members::Members::read(&current)
+            .map_err(mongodb::error::Error::custom)?;
+        if !members.contains(username) {
+            access_denied = true;
+            return Err(mongodb::error::Error::custom(
+                "Workspace access was removed",
+            ));
+        }
         if let Some(expected) = expected_revision {
-            let current = db
-                .collection::<Document>("workspace_metadata")
-                .find_one(doc! {"_id": workspace_id})
-                .session(&mut session)
-                .run()?
-                .ok_or_else(|| mongodb::error::Error::custom("Missing workspace metadata"))?;
             let actual = match current.get("revision") {
                 Some(value) => Some(
                     value
@@ -200,9 +216,14 @@ fn upload(
         replace_collection(&db, "projects", documents.projects, &mut session)?;
         replace_collection(&db, "issues", documents.issues, &mut session)?;
         replace_collection(&db, "pictures", documents.pictures, &mut session)?;
+        // Access fields are owned by invitations/removals, never by a saved content snapshot.
+        documents.metadata.remove("_id");
+        documents.metadata.remove("username");
         db.collection::<Document>("workspace_metadata")
-            .replace_one(doc! {"_id": workspace_id}, documents.metadata)
-            .upsert(true)
+            .update_one(
+                doc! {"_id": workspace_id},
+                doc! {"$set": documents.metadata},
+            )
             .session(&mut session)
             .run()?;
         session.commit_transaction().run()
@@ -211,7 +232,8 @@ fn upload(
         let _ = session.abort_transaction().run();
     }
     result.map(|()| revision).map_err(|_| {
-        if conflict { "This shared workspace changed elsewhere. Your local edits were preserved; merge them before retrying.".into() }
+        if access_denied { "You no longer have access to this workspace. Your local edits were preserved.".into() }
+        else if conflict { "This shared workspace changed elsewhere. Your local edits were preserved; merge them before retrying.".into() }
         else { "Could not sync workspace data. Check MongoDB write permissions and transaction support; sign in again to retry.".into() }
     })
 }
@@ -425,6 +447,15 @@ pub(super) fn download(
                     "Workspace metadata is missing or belongs to another account",
                 )
             })?;
+        if metadata.contains_key("collaborators")
+            && !super::workspace_members::Members::read(&metadata)
+                .map_err(mongodb::error::Error::custom)?
+                .contains(username)
+        {
+            return Err(mongodb::error::Error::custom(
+                "Workspace access was removed",
+            ));
+        }
         fn records(
             db: &Database,
             name: &str,

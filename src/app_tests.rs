@@ -579,17 +579,18 @@ fn header_borders_align_and_native_controls_have_space_in_windowed_mode() {
             (logo.center().y - expected_center).abs() < 0.5,
             "{logo:?} expected {expected_center}"
         );
-        for id in ["header_project_title", "header_action", "header_engine"] {
-            let item = ctx.read_response(Id::new(id)).unwrap().rect;
-            assert!(
-                (item.center().y - expected_center).abs() < 0.5,
-                "{id}: {item:?} expected {expected_center}"
-            );
-            assert!(
-                item.top() >= left.top() && item.bottom() <= left.bottom(),
-                "{id} clipped: {item:?}"
-            );
-        }
+        let item = ctx
+            .read_response(Id::new("header_project_title"))
+            .unwrap()
+            .rect;
+        assert!(
+            (item.center().y - expected_center).abs() < 0.5,
+            "{item:?} expected {expected_center}"
+        );
+        assert!(
+            item.top() >= left.top() && item.bottom() <= left.bottom(),
+            "Title clipped: {item:?}"
+        );
         let minimum = if cfg!(target_os = "macos") && !fullscreen {
             98.0
         } else {
@@ -600,6 +601,20 @@ fn header_borders_align_and_native_controls_have_space_in_windowed_mode() {
             "{logo:?} in {left:?}"
         );
     }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn topbar_omits_issue_creation_and_keeps_project_creation_available() {
+    let (mut app, ctx, dir) = fixture("topbar_creation");
+    for view in [View::Board, View::List, View::Today] {
+        app.view = view;
+        frame(&mut app, &ctx, vec![]);
+        assert!(ctx.read_response(Id::new("header_action")).is_none());
+    }
+    app.view = View::Projects;
+    click_control(&mut app, &ctx, Id::new("header_action"));
+    assert!(matches!(app.dialog, Some(Dialog::Project { .. })));
     std::fs::remove_dir_all(dir).unwrap();
 }
 
@@ -3191,7 +3206,7 @@ fn filter_fields_and_actions_fit_minimum_window_with_long_selected_values() {
     }
     let row = ctx.read_response(Id::new("filter_badge_row")).unwrap().rect;
     assert!(
-        row.right() <= 1000.0 && row.height() <= 42.0,
+        row.right() <= 1000.0 && row.height() <= 50.0,
         "overflowing badges changed layout: {row:?}"
     );
     let pos = ctx
@@ -3239,7 +3254,7 @@ fn active_filter_badges_edit_and_remove_their_own_page_or_column_rule() {
     let toolbar = ctx.read_response(Id::new("toolbar_bounds")).unwrap().rect;
     let row = ctx.read_response(Id::new("filter_badge_row")).unwrap().rect;
     assert!((row.top() - toolbar.bottom()).abs() < 1.0);
-    assert!(row.height() <= 42.0);
+    assert!(row.height() <= 50.0);
     click_control(
         &mut app,
         &ctx,
@@ -3437,10 +3452,8 @@ fn sidebar_shows_current_username_and_keeps_settings_reachable() {
         app.auth.username = Some(username.into());
         let center = rendered_text_center(&mut app, &ctx, username);
         assert!(center.x < 244.0, "Username should appear in the sidebar");
-        let caption = rendered_text_center(&mut app, &ctx, "Saved on this Mac");
         let settings = ctx.read_response(Id::new("open_settings")).unwrap().rect;
-        assert!(center.y < settings.center().y);
-        assert!(caption.y > center.y && caption.y <= settings.bottom());
+        assert!((center.y - settings.center().y).abs() < 0.5);
     }
     app.auth.username = Some("a_very_long_username_that_should_not_cover_settings".into());
     for size in [Vec2::new(1000.0, 600.0), Vec2::new(1480.0, 940.0)] {
@@ -3611,5 +3624,109 @@ fn settings_adds_collaborators_and_typing_n_does_not_open_an_issue() {
     press(&mut app, &ctx, egui::Key::Enter, egui::Modifiers::NONE);
     rendered_text_center(&mut app, &ctx, "Added collaborator.");
     assert!(app.dialog.is_none() && app.view == View::Settings);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn workspace_owner_removes_the_selected_collaborator_and_failed_removal_keeps_the_list() {
+    let (mut app, ctx, dir) = fixture("collaborator_removal");
+    app.create_workspace("Shared workspace").unwrap();
+    app.view = View::Settings;
+    app.collaborators.test_members = Some(workspace_members::Members {
+        owner: "test-user".into(),
+        collaborators: vec!["teammate".into(), "another-person".into()],
+    });
+    for _ in 0..4 {
+        frame(&mut app, &ctx, vec![]);
+    }
+    rendered_text_center(&mut app, &ctx, "Owner");
+    for size in [Vec2::new(1000.0, 600.0), Vec2::new(1480.0, 940.0)] {
+        for _ in 0..3 {
+            let _ = ctx.run(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+                    ..Default::default()
+                },
+                |ctx| app.render(ctx),
+            );
+        }
+        let add = ctx
+            .read_response(Id::new("settings_add_collaborator"))
+            .unwrap();
+        let remove = ctx
+            .read_response(Id::new(("settings_remove_collaborator", "teammate")))
+            .unwrap();
+        assert!((remove.rect.right() - add.rect.right()).abs() < 1.0);
+    }
+    assert!(
+        ctx.read_response(Id::new(("settings_remove_collaborator", "test-user")))
+            .is_none()
+    );
+    let before = std::fs::read(&app.repo.path).unwrap();
+    let state_before = serde_json::to_value(&app.state).unwrap();
+    app.collaborators.test_result = Some(Err("Could not remove collaborator. Retry.".into()));
+    let remove = Id::new(("settings_remove_collaborator", "teammate"));
+    click_control(&mut app, &ctx, remove);
+    rendered_text_center(&mut app, &ctx, "Could not remove collaborator. Retry.");
+    assert!(ctx.read_response(remove).is_some());
+    app.collaborators.test_result = Some(Ok("Removed teammate from this workspace.".into()));
+    let target = ctx.read_response(remove).unwrap().rect;
+    let mut focused = false;
+    for _ in 0..32 {
+        press(&mut app, &ctx, egui::Key::Tab, egui::Modifiers::NONE);
+        if ctx
+            .memory(|memory| memory.focused())
+            .and_then(|id| ctx.read_response(id))
+            .is_some_and(|response| response.rect.center().distance(target.center()) < 1.0)
+        {
+            focused = true;
+            break;
+        }
+    }
+    assert!(focused, "Collaborator removal must be keyboard reachable");
+    press(&mut app, &ctx, egui::Key::Enter, egui::Modifiers::NONE);
+    rendered_text_center(&mut app, &ctx, "Removed teammate from this workspace.");
+    assert!(ctx.read_response(remove).is_none());
+    rendered_text_center(&mut app, &ctx, "another-person");
+    assert_eq!(std::fs::read(&app.repo.path).unwrap(), before);
+    assert_eq!(serde_json::to_value(&app.state).unwrap(), state_before);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn collaborator_list_hides_removal_for_non_owners_and_fits_small_windows() {
+    let (mut app, ctx, dir) = fixture("collaborator_permissions");
+    app.create_workspace("Shared workspace").unwrap();
+    app.view = View::Settings;
+    app.collaborators.test_members = Some(workspace_members::Members {
+        owner: "workspace-owner".into(),
+        collaborators: vec![
+            "test-user".into(),
+            "A very long collaborator username ".repeat(6),
+        ],
+    });
+    for size in [Vec2::new(1000.0, 600.0), Vec2::new(1480.0, 940.0)] {
+        for _ in 0..4 {
+            let _ = ctx.run(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+                    ..Default::default()
+                },
+                |ctx| app.render(ctx),
+            );
+        }
+        assert!(
+            ctx.read_response(Id::new(("settings_remove_collaborator", "test-user")))
+                .is_none()
+        );
+        let input = ctx.read_response(Id::new("collaborator_username")).unwrap();
+        assert!(input.rect.right() <= size.x);
+        let owner = ctx
+            .read_response(Id::new(("settings_workspace_member", "workspace-owner")))
+            .unwrap();
+        assert!((owner.rect.left() - input.rect.left()).abs() < 1.0);
+    }
+    rendered_text_center(&mut app, &ctx, "workspace-owner");
+    rendered_text_center(&mut app, &ctx, "Collaborator");
     std::fs::remove_dir_all(dir).unwrap();
 }

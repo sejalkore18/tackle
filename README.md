@@ -92,7 +92,7 @@ with four collections:
 - `issues`: saved issue fields and picture references, keyed by stable local IDs.
 - `pictures`: one document per issue attachment, including lossless PNG data,
   dimensions, original picture ID, and the owning issue ID.
-- `workspace_metadata`: workspace ID, name, owner, local format version, and
+- `workspace_metadata`: workspace ID, name, owner, collaborator usernames, local format version, and
   project/issue ordering.
 
 Successful local saves queue a remote mirror, including edits, issue moves, and
@@ -124,6 +124,18 @@ to a non-unique workspace lookup index. The unique username index remains.
 New-workspace IDs and their original owner are reserved in workspace metadata.
 Adding a collaborator grants membership without copying the database or changing
 its owner. Removing a workspace locally removes only that account's membership.
+Metadata keeps an explicit `owner` username and a `collaborators` array, while the
+legacy `username` owner field remains compatible. Existing workspaces populate
+these fields from their original owner and account memberships when first shared,
+synced, or viewed in Settings. Content sync preserves the access fields.
+
+The Workspace access list loads automatically and shows the owner and collaborators.
+Only the owner can remove collaborators; the owner cannot be removed. Additions and
+removals update metadata and account membership together in a MongoDB transaction.
+Removed users cannot download or sync the workspace. Their open/offline local cache
+is retained until explicit sign-in; a synced cache is backed up before removing the
+workspace from that account. If it has pending local edits, sign-in reports the
+revocation and preserves the local files instead of discarding those edits.
 
 ## Build a macOS app
 

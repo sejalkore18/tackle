@@ -299,7 +299,23 @@ pub(super) fn register(username: &str, workspace_id: &str) -> Result<(), String>
 }
 
 fn unregister(username: &str, workspace_id: &str) -> Result<(), String> {
-    super::auth::client()?
+    let client = super::auth::client()?;
+    if client
+        .database(workspace_id)
+        .collection::<Document>("workspace_metadata")
+        .find_one(doc! {"_id": workspace_id})
+        .run()
+        .map_err(|_| "Could not verify workspace metadata.".to_string())?
+        .is_some()
+    {
+        return super::workspace_members::change(
+            username,
+            workspace_id,
+            super::workspace_members::Change::Leave,
+        )
+        .map(|_| ());
+    }
+    client
         .database("tackle_users")
         .collection::<Document>("user_workspaces")
         .update_one(

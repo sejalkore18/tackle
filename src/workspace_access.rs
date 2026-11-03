@@ -54,13 +54,29 @@ pub(super) fn indexes(client: &Client) -> Result<(), String> {
 }
 
 pub(super) fn member(client: &Client, username: &str, workspace_id: &str) -> Result<bool, String> {
-    client
+    let linked = client
         .database("tackle_users")
         .collection::<Document>("user_workspaces")
         .find_one(doc! {"username": username, "workspace_ids": workspace_id})
         .run()
         .map(|record| record.is_some())
-        .map_err(|_| "Could not verify workspace access.".into())
+        .map_err(|_| "Could not verify workspace access.".to_string())?;
+    if !linked {
+        return Ok(false);
+    }
+    if let Some(metadata) = client
+        .database(workspace_id)
+        .collection::<Document>("workspace_metadata")
+        .find_one(doc! {"_id": workspace_id})
+        .run()
+        .map_err(|_| "Could not verify workspace access.".to_string())?
+    {
+        let members = super::workspace_members::Members::read(&metadata)?;
+        if metadata.contains_key("collaborators") {
+            return Ok(members.contains(username));
+        }
+    }
+    Ok(true)
 }
 
 pub(super) fn grant(client: &Client, username: &str, workspace_id: &str) -> Result<(), String> {
@@ -97,8 +113,11 @@ pub(super) fn claim_or_authorize(
         .database(id)
         .collection::<Document>("workspace_metadata");
     // The first atomic insert reserves ownership. Existing ownership is never replaced here.
+    let mut initial = metadata.clone();
+    initial.insert("owner", username);
+    initial.insert("collaborators", Vec::<String>::new());
     collection
-        .update_one(doc! {"_id": id}, doc! {"$setOnInsert": metadata.clone()})
+        .update_one(doc! {"_id": id}, doc! {"$setOnInsert": initial})
         .upsert(true)
         .run()
         .map_err(|_| "Could not reserve the workspace database.".to_string())?;
@@ -122,5 +141,6 @@ pub(super) fn claim_or_authorize(
     } else if !member(client, username, id)? {
         return Err("You do not have access to this workspace.".into());
     }
+    super::workspace_members::migrate(client, id)?;
     Ok(owner)
 }

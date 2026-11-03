@@ -31,6 +31,7 @@ mod workspace_access;
 mod workspace_accounts;
 mod workspace_database;
 mod workspace_identity;
+mod workspace_members;
 mod workspace_switcher;
 use design::{Icon, icon, icon_button, mix, pill};
 
@@ -801,6 +802,12 @@ impl Tackle {
                     .shareable_id(self.teamspace, username)
             })
             .map(str::to_owned);
+        self.collaborators.prepare(
+            self.teamspace,
+            self.auth.username.as_deref().unwrap_or_default(),
+            workspace_id.as_deref(),
+            ui.ctx(),
+        );
         match settings::show(
             ui,
             &self.state,
@@ -810,11 +817,12 @@ impl Tackle {
             &mut self.collaborators,
             workspace_id.is_some(),
         ) {
-            Some(settings::Action::AddCollaborator) => {
+            Some(settings::Action::Collaborators(action)) => {
                 if let (Some(username), Some(workspace_id)) =
                     (self.auth.username.clone(), workspace_id)
                 {
-                    self.collaborators.start(username, workspace_id, ui.ctx());
+                    self.collaborators
+                        .start(action, username, workspace_id, ui.ctx());
                 }
             }
             Some(settings::Action::LogOut) => self.log_out(ui.ctx()),
@@ -1041,19 +1049,13 @@ impl Tackle {
                                         .max(0.0);
                                 ui.allocate_ui_with_layout(
                                     Vec2::new(text_width, 28.0),
-                                    Layout::top_down(Align::Min),
+                                    Layout::left_to_right(Align::Center),
                                     |ui| {
-                                        ui.spacing_mut().item_spacing.y = 0.0;
                                         ui.add(
                                             egui::Label::new(RichText::new(username).size(12.0))
                                                 .truncate(),
                                         )
                                         .on_hover_text(username);
-                                        ui.label(
-                                            RichText::new("Saved on this Mac")
-                                                .size(10.5)
-                                                .color(SUBTLE),
-                                        );
                                     },
                                 );
                                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -1184,18 +1186,11 @@ impl Tackle {
                         MUTED,
                     );
                 }
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    let action = primary(
-                        ui,
-                        if self.view == View::Projects {
-                            "+  New project"
-                        } else {
-                            "+  New issue"
-                        },
-                    );
-                    ui.interact(action.rect, Id::new("header_action"), egui::Sense::hover());
-                    if action.clicked() {
-                        if self.view == View::Projects {
+                if self.view == View::Projects {
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        let action = primary(ui, "+  New project");
+                        ui.interact(action.rect, Id::new("header_action"), egui::Sense::hover());
+                        if action.clicked() {
                             if self.teamspace == 0 {
                                 self.show_dialog(Dialog::Teamspace {
                                     name: String::new(),
@@ -1209,41 +1204,9 @@ impl Tackle {
                                     color: 0,
                                 });
                             }
-                        } else {
-                            self.new_issue(self.new_issue_status());
                         }
-                    }
-                    if rect.width() > 820.0 {
-                        let engine = Frame::new()
-                            .fill(mix(BG, TEXT, 0.025))
-                            .stroke(Stroke::new(1.0_f32, BORDER))
-                            .corner_radius(6)
-                            .inner_margin(Margin::symmetric(10, 6))
-                            .show(ui, |ui| {
-                                if window_controls_inset(ui.ctx()) > 0.0 {
-                                    ui.spacing_mut().interact_size.y = 18.0;
-                                }
-                                ui.horizontal(|ui| {
-                                    ui.label(
-                                        RichText::new("0ms latency")
-                                            .monospace()
-                                            .size(10.5)
-                                            .color(MUTED),
-                                    );
-                                    ui.label(RichText::new("·").color(SUBTLE));
-                                    ui.label(
-                                        RichText::new("Local-first Engine").size(11.5).color(MUTED),
-                                    );
-                                    design::color_dot(ui, COLORS[1], 6.0);
-                                });
-                            });
-                        ui.interact(
-                            engine.response.rect,
-                            Id::new("header_engine"),
-                            egui::Sense::hover(),
-                        );
-                    }
-                });
+                    });
+                }
             },
         );
         ui.advance_cursor_after_rect(rect);
@@ -1251,7 +1214,7 @@ impl Tackle {
     }
     fn toolbar(&mut self, ui: &mut egui::Ui, count: usize) {
         let (rect, _) =
-            ui.allocate_exact_size(Vec2::new(ui.available_width(), 44.0), egui::Sense::hover());
+            ui.allocate_exact_size(Vec2::new(ui.available_width(), 56.0), egui::Sense::hover());
         ui.interact(rect, Id::new("toolbar_bounds"), egui::Sense::hover());
         ui.scope_builder(
             egui::UiBuilder::new()
@@ -1534,7 +1497,7 @@ impl Tackle {
             | Dialog::DeleteProject { .. } => 480.0,
         };
         let response = egui::Modal::new(Id::new("editor"))
-            .backdrop_color(Color32::from_rgba_unmultiplied(3, 4, 8, 242))
+            .backdrop_color(Color32::from_rgba_unmultiplied(3, 4, 8, 180))
             .frame(
                 Frame::new()
                     .fill(Color32::from_rgb(14, 16, 24))

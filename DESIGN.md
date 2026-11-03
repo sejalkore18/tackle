@@ -159,7 +159,7 @@ These are existing component-specific values, not replacements for core tokens.
 | Primary action hover/focus | `#7A77F2` | `primary()` button |
 | Primary action pressed | `#5753D2` | `primary()` button |
 | Primary action text | `#FFFFFF` | Filled primary action only |
-| Modal scrim | RGBA 3, 4, 8, 242 | Shared modal backdrop; alpha is on a 0–255 scale |
+| Modal scrim | RGBA 3, 4, 8, 180 | Shared modal backdrop; keeps the board faintly visible; alpha is on a 0–255 scale |
 | Persistent storage-error banner | `#44252A` | App-level error surface |
 | Settings destructive emphasis | `#E17382` | Deletion labels and destructive accents |
 | Settings delete action fill | `#A63E4E` | Confirmed destructive action |
@@ -252,11 +252,14 @@ and description content where their existing components do.
   settings, distinct from logical layout dimensions after zoom.
 - Sidebar width: 244. Keep workspace switching and creation actions at the top,
   navigation/projects in the middle, and account identity/settings at the bottom.
-  Show the signed-in username and its uppercase initial in the avatar. Truncate
+  Show the signed-in username on one line, vertically centered beside its avatar,
+  with its uppercase initial in the avatar and no subtitle. Truncate
   long usernames with a full-name tooltip, reserving room for the Settings button.
   Leave 16 points between the workspace selector and the New issue/search row.
 - Shared header height: 48. Sidebar and main-content header baselines/borders align.
-- Toolbar height: 44, with 20-point horizontal inset. It holds view tabs, filters,
+  The main-content header shows workspace/project breadcrumbs. The Projects view
+  also provides the New project action.
+- Toolbar height: 56, with 20-point horizontal inset. It holds view tabs, filters,
   issue count, and search without becoming another page heading.
 - Sidebar navigation rows: 32 high, 5-point radius, 3 × 20 accent selection marker.
 - Board content inset: 20 × 20. List content inset: 24 × 16. Roadmap page inset:
@@ -333,8 +336,9 @@ the draft open. Use shared status symbols, priority bars, and a vector filter ic
 Column panels identify the affected status in their header. Fields form a draft
 until Apply; close/Cancel/Escape/outside click discards the draft.
 
-A 40-point row beneath the toolbar shows every active page and column rule as a
-compact badge. Page values use violet; column values use the status color, with an
+A 48-point row beneath the toolbar, with 10-point vertical padding, shows every
+active page and column rule as a compact badge. Page values use violet; column
+values use the status color, with an
 explicit column-name prefix. Clicking a badge opens its filter editor; its separate
 × action removes only that rule. Column removals save through the app's preference
 commit helper. Long values truncate with full-text tooltips; additional badges
@@ -389,6 +393,8 @@ inspector, and footer actions. Keep Write/Preview, formatting controls, image
 thumbnails, and agent-prompt copying within this hierarchy. Formatting restores
 focus to the description and remains undoable. Inline subtask edits stay in the
 issue draft; Enter or clicking away finishes editing the subtask title.
+The description footer shows the Markdown hint, and the row below subtasks shows
+the issue date aligned to the right.
 
 Use the existing offline Markdown renderer. Preserve source text, inline style,
 code, task-list and table behavior. Images retain aspect ratio, wrap into available
@@ -444,6 +450,18 @@ Show missing-user and connection errors inline in the existing error color, and
 successful/already-added feedback in green. Sharing is available after the
 workspace has synced. Switching workspaces or accounts clears this form's draft
 and feedback. The recipient loads the shared workspace at their next sign-in.
+Below the input and feedback, constrain the Workspace access list to the measured
+width of the username input and Add collaborator button row. Its divider and
+trailing controls end at the button's right edge. The list shows the immutable
+owner with a right-aligned Owner caption and every collaborator. Only the owner sees
+right-aligned, 25-point trash icon actions beside collaborators, using the shared
+icon button with a username-specific removal tooltip; the owner has no removal
+action. Keep rows 32 points high,
+truncate long usernames with a full-name tooltip, and retain the list on failure.
+Load access automatically on a worker thread without a Refresh action in the header.
+Disable changes while a request is
+pending, show a spinner on the selected row, and update the list after a successful
+save.
 
 ### Feedback and destructive flows
 

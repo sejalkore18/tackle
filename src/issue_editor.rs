@@ -33,12 +33,6 @@ impl IssueEditor<'_> {
             .projects
             .iter()
             .find(|p| p.id == self.draft.project_id);
-        let team = self
-            .workspace
-            .teamspaces
-            .iter()
-            .find(|t| t.id == self.teamspace)
-            .map_or("Workspace", |t| t.name.as_str());
         let key = if self.is_new {
             "New issue".into()
         } else {
@@ -205,12 +199,6 @@ impl IssueEditor<'_> {
                                     ui.set_width(ui.available_width());
                                     ui.spacing_mut().interact_size.y = 12.0;
                                     ui.horizontal(|ui| {
-                                        design::color_dot(ui, COLORS[1], 5.0);
-                                        ui.label(
-                                            RichText::new("Local draft • Saved with issue")
-                                                .size(10.5)
-                                                .color(SUBTLE),
-                                        );
                                         ui.with_layout(
                                             Layout::right_to_left(Align::Center),
                                             |ui| {
@@ -231,12 +219,6 @@ impl IssueEditor<'_> {
                             ui.separator();
                             ui.add_space(12.0);
                             ui.horizontal(|ui| {
-                                avatar(ui, "You", 16.0);
-                                ui.label(
-                                    RichText::new(format!("Created in {team} local vault"))
-                                        .size(11.0)
-                                        .color(SUBTLE),
-                                );
                                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                     ui.label(
                                         RichText::new(if self.is_new {

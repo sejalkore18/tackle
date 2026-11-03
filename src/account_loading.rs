@@ -79,6 +79,16 @@ impl Loaded {
         let mut ordered = ids.clone();
         for link in &links {
             if link.username == username
+                && link.registered
+                && !link.synced
+                && !ids.contains(&link.workspace_id)
+                && cached.as_ref().is_some_and(|state| {
+                    state.teamspaces.iter().any(|team| team.id == link.local_id)
+                })
+            {
+                return Err("Access to a workspace with pending local changes was removed. Your local files were preserved.".into());
+            }
+            if link.username == username
                 && !link.synced
                 && !ordered.contains(&link.workspace_id)
                 && cached.as_ref().is_some_and(|state| {
@@ -163,14 +173,23 @@ impl Loaded {
         state.validate()?;
         let repo = account_repo(base, username);
         // Refuse to overwrite malformed account data, including during account creation.
-        let _ = repo.load()?;
+        let previous = repo.load()?;
         let _ = Registry::read_links(&repo)?;
         let preferences = repo
             .load_view_preferences::<Preferences>()?
             .unwrap_or_default();
         preferences.validate()?;
         repo.save_workspace_links(&links)?;
-        repo.save(&state)?;
+        if previous.as_ref().is_some_and(|previous| {
+            previous
+                .teamspaces
+                .iter()
+                .any(|team| !state.teamspaces.iter().any(|next| next.id == team.id))
+        }) {
+            repo.save_with_backup(&state)?;
+        } else {
+            repo.save(&state)?;
+        }
         Ok(Self {
             username: username.into(),
             state,

@@ -9,7 +9,7 @@ const RED: egui::Color32 = egui::Color32::from_rgb(225, 115, 130);
 
 pub enum Action {
     LogOut,
-    AddCollaborator,
+    Collaborators(super::collaborators::Action),
     Shortcuts,
     Delete(u64),
     DeleteProject(u64),
@@ -161,8 +161,9 @@ pub fn show(
                     ui.add_space(12.0);
                     card().show(ui, |ui| {
                         ui.set_width(ui.available_width());
-                        if collaborators.show(ui, current, writable && shareable) {
-                            action = Some(Action::AddCollaborator);
+                        if let Some(change) = collaborators.show(ui, current, writable && shareable)
+                        {
+                            action = Some(Action::Collaborators(change));
                         }
                     });
                     ui.add_space(22.0);
