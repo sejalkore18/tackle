@@ -108,6 +108,14 @@ cargo test --locked
 cargo test --locked --all-features
 ```
 
+[GitHub Actions](.github/workflows/check.yml) runs on every push and pull request,
+and can also be started manually from the Actions tab. Separate macOS jobs check
+formatting and Clippy, and run the default- and all-feature test suites on stable
+Rust and the minimum supported Rust 1.88. After those checks pass, a bundle job
+builds the ad-hoc signed app and uploads `Tackle-macOS` as a downloadable artifact
+for 14 days. Tests use a disposable `TACKLE_DATA_DIR` in the runner's temporary
+directory. New runs cancel older runs for the same event and branch or pull request.
+
 See [AGENTS.md](AGENTS.md) for architecture, data-safety rules, and contribution guidance.
 See [DESIGN.md](DESIGN.md) for the UI design system, exact palette, typography, component patterns, and visual review guidance.
 Release builds use full LTO and a single codegen unit to reduce executable size;
