@@ -7,12 +7,6 @@ fn build(issue: &Issue, workspace: &Workspace, is_new: bool) -> String {
         .projects
         .iter()
         .find(|project| project.id == issue.project_id);
-    let team = project.and_then(|project| {
-        workspace
-            .teamspaces
-            .iter()
-            .find(|team| team.id == project.teamspace_id)
-    });
     let title = if issue.title.trim().is_empty() {
         "Untitled issue"
     } else {
@@ -32,36 +26,12 @@ fn build(issue: &Issue, workspace: &Workspace, is_new: bool) -> String {
         n => format!("{n} points"),
     };
     let mut prompt = format!(
-        "Help me fulfill the following issue. Use its description and subtasks as the task requirements. Work through the remaining tasks, preserve completed work, and ask a focused question if essential context is missing. Validate the result and summarize what was done, what was checked, and anything still outstanding.\n\n# {title}\n\n## Issue context\n- Issue: {identifier}\n- Workspace: {}\n- Project: {}\n- Status: {}\n- Priority: {}\n- Estimate: {estimate}\n- Assignee: {}\n- Label: {}\n- Cycle: {}\n- Starred: {}\n- Created: {}\n- Completed: {}\n\n## Description\n",
-        team.map_or("Not specified", |team| team.name.as_str()),
+        "Help me fulfill the following issue. Use its description and subtasks as the task requirements. Work through the remaining tasks, preserve completed work, and ask a focused question if essential context is missing. Validate the result and summarize what was done, what was checked, and anything still outstanding.\n\n# {title}\n\n## Issue context\n- Issue: {identifier}\n- Project: {}\n- Priority: {}\n- Estimate: {estimate}\n\n## Description\n",
         project.map_or_else(
             || "Not specified".into(),
             |project| format!("{} ({})", project.name, project.key)
         ),
-        issue.status.label(),
         issue.priority.label(),
-        if issue.assignee.is_empty() {
-            "Unassigned"
-        } else {
-            &issue.assignee
-        },
-        if issue.label.is_empty() {
-            "No label"
-        } else {
-            &issue.label
-        },
-        if issue.cycle.is_empty() {
-            "No cycle"
-        } else {
-            &issue.cycle
-        },
-        if issue.starred { "Yes" } else { "No" },
-        if is_new {
-            "Not created yet".into()
-        } else {
-            date(issue.created_at)
-        },
-        date(issue.completed_at),
     );
     if issue.description.trim().is_empty() {
         prompt.push_str("No description provided.");
@@ -100,17 +70,6 @@ fn build(issue: &Issue, workspace: &Workspace, is_new: bool) -> String {
         }
     }
     prompt
-}
-
-fn date(timestamp: Option<i64>) -> String {
-    timestamp
-        .and_then(|timestamp| chrono::DateTime::from_timestamp(timestamp, 0))
-        .map(|date| {
-            date.with_timezone(&chrono::Local)
-                .format("%Y-%m-%d %H:%M:%S %:z")
-                .to_string()
-        })
-        .unwrap_or_else(|| "Not recorded".into())
 }
 
 #[derive(Clone)]
@@ -222,7 +181,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn prompt_preserves_markdown_subtasks_and_all_issue_context() {
+    fn prompt_preserves_markdown_subtasks_and_only_requested_issue_context() {
         let workspace = Workspace::demo();
         let mut issue = workspace.issues[0].clone();
         issue.title = "Ship café search ☕".into();
@@ -248,14 +207,9 @@ mod tests {
         for expected in [
             "# Ship café search ☕",
             "- Issue: PLT-1",
-            "- Workspace: Studio",
             "- Project: Platform",
             "- Priority: High",
             "- Estimate: 5 points",
-            "- Assignee: You",
-            "- Label: Improvement",
-            "- Cycle: November release",
-            "- Starred: Yes",
             "## Subtasks (1/2 complete)",
             "- [x] Keep completed work",
             "- [ ] Implement search\n  Include keyboard support",
@@ -267,7 +221,17 @@ mod tests {
         }
         assert!(prompt.contains(&issue.description));
         assert_eq!(serde_json::to_value(&issue).unwrap(), before);
-        assert!(prompt.contains(&format!("- Status: {}", issue.status.label())));
+        let context = prompt
+            .split_once("## Issue context\n")
+            .unwrap()
+            .1
+            .split_once("\n\n## Description")
+            .unwrap()
+            .0;
+        assert_eq!(
+            context,
+            "- Issue: PLT-1\n- Project: Platform (PLT)\n- Priority: High\n- Estimate: 5 points"
+        );
     }
 
     #[test]
@@ -286,12 +250,9 @@ mod tests {
         for expected in [
             "# Untitled issue",
             "New issue (unsaved)",
-            "Not created yet",
             "No description provided.",
             "No subtasks listed.",
             "- Estimate: Not estimated",
-            "- Assignee: Unassigned",
-            "- Cycle: No cycle",
             "- Image 1: 1 × 1 pixels",
             "Attach them separately",
         ] {

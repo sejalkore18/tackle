@@ -1,20 +1,95 @@
 name: Check macOS app
-on: [push, pull_request]
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+
 jobs:
-  check:
-    runs-on: macos-latest
+  lint:
+    name: Format and Clippy
+    runs-on: macos-15
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - name: Check out source
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install stable Rust
+        uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
-      - uses: Swatinem/rust-cache@v2
-      - run: cargo fmt --check
-      - run: cargo clippy --locked --all-targets --all-features -- -D warnings
-      - run: cargo test --locked
-      - run: cargo test --locked --all-features
-      - run: bash scripts/bundle-macos.sh
-      - uses: actions/upload-artifact@v4
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: lint
+      - name: Check formatting
+        run: cargo fmt --check
+      - name: Check Clippy warnings
+        run: cargo clippy --locked --all-targets --all-features -- -D warnings
+
+  test:
+    name: Tests (Rust ${{ matrix.rust }})
+    runs-on: macos-15
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        rust: [stable, '1.88.0']
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install Rust ${{ matrix.rust }}
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ matrix.rust }}
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: test-${{ matrix.rust }}
+      - name: Isolate application data
+        run: echo "TACKLE_DATA_DIR=$RUNNER_TEMP/tackle-data" >> "$GITHUB_ENV"
+      - name: Test default features
+        run: cargo test --locked
+      - name: Test all features
+        if: ${{ !cancelled() }}
+        run: cargo test --locked --all-features
+
+  bundle:
+    name: Build macOS bundle
+    needs: [lint, test]
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install stable Rust
+        uses: dtolnay/rust-toolchain@stable
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: bundle
+      - name: Build and sign app bundle
+        run: bash scripts/bundle-macos.sh
+      - name: Upload macOS bundle
+        uses: actions/upload-artifact@v7
         with:
           name: Tackle-macOS
           path: dist/Tackle-macOS.zip
+          if-no-files-found: error
+          retention-days: 14
