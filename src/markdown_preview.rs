@@ -4,7 +4,7 @@ use eframe::egui::{self, Align, FontId, Frame, Id, Layout, Margin, RichText, Str
 use pulldown_cmark::{CodeBlockKind, Event, Options, Parser, Tag, TagEnd};
 use std::{ops::Range, sync::Arc};
 
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Default)]
 struct InlineStyle {
     bold: bool,
     italic: bool,
@@ -12,25 +12,24 @@ struct InlineStyle {
     code: bool,
     link: Option<String>,
 }
-#[derive(Debug, PartialEq)]
 struct Run {
     text: String,
     style: InlineStyle,
 }
-#[derive(Debug, Default, PartialEq)]
+#[derive(Default)]
 enum Kind {
     #[default]
     Paragraph,
     Heading(u8),
     Code(String),
 }
-#[derive(Debug, PartialEq)]
+#[cfg_attr(test, derive(PartialEq))]
 enum Marker {
     Bullet,
     Number(u64),
     Task(bool),
 }
-#[derive(Debug, Default, PartialEq)]
+#[derive(Default)]
 struct Line {
     kind: Kind,
     indent: usize,
@@ -38,13 +37,12 @@ struct Line {
     marker: Option<Marker>,
     runs: Vec<Run>,
 }
-#[derive(Debug, Default, PartialEq)]
+#[derive(Default)]
 struct Table {
     header: Vec<Vec<Run>>,
     rows: Vec<Vec<Vec<Run>>>,
     row: Vec<Vec<Run>>,
 }
-#[derive(Debug, PartialEq)]
 enum Block {
     Line(Line),
     Rule,
