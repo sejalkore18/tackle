@@ -23,7 +23,6 @@ pub(super) struct Request {
 #[derive(Default)]
 pub(super) struct Service {
     pending: Option<mpsc::Receiver<Result<super::account_loading::Loaded, String>>>,
-    pending_username: Option<String>,
     pub username: Option<String>,
     #[cfg(test)]
     pub test_result: Option<Result<(), String>>,
@@ -49,7 +48,6 @@ impl Service {
         base: &tackle::storage::Repository,
         ctx: &eframe::egui::Context,
     ) {
-        self.pending_username = Some(request.username.trim().to_owned());
         let (tx, rx) = mpsc::channel();
         self.pending = Some(rx);
         #[cfg(test)]
@@ -89,11 +87,6 @@ impl Service {
     pub fn poll(&mut self) -> Option<Result<super::account_loading::Loaded, String>> {
         match self.pending.as_ref()?.try_recv() {
             Ok(result) => {
-                if result.is_ok() {
-                    self.username = self.pending_username.take();
-                } else {
-                    self.pending_username = None;
-                }
                 self.pending = None;
                 Some(result)
             }

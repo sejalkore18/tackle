@@ -3670,6 +3670,32 @@ fn remembered_account_restores_without_sign_in_and_logout_survives_restart() {
 }
 
 #[test]
+fn failed_session_save_keeps_sign_in_open_and_preserves_saved_data() {
+    let (mut app, ctx, dir) = fixture("failed_sign_in_session");
+    let original = std::fs::read(&app.base_repo.path).unwrap();
+    app.log_out(&ctx);
+    let session = dir.join("session.json");
+    let malformed = "malformed saved session";
+    std::fs::write(&session, malformed).unwrap();
+
+    click_control(&mut app, &ctx, Id::new("sign_in_username"));
+    frame(&mut app, &ctx, vec![egui::Event::Text("alice".into())]);
+    press(&mut app, &ctx, egui::Key::Tab, egui::Modifiers::NONE);
+    frame(&mut app, &ctx, vec![egui::Event::Text("password".into())]);
+    press(&mut app, &ctx, egui::Key::Enter, egui::Modifiers::NONE);
+
+    assert!(app.view == View::SignIn);
+    assert!(app.auth.username.is_none() && !app.auth.busy());
+    assert!(app.state.teamspaces.is_empty());
+    assert!(app.state.projects.is_empty());
+    assert!(app.state.issues.is_empty());
+    assert_eq!(app.repo.path, app.base_repo.path);
+    assert_eq!(std::fs::read(&app.base_repo.path).unwrap(), original);
+    assert_eq!(std::fs::read_to_string(&session).unwrap(), malformed);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn invalid_cached_session_does_not_open_data_and_failed_logout_keeps_session_consistent() {
     let (mut app, ctx, dir) = fixture("invalid_session_cache");
     let loaded =
