@@ -8,6 +8,7 @@ pub enum Theme {
     #[default]
     Dark,
     Light,
+    Violet,
 }
 
 #[derive(Clone, Copy)]
@@ -20,6 +21,7 @@ pub struct Palette {
     pub muted: Color32,
     pub subtle: Color32,
     pub accent: Color32,
+    pub on_accent: Color32,
     pub primary: Color32,
     pub well: Color32,
     pub modal: Color32,
@@ -61,6 +63,7 @@ impl Theme {
                 muted: rgb(148, 163, 184),
                 subtle: rgb(100, 116, 139),
                 accent: rgb(129, 140, 248),
+                on_accent: rgb(241, 245, 249),
                 primary: rgb(106, 102, 232),
                 well: rgb(13, 15, 23),
                 modal: rgb(14, 16, 24),
@@ -92,6 +95,48 @@ impl Theme {
                     rgb(196, 197, 207),
                 ],
             },
+            Self::Violet => Palette {
+                bg: rgb(24, 23, 30),
+                sidebar: rgb(21, 20, 26),
+                card: rgb(43, 41, 52),
+                border: rgb(72, 67, 82),
+                text: rgb(245, 242, 252),
+                muted: rgb(208, 199, 226),
+                subtle: rgb(190, 181, 207),
+                accent: rgb(196, 174, 255),
+                on_accent: rgb(24, 23, 30),
+                primary: rgb(118, 82, 206),
+                well: rgb(26, 25, 33),
+                modal: rgb(33, 31, 41),
+                header: rgb(28, 27, 35),
+                recessed: rgb(22, 21, 28),
+                track: rgb(23, 22, 29),
+                hover: rgb(55, 51, 67),
+                card_hover: rgb(52, 48, 63),
+                inline_error: rgb(255, 161, 179),
+                card_shadow: [55, 90],
+                popup_shadow: 55,
+                modal_shadow: 90,
+                project_shadow: 24,
+                hover_border: rgb(151, 128, 193),
+                active: rgb(62, 54, 79),
+                selection: rgb(70, 57, 89),
+                primary_hover: rgb(128, 91, 216),
+                primary_pressed: rgb(104, 67, 189),
+                error_bg: rgb(88, 52, 67),
+                danger: rgb(255, 161, 179),
+                urgent: rgb(255, 162, 176),
+                high: rgb(245, 189, 121),
+                // Same saved color indexes, softened hues for the brighter dark surfaces.
+                categories: [
+                    rgb(196, 174, 255),
+                    rgb(115, 221, 178),
+                    rgb(245, 206, 120),
+                    rgb(118, 218, 232),
+                    rgb(244, 154, 182),
+                    rgb(209, 203, 221),
+                ],
+            },
             Self::Light => Palette {
                 bg: rgb(247, 248, 252),
                 sidebar: rgb(238, 240, 247),
@@ -101,6 +146,7 @@ impl Theme {
                 muted: rgb(82, 96, 119),
                 subtle: rgb(100, 113, 135),
                 accent: rgb(92, 80, 199),
+                on_accent: rgb(241, 245, 249),
                 primary: rgb(100, 85, 216),
                 well: rgb(239, 242, 249),
                 modal: rgb(250, 251, 254),
@@ -155,7 +201,7 @@ pub fn apply(ctx: &egui::Context, theme: Theme) {
     let colors = theme.palette();
     let mut style = (*ctx.style()).clone();
     style.visuals = match theme {
-        Theme::Dark => egui::Visuals::dark(),
+        Theme::Dark | Theme::Violet => egui::Visuals::dark(),
         Theme::Light => egui::Visuals::light(),
     };
     style.visuals.override_text_color = Some(colors.text);
@@ -187,7 +233,7 @@ pub fn apply(ctx: &egui::Context, theme: Theme) {
     style.visuals.widgets.active.weak_bg_fill = colors.active;
     // Pin the explicit choice so an OS appearance change cannot select an unconfigured style.
     ctx.set_theme(match theme {
-        Theme::Dark => egui::Theme::Dark,
+        Theme::Dark | Theme::Violet => egui::Theme::Dark,
         Theme::Light => egui::Theme::Light,
     });
     ctx.set_style(style);
@@ -251,15 +297,21 @@ impl Appearance {
     }
 }
 
+pub const PICKER_WIDTH: f32 = 226.0;
+
 pub fn picker(ui: &mut egui::Ui) -> Option<Theme> {
     let selected = current(ui.ctx());
     let mut action = None;
     ui.allocate_ui_with_layout(
-        egui::vec2(148.0, 30.0),
+        egui::vec2(PICKER_WIDTH, 30.0),
         egui::Layout::left_to_right(egui::Align::Center),
         |ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
-            for (theme, label) in [(Theme::Dark, "Dark"), (Theme::Light, "Light")] {
+            for (theme, label) in [
+                (Theme::Dark, "Dark"),
+                (Theme::Light, "Light"),
+                (Theme::Violet, "Violet"),
+            ] {
                 let colors = theme.palette();
                 let response = ui
                     .push_id(("appearance", label), |ui| {
@@ -338,5 +390,75 @@ mod tests {
         assert_eq!(light.theme(), egui::Theme::Light);
         assert!(dark.style().visuals.dark_mode);
         assert!(!light.style().visuals.dark_mode);
+    }
+
+    fn luminance(color: Color32) -> f64 {
+        let linear = |channel: u8| {
+            let value = f64::from(channel) / 255.0;
+            if value <= 0.04045 {
+                value / 12.92
+            } else {
+                ((value + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * linear(color.r()) + 0.7152 * linear(color.g()) + 0.0722 * linear(color.b())
+    }
+
+    fn contrast(foreground: Color32, background: Color32) -> f64 {
+        let a = luminance(foreground);
+        let b = luminance(background);
+        (a.max(b) + 0.05) / (a.min(b) + 0.05)
+    }
+
+    #[test]
+    fn violet_text_actions_and_semantic_colors_keep_readable_contrast() {
+        let colors = Theme::Violet.palette();
+        let surfaces = [
+            colors.bg,
+            colors.sidebar,
+            colors.card,
+            colors.well,
+            colors.modal,
+            colors.header,
+            colors.recessed,
+            colors.hover,
+            colors.card_hover,
+            colors.active,
+            colors.selection,
+            crate::design::mix(colors.card, colors.accent, 0.18),
+        ];
+        for foreground in [colors.text, colors.muted, colors.subtle, colors.accent] {
+            for background in surfaces {
+                assert!(
+                    contrast(foreground, background) >= 4.5,
+                    "Text contrast {:.2}:1 for {foreground:?} on {background:?}",
+                    contrast(foreground, background)
+                );
+            }
+        }
+        for background in [colors.primary, colors.primary_hover, colors.primary_pressed] {
+            assert!(contrast(Color32::WHITE, background) >= 4.5);
+        }
+        for color in
+            colors
+                .categories
+                .into_iter()
+                .chain([colors.danger, colors.urgent, colors.high])
+        {
+            assert!(contrast(color, colors.card) >= 4.5);
+            let chip_bg = crate::design::mix(colors.card, color, 0.10);
+            let chip_text = crate::design::mix(color, colors.text, 0.20);
+            assert!(contrast(chip_text, chip_bg) >= 4.5);
+        }
+        assert!(contrast(colors.inline_error, colors.error_bg) >= 4.5);
+        assert!(contrast(colors.on_accent, colors.accent) >= 3.0);
+        assert!(contrast(rgb(241, 245, 249), colors.primary) >= 4.5);
+        assert!(luminance(colors.bg) > luminance(Theme::Dark.palette().bg));
+        println!(
+            "Violet body/card contrast {:.2}:1; metadata/card {:.2}:1; white/primary {:.2}:1",
+            contrast(colors.text, colors.card),
+            contrast(colors.subtle, colors.card),
+            contrast(Color32::WHITE, colors.primary)
+        );
     }
 }

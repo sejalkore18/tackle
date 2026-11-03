@@ -107,6 +107,7 @@ pub fn show(
                             "Session",
                             None,
                             "Log out without removing your workspace.",
+                            156.0,
                             |ui| {
                                 let response = ui.add(
                                     egui::Button::new("Log out").min_size(Vec2::new(80.0, 28.0)),
@@ -130,6 +131,7 @@ pub fn show(
                             "Appearance",
                             None,
                             "Choose a color theme for this Mac.",
+                            super::theme::PICKER_WIDTH + 8.0,
                             |ui| {
                                 if let Some(selected) = super::theme::picker(ui) {
                                     action = Some(Action::Theme(selected));
@@ -214,6 +216,7 @@ pub fn show(
                                     project.key,
                                     if count == 1 { "issue" } else { "issues" }
                                 ),
+                                156.0,
                                 |ui| {
                                     let response = ui
                                         .add_enabled(
@@ -264,6 +267,7 @@ pub fn show(
                             } else {
                                 "Permanently removes all workspace data from MongoDB and this Mac."
                             },
+                            156.0,
                             |ui| {
                                 let response = ui.add_enabled(
                                     writable && collaborators.is_owner() != Some(false),
@@ -503,6 +507,7 @@ fn setting_row(
     title: &str,
     marker: Option<egui::Color32>,
     description: &str,
+    control_width: f32,
     control: impl FnOnce(&mut egui::Ui),
 ) {
     let colors = crate::theme::palette(ui.ctx());
@@ -511,7 +516,7 @@ fn setting_row(
             super::project_mark(ui, color, 26.0);
             ui.add_space(8.0);
         }
-        let text_width = (ui.available_width() - 156.0).max(200.0);
+        let text_width = (ui.available_width() - control_width).max(200.0);
         ui.allocate_ui_with_layout(
             Vec2::new(text_width, 36.0),
             Layout::top_down(Align::Min),

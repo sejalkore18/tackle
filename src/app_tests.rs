@@ -3835,73 +3835,81 @@ fn collaborator_list_hides_removal_for_non_owners_and_fits_small_windows() {
 }
 
 #[test]
-fn light_theme_is_saved_locally_and_keeps_workspace_actions_on_the_original_issue() {
-    let (mut app, ctx, dir) = fixture("appearance_switch");
-    let workspace_before = std::fs::read(&app.repo.path).unwrap();
-    let preferences_before = serde_json::to_value(&app.column_preferences).unwrap();
-    let original = app.state.issues[0].clone();
-    app.view = View::Settings;
-    frame(&mut app, &ctx, vec![]);
-    let button = ctx
-        .read_response(Id::new(("appearance_theme", "Light")))
-        .unwrap()
-        .rect;
-    frame(&mut app, &ctx, vec![pointer(button.center(), true)]);
-    frame(&mut app, &ctx, vec![pointer(button.center(), false)]);
-    frame(&mut app, &ctx, vec![]);
-    assert!(app.appearance.selected == theme::Theme::Light);
-    assert!(!ctx.style().visuals.dark_mode);
-    assert_eq!(
-        ctx.style().visuals.panel_fill,
-        theme::Theme::Light.palette().bg
-    );
-    let (restored, error) = theme::Appearance::load(&app.base_repo);
-    assert!(error.is_none());
-    assert!(restored.selected == theme::Theme::Light);
-    assert_eq!(std::fs::read(&app.repo.path).unwrap(), workspace_before);
-    assert_eq!(
-        serde_json::to_value(&app.column_preferences).unwrap(),
-        preferences_before
-    );
+fn light_and_violet_themes_persist_and_keep_workspace_actions_on_the_original_issue() {
+    for (selected, label) in [
+        (theme::Theme::Light, "Light"),
+        (theme::Theme::Violet, "Violet"),
+    ] {
+        let (mut app, ctx, dir) = fixture(&format!("appearance_switch_{label}"));
+        let workspace_before = std::fs::read(&app.repo.path).unwrap();
+        let preferences_before = serde_json::to_value(&app.column_preferences).unwrap();
+        let original = app.state.issues[0].clone();
+        app.view = View::Settings;
+        frame(&mut app, &ctx, vec![]);
+        let button = ctx
+            .read_response(Id::new(("appearance_theme", label)))
+            .unwrap()
+            .rect;
+        frame(&mut app, &ctx, vec![pointer(button.center(), true)]);
+        frame(&mut app, &ctx, vec![pointer(button.center(), false)]);
+        frame(&mut app, &ctx, vec![]);
+        assert!(app.appearance.selected == selected);
+        assert_eq!(
+            ctx.style().visuals.dark_mode,
+            selected != theme::Theme::Light
+        );
+        assert_eq!(ctx.style().visuals.panel_fill, selected.palette().bg);
+        let (restored, error) = theme::Appearance::load(&app.base_repo);
+        assert!(error.is_none());
+        assert!(restored.selected == selected);
+        assert_eq!(std::fs::read(&app.repo.path).unwrap(), workspace_before);
+        assert_eq!(
+            serde_json::to_value(&app.column_preferences).unwrap(),
+            preferences_before
+        );
 
-    // App appearance survives account changes; editing still targets the saved issue.
-    app.clear_account(&ctx);
-    frame(&mut app, &ctx, vec![]);
-    assert!(!ctx.style().visuals.dark_mode);
-    assert!(app.appearance.selected == theme::Theme::Light);
-    app.state = app.repo.load().unwrap().unwrap();
-    app.teamspace = app.state.teamspaces[0].id;
-    app.project = Some(original.project_id);
-    app.view = View::Board;
-    app.show_dialog(Dialog::Issue {
-        draft: original.clone(),
-        is_new: false,
-        confirm_delete: false,
-    });
-    frame(&mut app, &ctx, vec![]);
-    let Dialog::Issue { draft, .. } = app.dialog.as_mut().unwrap() else {
-        panic!()
-    };
-    draft.title = "Edited in light mode".into();
-    press(&mut app, &ctx, egui::Key::Enter, egui::Modifiers::COMMAND);
-    assert!(app.dialog.is_none());
-    let saved = app.repo.load().unwrap().unwrap();
-    let issue = saved
-        .issues
-        .iter()
-        .find(|issue| issue.id == original.id)
-        .unwrap();
-    assert_eq!(issue.title, "Edited in light mode");
-    assert_eq!(issue.number, original.number);
-    assert_eq!(issue.project_id, original.project_id);
-    std::fs::remove_dir_all(dir).unwrap();
+        // App appearance survives account changes; editing still targets the saved issue.
+        app.clear_account(&ctx);
+        frame(&mut app, &ctx, vec![]);
+        assert_eq!(
+            ctx.style().visuals.dark_mode,
+            selected != theme::Theme::Light
+        );
+        assert!(app.appearance.selected == selected);
+        app.state = app.repo.load().unwrap().unwrap();
+        app.teamspace = app.state.teamspaces[0].id;
+        app.project = Some(original.project_id);
+        app.view = View::Board;
+        app.show_dialog(Dialog::Issue {
+            draft: original.clone(),
+            is_new: false,
+            confirm_delete: false,
+        });
+        frame(&mut app, &ctx, vec![]);
+        let Dialog::Issue { draft, .. } = app.dialog.as_mut().unwrap() else {
+            panic!()
+        };
+        draft.title = format!("Edited in {label} mode");
+        press(&mut app, &ctx, egui::Key::Enter, egui::Modifiers::COMMAND);
+        assert!(app.dialog.is_none());
+        let saved = app.repo.load().unwrap().unwrap();
+        let issue = saved
+            .issues
+            .iter()
+            .find(|issue| issue.id == original.id)
+            .unwrap();
+        assert_eq!(issue.title, format!("Edited in {label} mode"));
+        assert_eq!(issue.number, original.number);
+        assert_eq!(issue.project_id, original.project_id);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 }
 
 #[test]
 fn failed_theme_save_preserves_memory_disk_and_visible_theme() {
-    let (mut app, ctx, dir) = fixture("appearance_save_failure");
+    let (mut app, ctx, dir) = fixture("appearance_save_failure_violet");
     app.appearance
-        .set(&app.base_repo, theme::Theme::Light)
+        .set(&app.base_repo, theme::Theme::Violet)
         .unwrap();
     frame(&mut app, &ctx, vec![]);
     let path = dir.join("appearance.json");
@@ -3917,8 +3925,8 @@ fn failed_theme_save_preserves_memory_disk_and_visible_theme() {
     frame(&mut app, &ctx, vec![pointer(button.center(), true)]);
     frame(&mut app, &ctx, vec![pointer(button.center(), false)]);
     assert!(app.error.contains("Could not save changes"));
-    assert!(app.appearance.selected == theme::Theme::Light);
-    assert!(!ctx.style().visuals.dark_mode);
+    assert!(app.appearance.selected == theme::Theme::Violet);
+    assert!(ctx.style().visuals.dark_mode);
     assert_eq!(std::fs::read(path).unwrap(), saved);
     assert_eq!(std::fs::read(&app.repo.path).unwrap(), workspace);
     std::fs::remove_dir_all(dir).unwrap();
@@ -3945,7 +3953,13 @@ fn appearance_picker_is_keyboard_reachable_and_fits_the_minimum_window() {
         .read_response(Id::new(("appearance_theme", "Light")))
         .unwrap()
         .rect;
+    let violet = ctx
+        .read_response(Id::new(("appearance_theme", "Violet")))
+        .unwrap()
+        .rect;
     assert!(dark.right() <= light.left());
+    assert!(light.right() <= violet.left());
+    assert!(violet.right() <= 1000.0 && violet.bottom() <= 600.0);
     assert!(light.right() <= 1000.0 && light.bottom() <= 600.0);
     ctx.memory_mut(|memory| memory.surrender_focus(memory.focused().unwrap_or(Id::NULL)));
     let small_press = |app: &mut Tackle, key_code| {
@@ -3973,5 +3987,17 @@ fn appearance_picker_is_keyboard_reachable_and_fits_the_minimum_window() {
         "Light theme must be reachable with Tab and Return"
     );
     assert!(app.appearance.selected == theme::Theme::Light);
+    small_press(&mut app, egui::Key::Tab);
+    let focused = ctx
+        .memory(|memory| memory.focused())
+        .and_then(|id| ctx.read_response(id))
+        .unwrap();
+    let violet = ctx
+        .read_response(Id::new(("appearance_theme", "Violet")))
+        .unwrap();
+    assert_eq!(focused.rect, violet.rect);
+    small_press(&mut app, egui::Key::Enter);
+    assert!(app.appearance.selected == theme::Theme::Violet);
+    assert!(ctx.style().visuals.dark_mode);
     std::fs::remove_dir_all(dir).unwrap();
 }

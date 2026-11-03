@@ -12,8 +12,9 @@ omit that adjustment. Display scale and zoom affect the final rasterization.
 ## 1. Design direction
 
 Tackle is a focused desktop workspace for organizing issues. Its aesthetic is a
-dense, quiet interface with Dark and Light appearance options. Dark uses near-black
-blue-tinted surfaces; Light uses pale blue-gray surfaces and white cards. Both use
+dense, quiet interface with Dark, Light, and Violet appearance options. Dark uses
+near-black blue-tinted surfaces; Light uses pale blue-gray surfaces and white
+cards. Violet uses soft charcoal surfaces with a restrained violet tint. All use
 fine borders, soft elevation, clear typography, and sparing violet accents. The
 layout is inspired by Linear, with native macOS window behavior and an offline-first
 workflow.
@@ -89,8 +90,10 @@ do not use an old screenshot as justification for silently redesigning the UI.
 
 ### Theme selection
 
-Settings → Appearance provides Dark and Light buttons. A selected button has a
-violet outline; both options support Tab and Return/Space with the shared focus
+Settings → Appearance provides Dark, Light, and Violet buttons in one row.
+Reserve 234 points for the 226-point picker and its gap so the three choices fit
+beside the caption at the minimum window size. A selected button has a violet
+outline; all options support Tab and Return/Space with the shared focus
 indicator. Selection applies immediately after a successful atomic save to the
 installation's `appearance.json`, alongside the base repository. Dark remains the
 default. The choice survives restarts, workspace/account switching, and logout;
@@ -143,6 +146,32 @@ variants: violet `#5C50C7`, green `#117B58`, amber `#9B6709`, cyan `#09758B`,
 rose `#BB3357`, slate `#646D82`. Urgent and High use `#B52D3B` and
 `#9C5B08`. Project IDs, saved color indexes, and issue status/priority mappings
 stay stable when switching themes.
+
+### Violet palette
+
+Violet is a softer dark option with layered charcoal backgrounds and a restrained
+violet tint, still visibly brighter than Dark. Recessed shades stay above pure
+black. Apply the darkest shades to the large canvas, sidebar, and board wells;
+cards retain a lighter charcoal fill so content stays distinct. Keep the same
+typography, density, interactions, and violet action hierarchy.
+Use `bg #18171E`, `sidebar #15141A`, `card #2B2934`, `border #484352`,
+`text #F5F2FC`, `muted #D0C7E2`, `subtle #BEB5CF`, and `accent #C4AEFF`.
+Board wells use `#1A1921`, modals `#211F29`, headers `#1C1B23`, recessed controls
+`#16151C`, and progress tracks `#17161D`. Hover, active, and text-selection
+surfaces use `#373343`, `#3E364F`, and `#463959`. Primary actions retain white
+text on `#7652CE`, with `#805BD8` hover and `#6843BD` pressed fills.
+
+Categorical indexes and meanings stay stable: violet `#C4AEFF`, green `#73DDB2`,
+amber `#F5CE78`, cyan `#76DAE8`, rose `#F49AB6`, slate `#D1CBDD`. Destructive
+and error text use `#FFA1B3`, with `#583443` for the error banner; Urgent and
+High use `#FFA2B0` and `#F5BD79`. Filled lavender checkboxes use dark
+`on_accent #18171E` checkmarks; keep this separate from primary-action text.
+
+Violet's main, secondary, tertiary, and accent text must maintain at least 4.5:1
+contrast on content and interaction surfaces. White primary-action text and
+semantic label chips meet the same minimum. The palette regression test covers
+these combinations, including dropdown selections and action hover/pressed states.
+Review renderer output as well as these numeric checks when changing this palette.
 
 ### Shared categorical/project palette
 
@@ -536,7 +565,9 @@ action and retain enough context to distinguish “no data” from “no filter 
 
 These Dark shadows have zero spread. Light retains the same geometry and motion,
 with black alpha 18 → 36 for board cards, 24 for dropdowns, 45 for modals, and
-14 for roadmap cards to keep elevation quiet on pale surfaces. Avoid adding a
+14 for roadmap cards to keep elevation quiet on pale surfaces. Violet uses black
+alpha 55 → 90 for board cards, 55 for dropdowns, 90 for modals, and 24 for roadmap
+cards, preserving depth without heavy black shadows. Avoid adding a
 large shadow to every recessed panel. Small semantic dots and drop targets use localized glows; they should not
 turn into neon panel outlines.
 

@@ -1059,7 +1059,7 @@ fn subtask_section(ui: &mut egui::Ui, draft: &mut Issue) {
                                     state.bg_fill = if checked { colors.accent } else { colors.bg };
                                     state.bg_stroke =
                                         Stroke::new(1.0_f32, if checked { colors.accent } else { colors.subtle });
-                                    state.fg_stroke = Stroke::new(1.4_f32, if checked { egui::Color32::from_rgb(241, 245, 249) } else { colors.text });
+                                    state.fg_stroke = Stroke::new(1.4_f32, if checked { colors.on_accent } else { colors.text });
                                     state.expansion = 0.0;
                                 }
                                 ui.checkbox(&mut task.done, "");

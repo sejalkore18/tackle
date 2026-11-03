@@ -388,7 +388,7 @@ fn marker_view(ui: &mut egui::Ui, marker: &Marker) {
                         center + Vec2::new(-1.0, 2.0),
                         center + Vec2::new(3.0, -2.0),
                     ],
-                    Stroke::new(1.0_f32, egui::Color32::from_rgb(241, 245, 249)),
+                    Stroke::new(1.0_f32, colors.on_accent),
                 ));
             }
         }
