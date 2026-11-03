@@ -9,13 +9,20 @@ fn fixture(name: &str) -> (Tackle, egui::Context, std::path::PathBuf) {
     let project = Some(state.projects[0].id);
     let ctx = egui::Context::default();
     configure(&ctx);
+    let mut auth = auth::Service::for_test(Ok(()));
+    auth.test_state = Some(state.clone());
     let app = Tackle {
         state,
+        base_repo: Repository::new(repo.path.clone()),
+        base_storage_error: None,
         repo,
         storage_blocked: false,
         teamspace,
         project,
         view: View::Board,
+        sign_in: sign_in::Draft::default(),
+        auth,
+        workspace_accounts: workspace_accounts::Registry::default(),
         search: String::new(),
         filters: IssueFilter::default(),
         column_preferences: filter_preferences::Preferences::default(),
@@ -30,6 +37,7 @@ fn fixture(name: &str) -> (Tackle, egui::Context, std::path::PathBuf) {
         board_state: board::State::default(),
         picture_editor: description_images::Editor::default(),
         settings_message: String::new(),
+        collaborators: collaborators::Form::default(),
         splash_until: None,
         #[cfg(feature = "snapshots")]
         snapshot_frames: 0,
@@ -1130,6 +1138,178 @@ fn click_control(app: &mut Tackle, ctx: &egui::Context, id: Id) {
     );
     frame(app, ctx, vec![pointer(pos, false)]);
     frame(app, ctx, vec![]);
+}
+
+#[test]
+fn logout_and_local_sign_in_preserve_workspace_and_scope_shortcuts() {
+    let (mut app, ctx, dir) = fixture("local_sign_in");
+    let before_disk = std::fs::read(&app.base_repo.path).unwrap();
+    let before_state = serde_json::to_value(&app.state).unwrap();
+    let teamspace = app.teamspace;
+    let project = app.project;
+    app.view = View::Settings;
+    click_control(&mut app, &ctx, Id::new("settings_logout"));
+    assert!(app.view == View::SignIn);
+    assert!(app.auth.username.is_none());
+    assert!(ctx.memory(|memory| memory.has_focus(Id::new("sign_in_username"))));
+    click_control(&mut app, &ctx, Id::new("sign_in_submit"));
+    assert!(app.view == View::SignIn, "Empty fields cannot sign in");
+    click_control(&mut app, &ctx, Id::new("sign_in_username"));
+    frame(&mut app, &ctx, vec![egui::Event::Text("nora".into())]);
+    press(&mut app, &ctx, egui::Key::Enter, egui::Modifiers::NONE);
+    assert!(app.view == View::SignIn, "Both fields are required");
+    for shortcut in [
+        egui::Key::N,
+        egui::Key::Comma,
+        egui::Key::F,
+        egui::Key::Num1,
+        egui::Key::Num2,
+        egui::Key::Num3,
+        egui::Key::Num4,
+        egui::Key::Slash,
+    ] {
+        press(&mut app, &ctx, shortcut, egui::Modifiers::COMMAND);
+        assert!(app.view == View::SignIn);
+        assert!(app.dialog.is_none());
+    }
+    click_control(&mut app, &ctx, Id::new("sign_in_username"));
+    press(&mut app, &ctx, egui::Key::Tab, egui::Modifiers::NONE);
+    assert!(ctx.memory(|memory| memory.has_focus(Id::new("sign_in_password"))));
+    frame(&mut app, &ctx, vec![egui::Event::Text("local-only".into())]);
+    press(&mut app, &ctx, egui::Key::Tab, egui::Modifiers::SHIFT);
+    assert!(ctx.memory(|memory| memory.has_focus(Id::new("sign_in_username"))));
+    press(&mut app, &ctx, egui::Key::Tab, egui::Modifiers::NONE);
+    press(&mut app, &ctx, egui::Key::Enter, egui::Modifiers::NONE);
+    assert!(app.view == View::Board);
+    assert_eq!(app.teamspace, teamspace);
+    assert_eq!(app.project, project);
+    assert_eq!(app.auth.username.as_deref(), Some("nora"));
+    assert_eq!(serde_json::to_value(&app.state).unwrap(), before_state);
+    assert_eq!(std::fs::read(&app.base_repo.path).unwrap(), before_disk);
+
+    app.view = View::Settings;
+    click_control(&mut app, &ctx, Id::new("settings_logout"));
+    // Signing in clears both fields; the next welcome page starts empty.
+    click_control(&mut app, &ctx, Id::new("sign_in_submit"));
+    assert!(app.view == View::SignIn);
+    click_control(&mut app, &ctx, Id::new("sign_in_username"));
+    frame(&mut app, &ctx, vec![egui::Event::Text("   ".into())]);
+    click_control(&mut app, &ctx, Id::new("sign_in_password"));
+    frame(&mut app, &ctx, vec![egui::Event::Text("password".into())]);
+    click_control(&mut app, &ctx, Id::new("sign_in_submit"));
+    assert!(app.view == View::SignIn, "Whitespace usernames are empty");
+    click_control(&mut app, &ctx, Id::new("sign_in_username"));
+    frame(&mut app, &ctx, vec![egui::Event::Text("nora".into())]);
+    click_control(&mut app, &ctx, Id::new("sign_in_submit"));
+    assert!(
+        app.view == View::Board,
+        "Mouse submission returns to the board"
+    );
+    assert_eq!(std::fs::read(&app.base_repo.path).unwrap(), before_disk);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn create_user_switches_forms_and_opens_an_empty_account() {
+    let (mut app, ctx, dir) = fixture("create_local_user");
+    let before = std::fs::read(&app.base_repo.path).unwrap();
+    app.log_out(&ctx);
+    click_control(&mut app, &ctx, Id::new("sign_in_create_user"));
+    assert!(ctx.memory(|memory| memory.has_focus(Id::new("sign_in_username"))));
+    click_control(&mut app, &ctx, Id::new("sign_in_submit"));
+    assert!(app.view == View::SignIn);
+    click_control(&mut app, &ctx, Id::new("sign_in_username"));
+    frame(&mut app, &ctx, vec![egui::Event::Text("new-user".into())]);
+    press(&mut app, &ctx, egui::Key::Tab, egui::Modifiers::NONE);
+    frame(
+        &mut app,
+        &ctx,
+        vec![egui::Event::Text("local-password".into())],
+    );
+    // Returning to sign in discards the creation fields.
+    click_control(&mut app, &ctx, Id::new("sign_in_create_user"));
+    click_control(&mut app, &ctx, Id::new("sign_in_submit"));
+    assert!(app.view == View::SignIn);
+    click_control(&mut app, &ctx, Id::new("sign_in_create_user"));
+    frame(&mut app, &ctx, vec![egui::Event::Text("new-user".into())]);
+    press(&mut app, &ctx, egui::Key::Tab, egui::Modifiers::NONE);
+    frame(
+        &mut app,
+        &ctx,
+        vec![egui::Event::Text("local-password".into())],
+    );
+    press(&mut app, &ctx, egui::Key::Enter, egui::Modifiers::NONE);
+    assert!(app.view == View::Settings);
+    assert_eq!(std::fs::read(&app.base_repo.path).unwrap(), before);
+    assert!(app.state.teamspaces.is_empty());
+    assert!(app.state.projects.is_empty());
+    assert!(app.state.issues.is_empty());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn rejected_authentication_keeps_welcome_open_and_workspace_intact() {
+    let (mut app, ctx, dir) = fixture("rejected_authentication");
+    let before = std::fs::read(&app.base_repo.path).unwrap();
+    app.log_out(&ctx);
+    app.auth.test_result = Some(Err("Incorrect username or password.".into()));
+    click_control(&mut app, &ctx, Id::new("sign_in_username"));
+    frame(&mut app, &ctx, vec![egui::Event::Text("user".into())]);
+    press(&mut app, &ctx, egui::Key::Tab, egui::Modifiers::NONE);
+    frame(&mut app, &ctx, vec![egui::Event::Text("wrong".into())]);
+    press(&mut app, &ctx, egui::Key::Enter, egui::Modifiers::NONE);
+    assert!(app.view == View::SignIn);
+    assert!(!app.auth.busy());
+    assert_eq!(std::fs::read(&app.base_repo.path).unwrap(), before);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn welcome_fits_minimum_window_and_retains_read_only_storage_error() {
+    let (mut app, ctx, dir) = fixture("sign_in_read_only");
+    let malformed = b"Unsupported or damaged workspace";
+    std::fs::write(&app.repo.path, malformed).unwrap();
+    app.state = Workspace::empty();
+    app.teamspace = 0;
+    app.project = None;
+    app.storage_blocked = true;
+    app.error = "Saved data could not be loaded. The file has been preserved.".into();
+    app.view = View::Settings;
+    click_control(&mut app, &ctx, Id::new("settings_logout"));
+    assert!(app.view == View::SignIn);
+    for size in [Vec2::new(1000.0, 600.0), Vec2::new(1480.0, 940.0)] {
+        for _ in 0..3 {
+            let _ = ctx.run(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+                    ..Default::default()
+                },
+                |ctx| app.render(ctx),
+            );
+        }
+        for id in [
+            "sign_in_username",
+            "sign_in_password",
+            "sign_in_submit",
+            "sign_in_create_user",
+        ] {
+            let rect = ctx.read_response(Id::new(id)).unwrap().rect;
+            assert!(
+                rect.left() >= 0.0 && rect.right() <= size.x && rect.bottom() < size.y,
+                "{id}: {rect:?} in {size:?}"
+            );
+        }
+    }
+    click_control(&mut app, &ctx, Id::new("sign_in_username"));
+    frame(&mut app, &ctx, vec![egui::Event::Text("local".into())]);
+    click_control(&mut app, &ctx, Id::new("sign_in_password"));
+    frame(&mut app, &ctx, vec![egui::Event::Text("welcome".into())]);
+    click_control(&mut app, &ctx, Id::new("sign_in_submit"));
+    assert!(app.view == View::Board);
+    assert!(!app.storage_blocked);
+    assert!(app.error.is_empty());
+    assert_eq!(std::fs::read(&app.base_repo.path).unwrap(), malformed);
+    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]
@@ -3209,5 +3389,195 @@ fn column_badge_opens_a_visible_editor_when_its_list_group_is_below_the_viewport
         app.column_preferences.columns(&scope)[3],
         IssueFilter::for_column(Status::Done)
     );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn workspace_creation_saves_unique_account_links_and_preserves_state_on_failure() {
+    let (mut app, ctx, dir) = fixture("workspace_account_creation");
+    let before_disk = std::fs::read(&app.repo.path).unwrap();
+    let before_state = serde_json::to_value(&app.state).unwrap();
+    let links = dir.join("workspace-links.json");
+    std::fs::create_dir(&links).unwrap();
+    assert!(app.create_workspace("Cannot save links").is_err());
+    assert_eq!(serde_json::to_value(&app.state).unwrap(), before_state);
+    assert_eq!(std::fs::read(&app.repo.path).unwrap(), before_disk);
+    std::fs::remove_dir(&links).unwrap();
+    let original = dir.join("original.json");
+    std::fs::rename(&app.repo.path, &original).unwrap();
+    std::fs::create_dir(&app.repo.path).unwrap();
+    assert!(app.create_workspace("Cannot save workspace").is_err());
+    assert_eq!(serde_json::to_value(&app.state).unwrap(), before_state);
+    assert_eq!(std::fs::read(&original).unwrap(), before_disk);
+    std::fs::remove_dir(&app.repo.path).unwrap();
+    std::fs::rename(original, &app.repo.path).unwrap();
+    app.create_workspace("First linked workspace").unwrap();
+    app.create_workspace("Second linked workspace").unwrap();
+    frame(&mut app, &ctx, vec![]);
+    frame(&mut app, &ctx, vec![]);
+    frame(&mut app, &ctx, vec![]);
+    let saved: serde_json::Value = serde_json::from_slice(&std::fs::read(links).unwrap()).unwrap();
+    let links = saved.as_array().unwrap();
+    assert_eq!(links.len(), 2);
+    assert_ne!(links[0]["workspace_id"], links[1]["workspace_id"]);
+    assert!(
+        links
+            .iter()
+            .all(|link| link["username"] == "test-user" && link["synced"] == true)
+    );
+    app.auth.username = None;
+    assert!(app.create_workspace("Not signed in").is_err());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn switching_accounts_clears_all_visible_data_and_keeps_separate_local_files() {
+    let (mut app, ctx, dir) = fixture("account_isolation");
+    let legacy = std::fs::read(&app.repo.path).unwrap();
+    let mut alice = Workspace::demo();
+    alice.teamspaces[0].name = "Alice workspace".into();
+    let loaded = account_loading::Loaded::for_test(&app.base_repo, "alice", alice).unwrap();
+    let alice_path = loaded.repo.path.clone();
+    app.activate_account(loaded);
+    app.search = "private search".into();
+    app.new_issue(Status::Backlog);
+    app.log_out(&ctx);
+    assert!(
+        app.state.teamspaces.is_empty()
+            && app.state.projects.is_empty()
+            && app.state.issues.is_empty()
+    );
+    assert!(app.dialog.is_none() && app.search.is_empty());
+    let loaded =
+        account_loading::Loaded::for_test(&app.base_repo, "bob", Workspace::empty()).unwrap();
+    let bob_path = loaded.repo.path.clone();
+    app.activate_account(loaded);
+    assert!(app.view == View::Settings);
+    assert_ne!(alice_path, bob_path);
+    assert!(app.state.teamspaces.is_empty());
+    app.create_workspace("Bob workspace").unwrap();
+    assert_eq!(app.state.teamspaces.len(), 1);
+    assert_eq!(app.state.teamspaces[0].name, "Bob workspace");
+    assert_eq!(
+        Repository::new(alice_path)
+            .load()
+            .unwrap()
+            .unwrap()
+            .teamspaces[0]
+            .name,
+        "Alice workspace"
+    );
+    assert_eq!(std::fs::read(&app.base_repo.path).unwrap(), legacy);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn failed_workspace_loading_never_exposes_previous_account_records() {
+    let (mut app, ctx, dir) = fixture("failed_account_load");
+    let original = std::fs::read(&app.repo.path).unwrap();
+    app.log_out(&ctx);
+    app.auth.test_result = Some(Err(
+        "Could not load your workspace list. Please retry.".into()
+    ));
+    click_control(&mut app, &ctx, Id::new("sign_in_username"));
+    frame(&mut app, &ctx, vec![egui::Event::Text("bob".into())]);
+    press(&mut app, &ctx, egui::Key::Tab, egui::Modifiers::NONE);
+    frame(&mut app, &ctx, vec![egui::Event::Text("password".into())]);
+    press(&mut app, &ctx, egui::Key::Enter, egui::Modifiers::NONE);
+    assert!(app.view == View::SignIn);
+    assert!(app.auth.username.is_none());
+    assert!(
+        app.state.teamspaces.is_empty()
+            && app.state.projects.is_empty()
+            && app.state.issues.is_empty()
+    );
+    assert_eq!(std::fs::read(&app.base_repo.path).unwrap(), original);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn remembered_account_restores_without_sign_in_and_logout_survives_restart() {
+    let (mut app, ctx, dir) = fixture("remembered_session");
+    let loaded =
+        account_loading::Loaded::for_test(&app.base_repo, "alice", Workspace::empty()).unwrap();
+    app.finish_sign_in(loaded).unwrap();
+    app.create_workspace("Alice cached workspace").unwrap();
+    let saved_path = app.repo.path.clone();
+    app.clear_account(&ctx); // Simulate process exit without logging out.
+    app.restore_session(&ctx);
+    assert!(app.view != View::SignIn);
+    assert_eq!(app.auth.username.as_deref(), Some("alice"));
+    assert_eq!(app.state.teamspaces[0].name, "Alice cached workspace");
+    assert_eq!(app.repo.path, saved_path);
+    app.log_out(&ctx);
+    assert!(app.view == View::SignIn);
+    assert!(session::username(&app.base_repo).unwrap().is_none());
+    app.restore_session(&ctx);
+    assert!(app.view == View::SignIn && app.state.teamspaces.is_empty());
+    assert!(
+        saved_path.is_file(),
+        "Logout must preserve the account's cached workspace"
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn invalid_cached_session_does_not_open_data_and_failed_logout_keeps_session_consistent() {
+    let (mut app, ctx, dir) = fixture("invalid_session_cache");
+    let loaded =
+        account_loading::Loaded::for_test(&app.base_repo, "alice", Workspace::empty()).unwrap();
+    app.finish_sign_in(loaded).unwrap();
+    app.create_workspace("Alice workspace").unwrap();
+    let account_path = app.repo.path.clone();
+    let marker = dir.join("session.json");
+    std::fs::remove_file(&marker).unwrap();
+    std::fs::create_dir(&marker).unwrap();
+    app.log_out(&ctx);
+    assert!(
+        app.view != View::SignIn,
+        "Failed durable logout must not report success"
+    );
+    assert_eq!(app.auth.username.as_deref(), Some("alice"));
+    assert!(app.error.contains("Could not log out"));
+    std::fs::remove_dir(&marker).unwrap();
+    session::remember(&app.base_repo, "alice").unwrap();
+    app.clear_account(&ctx);
+    std::fs::write(&account_path, "malformed saved workspace").unwrap();
+    app.restore_session(&ctx);
+    assert!(app.view == View::SignIn);
+    assert!(app.auth.username.is_none() && app.state.teamspaces.is_empty());
+    assert_eq!(
+        std::fs::read_to_string(&account_path).unwrap(),
+        "malformed saved workspace"
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn settings_adds_collaborators_and_typing_n_does_not_open_an_issue() {
+    let (mut app, ctx, dir) = fixture("collaborators_settings");
+    app.create_workspace("Shared workspace").unwrap();
+    frame(&mut app, &ctx, vec![]);
+    frame(&mut app, &ctx, vec![]);
+    app.view = View::Settings;
+    app.collaborators.test_result = Some(Err("No Tackle user named nobody was found.".into()));
+    click_control(&mut app, &ctx, Id::new("collaborator_username"));
+    frame(
+        &mut app,
+        &ctx,
+        vec![
+            key(egui::Key::N, egui::Modifiers::NONE),
+            egui::Event::Text("n".into()),
+        ],
+    );
+    assert!(app.dialog.is_none());
+    frame(&mut app, &ctx, vec![egui::Event::Text("obody".into())]);
+    click_control(&mut app, &ctx, Id::new("settings_add_collaborator"));
+    rendered_text_center(&mut app, &ctx, "No Tackle user named nobody was found.");
+    app.collaborators.test_result = Some(Ok("Added collaborator.".into()));
+    click_control(&mut app, &ctx, Id::new("collaborator_username"));
+    press(&mut app, &ctx, egui::Key::Enter, egui::Modifiers::NONE);
+    rendered_text_center(&mut app, &ctx, "Added collaborator.");
+    assert!(app.dialog.is_none() && app.view == View::Settings);
     std::fs::remove_dir_all(dir).unwrap();
 }

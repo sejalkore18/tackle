@@ -8,6 +8,8 @@ use tackle::model::Workspace;
 const RED: egui::Color32 = egui::Color32::from_rgb(225, 115, 130);
 
 pub enum Action {
+    LogOut,
+    AddCollaborator,
     Shortcuts,
     Delete(u64),
     DeleteProject(u64),
@@ -45,6 +47,8 @@ pub fn show(
     current: u64,
     writable: bool,
     message: &str,
+    collaborators: &mut super::collaborators::Form,
+    shareable: bool,
 ) -> Option<Action> {
     let mut action = None;
     let (header, _) = ui.allocate_exact_size(
@@ -93,6 +97,29 @@ pub fn show(
                             .size(12.0)
                             .color(MUTED),
                     );
+                    ui.add_space(22.0);
+                    card().show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        setting_row(
+                            ui,
+                            "Session",
+                            None,
+                            "Return to the welcome screen. Your workspace stays on this Mac.",
+                            |ui| {
+                                let response = ui.add(
+                                    egui::Button::new("Log out").min_size(Vec2::new(80.0, 28.0)),
+                                );
+                                ui.interact(
+                                    response.rect,
+                                    Id::new("settings_logout"),
+                                    egui::Sense::hover(),
+                                );
+                                if response.clicked() {
+                                    action = Some(Action::LogOut);
+                                }
+                            },
+                        );
+                    });
                     ui.add_space(22.0);
                     if !message.is_empty() {
                         Frame::new()
@@ -155,6 +182,21 @@ pub fn show(
                                 );
                             });
                         });
+                    });
+                    ui.add_space(22.0);
+                    ui.label(RichText::new("Collaborators").font(design::semibold(14.0)));
+                    ui.add_space(5.0);
+                    ui.label(
+                        RichText::new("Add Tackle users who can view and edit this workspace.")
+                            .size(11.0)
+                            .color(MUTED),
+                    );
+                    ui.add_space(12.0);
+                    card().show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        if collaborators.show(ui, current, writable && shareable) {
+                            action = Some(Action::AddCollaborator);
+                        }
                     });
                     ui.add_space(22.0);
                     ui.label(RichText::new("Projects").font(design::semibold(14.0)));

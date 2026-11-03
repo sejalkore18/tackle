@@ -17,6 +17,17 @@ impl Repository {
             .map(|dirs| dirs.data_dir().join("workspace.json"))
             .ok_or("Could not find your application data folder.".into())
     }
+    /// Separate account caches without putting untrusted usernames into filesystem paths.
+    pub fn account(&self, key: &str) -> Self {
+        Self::new(
+            self.path
+                .parent()
+                .unwrap_or(Path::new("."))
+                .join("accounts")
+                .join(key)
+                .join("workspace.json"),
+        )
+    }
     pub fn new(path: impl Into<PathBuf>) -> Self {
         Self { path: path.into() }
     }
@@ -67,6 +78,39 @@ impl Repository {
         state.validate()?;
         let bytes = serde_json::to_vec_pretty(state).map_err(|e| e.to_string())?;
         atomic_save(&self.path, &bytes)
+    }
+
+    pub fn load_session<T: serde::de::DeserializeOwned>(&self) -> Result<Option<T>, String> {
+        let path = self.path.with_file_name("session.json");
+        match fs::read(path) {
+            Ok(bytes) => serde_json::from_slice(&bytes)
+                .map(Some)
+                .map_err(|e| format!("Could not read the saved session: {e}")),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(format!("Could not open the saved session: {e}")),
+        }
+    }
+    pub fn save_session<T: serde::Serialize>(&self, session: &T) -> Result<(), String> {
+        let bytes = serde_json::to_vec_pretty(session).map_err(|e| e.to_string())?;
+        atomic_save(&self.path.with_file_name("session.json"), &bytes)
+    }
+
+    /// Account links are separate from legacy workspace records and saved atomically.
+    pub fn load_workspace_links<T: serde::de::DeserializeOwned>(
+        &self,
+    ) -> Result<Option<T>, String> {
+        let path = self.path.with_file_name("workspace-links.json");
+        match fs::read(&path) {
+            Ok(bytes) => serde_json::from_slice(&bytes)
+                .map(Some)
+                .map_err(|e| format!("Could not read workspace account links: {e}")),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(format!("Could not open workspace account links: {e}")),
+        }
+    }
+    pub fn save_workspace_links<T: serde::Serialize>(&self, links: &T) -> Result<(), String> {
+        let bytes = serde_json::to_vec_pretty(links).map_err(|e| e.to_string())?;
+        atomic_save(&self.path.with_file_name("workspace-links.json"), &bytes)
     }
 
     /// View preferences are separate from the versioned workspace records.

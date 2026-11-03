@@ -57,6 +57,7 @@ additional surface descriptions are documentation labels, not new code tokens.
 | Description formatting, attachments and Markdown | [src/description_toolbar.rs](src/description_toolbar.rs), [src/description_images.rs](src/description_images.rs), [src/markdown_preview.rs](src/markdown_preview.rs) |
 | Workspace navigation and creation | [src/workspace_switcher.rs](src/workspace_switcher.rs), [src/teamspace_editor.rs](src/teamspace_editor.rs), [src/project_editor.rs](src/project_editor.rs) |
 | Settings and destructive confirmations | [src/settings.rs](src/settings.rs) |
+| Local welcome and sign-in form | [src/sign_in.rs](src/sign_in.rs) |
 | Native titlebar integration | [src/window_chrome.rs](src/window_chrome.rs) |
 
 ### Component and state patterns
@@ -390,6 +391,47 @@ Use the existing offline Markdown renderer. Preserve source text, inline style,
 code, task-list and table behavior. Images retain aspect ratio, wrap into available
 space, and open a larger preview. Copy exports the full-resolution image; the
 thumbnail's display dimensions must not affect saved or copied data.
+
+### Account welcome
+
+Launch opens the remembered account's validated local cache when a saved session
+exists. Otherwise, launch and Settings → Log out open the standalone welcome page
+without the sidebar.
+Use the bundled mark, 24-point semibold heading, and centered 416-point dark card
+with 28-point padding, fine border, and 14-point radius. Username and masked password
+fields are 40 points high. The violet Sign in action enables for nonblank fields.
+Create new user switches to the matching creation form; Back to sign in clears the
+fields. Focus Username on entry and support Tab, Shift-Tab, and Return. Workspace
+shortcuts are inactive here.
+
+Authentication runs on a worker thread. Disable submission and form switching while
+connecting; show Connecting… and inline errors without leaving the page. Only a
+successful MongoDB signup or password verification plus workspace loading opens the app. Duplicate
+usernames, invalid credentials, and database failures keep the form open. Passwords
+are cleared on submission; only salted hashes are saved remotely. Logout clears
+form state and preserves local workspace data. A successful sign-in atomically
+stores only its username in the local session marker. Restoring a session uses the
+account's validated local cache; no password or hash is stored in the marker.
+Explicit sign-in refreshes remote data. Logout must durably clear the marker before
+closing the account; a clear failure remains visible and leaves the account open.
+Invalid session or cache files remain preserved and cannot open an account.
+Each account loads only its linked workspaces; new accounts start empty
+on Settings with the existing Create workspace action. Logout immediately clears
+the visible workspace, drafts, navigation, and filters. A failed remote load keeps
+the welcome screen open without exposing a previous account's data. Local caches
+and saved view preferences are isolated by account.
+
+### Workspace collaborators
+
+Settings places a Collaborators section below the workspace identity card using
+the existing 14-point section heading, muted description, bordered card, recessed
+username input, and shared violet primary action. The field and action stay on one
+row at the minimum window size. Return submits a nonblank username; plain N keeps
+typing in this field. While adding, disable the input/action and show Adding….
+Show missing-user and connection errors inline in the existing error color, and
+successful/already-added feedback in green. Sharing is available after the
+workspace has synced. Switching workspaces or accounts clears this form's draft
+and feedback. The recipient loads the shared workspace at their next sign-in.
 
 ### Feedback and destructive flows
 
