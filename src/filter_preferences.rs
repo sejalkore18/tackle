@@ -49,6 +49,10 @@ impl Preferences {
             .or_insert_with(|| Status::ALL.map(IssueFilter::for_column));
         columns[status_index(status)] = filter;
     }
+    pub fn remove_workspace(&mut self, id: u64) {
+        let prefix = format!("{id}/");
+        self.scopes.retain(|scope, _| !scope.starts_with(&prefix));
+    }
 }
 
 pub fn status_index(status: Status) -> usize {

@@ -8,7 +8,7 @@ A native Rust issue tracker for macOS, inspired by Linear. Teamspaces contain pr
 
 - Create and switch between teamspaces, each with multiple projects.
 - In Settings → Projects, delete an individual project after typing its name. Its issues and pictures are removed together, with a complete backup saved first.
-- Open Settings with the gear beside Personal workspace or `⌘,`. Delete the selected workspace after typing its name; its projects and issues are removed together. A complete backup is saved first in the `backups/` folder beside `workspace.json`.
+- Open Settings with the gear beside Personal workspace or `⌘,`. Only the owner can permanently delete a workspace after typing its name. Its MongoDB database, memberships, linked local caches, and related managed backup contents are removed. No backup is created.
 - Settings → Log out opens the welcome screen. Sign in verifies your MongoDB account; Create new user checks username availability and stores a salted Argon2id password hash in `tackle_users.user_auth`. Usernames are case-sensitive with surrounding spaces trimmed. Passwords are never stored in plaintext; verification runs locally.
 - Create, edit, and delete issues with stable project identifiers (PLT-1, PLT-2…).
 - Track Backlog → In progress → In review → Done.
@@ -105,10 +105,23 @@ restart or interrupted upload cannot discard edits. Transactions require a
 replica set or sharded deployment (including MongoDB Atlas). Shared uploads check the remote revision inside the transaction. If another user
 saved a newer version, the upload stops and preserves both the newer remote data
 and pending local edits. Conflicts need a manual merge; live updates and automatic
-conflict merging are not implemented. Deleting an entire workspace
-removes its ID from the account list so it does not reappear at sign-in, while
-preserving its remote database for recovery. This flow never drops a workspace
-database.
+conflict merging are not implemented. Deleting an entire workspace permanently
+drops its MongoDB database and removes its ID from every account's membership list.
+This action requires the owner, connectivity, and typed-name confirmation. No new
+backup is created. This Mac's linked account caches, workspace-specific view
+preferences, and managed backups are purged of that workspace, preserving unrelated
+workspaces. Offline/exported copies on other devices cannot be remotely erased;
+updated Tackle clients purge linked cached copies when they reconnect, including
+pending local edits to a permanently deleted workspace.
+
+Content-free deletion receipts remain in `tackle_users.workspace_lifecycle` and
+local `deleted-workspaces.json`. They contain workspace IDs and deletion status
+(plus a hashed owner identifier remotely), not projects, issues, pictures, or
+workspace names. They prevent stale uploads from recreating a dropped database
+and allow interrupted deletion to resume. Database creation and deletion are
+serialized through these receipts. If access revocation succeeds but dropping the
+database or purging local files fails, Tackle reports pending cleanup; retry or
+reconnect as the owner to finish. Project deletion still saves its existing backup.
 
 ## Workspace collaborators
 
@@ -123,7 +136,7 @@ The first shared update migrates Tackle's legacy unique `workspace_ids_1` index
 to a non-unique workspace lookup index. The unique username index remains.
 New-workspace IDs and their original owner are reserved in workspace metadata.
 Adding a collaborator grants membership without copying the database or changing
-its owner. Removing a workspace locally removes only that account's membership.
+its owner. Collaborators cannot permanently delete the owner's workspace.
 Metadata keeps an explicit `owner` username and a `collaborators` array, while the
 legacy `username` owner field remains compatible. Existing workspaces populate
 these fields from their original owner and account memberships when first shared,

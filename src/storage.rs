@@ -8,6 +8,51 @@ use std::{
 pub struct Repository {
     pub path: PathBuf,
 }
+
+/// Sanitized replacements are staged before a remote deletion; no copy of deleted data is made.
+pub struct PreparedPurge {
+    files: Vec<PurgeFile>,
+}
+struct PurgeFile {
+    path: PathBuf,
+    original: Vec<u8>,
+    temp: Option<PathBuf>,
+}
+impl Drop for PreparedPurge {
+    fn drop(&mut self) {
+        for file in &self.files {
+            if let Some(temp) = &file.temp {
+                let _ = fs::remove_file(temp);
+            }
+        }
+    }
+}
+impl PreparedPurge {
+    pub fn commit(mut self) -> Result<(), String> {
+        // Check every source before replacing any of them. A retry prepares fresh replacements.
+        for file in &self.files {
+            if fs::read(&file.path)
+                .map_err(|e| format!("Could not finish workspace removal: {e}"))?
+                != file.original
+            {
+                return Err(
+                    "Saved data changed in another app instance. Retry workspace deletion.".into(),
+                );
+            }
+        }
+        for file in &mut self.files {
+            if let Some(temp) = &file.temp {
+                fs::rename(temp, &file.path)
+                    .map_err(|e| format!("Could not finish local workspace removal: {e}"))?;
+                file.temp = None;
+            } else {
+                fs::remove_file(&file.path)
+                    .map_err(|e| format!("Could not remove an old workspace backup: {e}"))?;
+            }
+        }
+        Ok(())
+    }
+}
 impl Repository {
     pub fn default_path() -> Result<PathBuf, String> {
         if let Some(path) = std::env::var_os("TACKLE_DATA_DIR") {
@@ -80,6 +125,110 @@ impl Repository {
         atomic_save(&self.path, &bytes)
     }
 
+    /// Remove this workspace from the cache and managed historical backups, preserving other workspaces.
+    pub fn prepare_purge_teamspace(&self, id: u64) -> Result<PreparedPurge, String> {
+        let mut paths = vec![];
+        if self.path.exists() {
+            paths.push((self.path.clone(), false));
+        }
+        let interrupted = self.path.with_extension("json.tmp");
+        if interrupted.exists() {
+            paths.push((interrupted, true));
+        }
+        let parent = self.path.parent().unwrap_or(Path::new("."));
+        if parent.exists() {
+            for entry in fs::read_dir(parent)
+                .map_err(|e| format!("Could not inspect staged workspace data: {e}"))?
+            {
+                let path = entry.map_err(|e| e.to_string())?.path();
+                if path
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .is_some_and(|name| name.starts_with(".tackle-purge-"))
+                {
+                    paths.push((path, true));
+                }
+            }
+        }
+        let backups = self.path.parent().unwrap_or(Path::new(".")).join("backups");
+        if backups.exists() {
+            for entry in
+                fs::read_dir(&backups).map_err(|e| format!("Could not inspect old backups: {e}"))?
+            {
+                let path = entry
+                    .map_err(|e| format!("Could not inspect old backups: {e}"))?
+                    .path();
+                if path
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .is_some_and(|name| {
+                        (name.starts_with("workspace-before-delete-")
+                            && (name.ends_with(".json") || name.ends_with(".json.tmp")))
+                            || name.starts_with(".tackle-purge-")
+                    })
+                {
+                    paths.push((path, true));
+                }
+            }
+        }
+        // Validate all managed files before staging any change; unsupported data remains untouched.
+        let mut changes = vec![];
+        for (path, backup) in paths {
+            let original =
+                fs::read(&path).map_err(|e| format!("Could not inspect workspace data: {e}"))?;
+            let mut state: Workspace = serde_json::from_slice(&original)
+                .map_err(|e| format!("Could not inspect workspace data: {e}"))?;
+            state.validate()?;
+            if state.teamspaces.iter().any(|team| team.id == id) {
+                state.delete_teamspace(id)?;
+                state.validate()?;
+                let bytes = if backup && state.teamspaces.is_empty() {
+                    None
+                } else {
+                    Some(serde_json::to_vec_pretty(&state).map_err(|e| e.to_string())?)
+                };
+                changes.push((path, original, bytes));
+            }
+        }
+        let mut purge = PreparedPurge { files: vec![] };
+        for (path, original, bytes) in changes {
+            let temp = if let Some(bytes) = bytes {
+                let stamp = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_err(|e| e.to_string())?
+                    .as_nanos();
+                let temp = path.with_file_name(format!(
+                    ".tackle-purge-{}-{stamp}-{}.tmp",
+                    std::process::id(),
+                    purge.files.len()
+                ));
+                let result = (|| -> std::io::Result<()> {
+                    let mut file = fs::OpenOptions::new()
+                        .create_new(true)
+                        .write(true)
+                        .open(&temp)?;
+                    file.write_all(&bytes)?;
+                    file.sync_all()
+                })();
+                if let Err(error) = result {
+                    let _ = fs::remove_file(&temp);
+                    return Err(format!(
+                        "Could not prepare local workspace removal: {error}"
+                    ));
+                }
+                Some(temp)
+            } else {
+                None
+            };
+            purge.files.push(PurgeFile {
+                path,
+                original,
+                temp,
+            });
+        }
+        Ok(purge)
+    }
+
     pub fn load_session<T: serde::de::DeserializeOwned>(&self) -> Result<Option<T>, String> {
         let path = self.path.with_file_name("session.json");
         match fs::read(path) {
@@ -93,6 +242,22 @@ impl Repository {
     pub fn save_session<T: serde::Serialize>(&self, session: &T) -> Result<(), String> {
         let bytes = serde_json::to_vec_pretty(session).map_err(|e| e.to_string())?;
         atomic_save(&self.path.with_file_name("session.json"), &bytes)
+    }
+    /// Content-free deletion receipts let interrupted cleanup resume even while offline.
+    pub fn load_deleted_workspace_ids(&self) -> Result<Vec<String>, String> {
+        let path = self.path.with_file_name("deleted-workspaces.json");
+        match fs::read(path) {
+            Ok(bytes) => serde_json::from_slice(&bytes)
+                .map_err(|e| format!("Could not read workspace deletion receipts: {e}")),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(vec![]),
+            Err(error) => Err(format!(
+                "Could not read workspace deletion receipts: {error}"
+            )),
+        }
+    }
+    pub fn save_deleted_workspace_ids(&self, ids: &[String]) -> Result<(), String> {
+        let bytes = serde_json::to_vec_pretty(ids).map_err(|e| e.to_string())?;
+        atomic_save(&self.path.with_file_name("deleted-workspaces.json"), &bytes)
     }
 
     /// Account links are separate from legacy workspace records and saved atomically.
