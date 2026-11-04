@@ -3942,6 +3942,8 @@ fn settings_adds_collaborators_and_typing_n_does_not_open_an_issue() {
     app.view = View::Settings;
     app.collaborators.test_result = Some(Err("No Tackle user named nobody was found.".into()));
     click_control(&mut app, &ctx, Id::new("collaborator_username"));
+    let owner = Id::new(("settings_workspace_member", "test-user"));
+    assert!(ctx.read_response(owner).is_none());
     frame(
         &mut app,
         &ctx,
@@ -3958,7 +3960,21 @@ fn settings_adds_collaborators_and_typing_n_does_not_open_an_issue() {
     click_control(&mut app, &ctx, Id::new("collaborator_username"));
     press(&mut app, &ctx, egui::Key::Enter, egui::Modifiers::NONE);
     rendered_text_center(&mut app, &ctx, "Added collaborator.");
+    rendered_text_center(&mut app, &ctx, "Workspace access");
+    assert!(ctx.read_response(owner).is_some());
     assert!(app.dialog.is_none() && app.view == View::Settings);
+    app.collaborators.test_result = Some(Ok("Removed collaborator.".into()));
+    click_control(
+        &mut app,
+        &ctx,
+        Id::new(("settings_remove_collaborator", "nobody")),
+    );
+    rendered_text_center(&mut app, &ctx, "Removed collaborator.");
+    assert!(ctx.read_response(owner).is_none());
+    assert!(
+        ctx.read_response(Id::new("collaborator_username"))
+            .is_some()
+    );
     std::fs::remove_dir_all(dir).unwrap();
 }
 

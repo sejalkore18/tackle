@@ -70,15 +70,44 @@ fn file_uri(path: &Path) -> Result<Zeroizing<String>, String> {
 fn keychain_uri() -> Result<Option<Zeroizing<String>>, String> {
     use security_framework::passwords::get_generic_password;
 
+    static CACHE: KeychainUriCache = KeychainUriCache(std::sync::Mutex::new(None));
+
     // This synchronous lookup runs on the caller's account worker, never while painting.
     // Use the login Keychain's generic password created in Keychain Access. Do not
     // launch /usr/bin/security: access must be granted to Tackle itself.
-    match get_generic_password("app.Tackle.Tackle.mongodb", "MONGODB_URI") {
+    CACHE.get(|| match get_generic_password("app.Tackle.Tackle.mongodb", "MONGODB_URI") {
         Ok(bytes) => decode_keychain_uri(Zeroizing::new(bytes)).map(Some),
         // errSecItemNotFound: only a missing item permits the legacy file fallback.
         Err(error) if error.code() == -25300 => Ok(None),
         // Driver/OS errors must not expose credentials. Denial/cancellation is not absence.
         Err(_) => Err("Could not read the MongoDB connection string from Keychain. Unlock your login keychain and allow Tackle to access app.Tackle.Tackle.mongodb, then try again.".into()),
+    })
+}
+
+#[cfg(any(target_os = "macos", test))]
+#[derive(Default)]
+struct KeychainUriCache(std::sync::Mutex<Option<Zeroizing<String>>>);
+
+#[cfg(any(target_os = "macos", test))]
+impl KeychainUriCache {
+    fn get(
+        &self,
+        lookup: impl FnOnce() -> Result<Option<Zeroizing<String>>, String>,
+    ) -> Result<Option<Zeroizing<String>>, String> {
+        // Serialize workers through the lookup so simultaneous refreshes cannot
+        // open multiple authorization dialogs. Retain only a successful value,
+        // in memory for this process; a restart picks up Keychain edits. Missing
+        // items and denied/cancelled reads remain retryable and never get cached.
+        let mut cached = self.0.lock().map_err(|_| {
+            "Could not access the in-memory Keychain configuration. Restart Tackle and try again."
+                .to_string()
+        })?;
+        if let Some(uri) = cached.as_ref() {
+            return Ok(Some(uri.clone()));
+        }
+        let uri = lookup()?;
+        *cached = uri.clone();
+        Ok(uri)
     }
 }
 
@@ -188,6 +217,76 @@ mod tests {
         );
         assert!(decode_keychain_uri(Zeroizing::new(b" \n".to_vec())).is_err());
         assert!(decode_keychain_uri(Zeroizing::new(vec![0xff])).is_err());
+    }
+
+    #[test]
+    fn successful_keychain_read_is_reused_until_restart() {
+        let cache = KeychainUriCache::default();
+        let read = || Ok(Some(Zeroizing::new("mongodb://keychain".into())));
+        assert_eq!(
+            cache.get(read).unwrap().unwrap().as_str(),
+            "mongodb://keychain"
+        );
+        assert_eq!(
+            cache
+                .get(|| panic!("later connections must not reopen Keychain"))
+                .unwrap()
+                .unwrap()
+                .as_str(),
+            "mongodb://keychain"
+        );
+        let restarted = KeychainUriCache::default();
+        assert_eq!(
+            restarted
+                .get(|| Ok(Some(Zeroizing::new("mongodb://updated".into()))))
+                .unwrap()
+                .unwrap()
+                .as_str(),
+            "mongodb://updated"
+        );
+    }
+
+    #[test]
+    fn missing_or_denied_keychain_reads_can_be_retried() {
+        let cache = KeychainUriCache::default();
+        assert!(cache.get(|| Ok(None)).unwrap().is_none());
+        assert_eq!(
+            cache
+                .get(|| Err("Keychain access denied".into()))
+                .unwrap_err(),
+            "Keychain access denied"
+        );
+        assert_eq!(
+            cache
+                .get(|| Ok(Some(Zeroizing::new("mongodb://allowed".into()))))
+                .unwrap()
+                .unwrap()
+                .as_str(),
+            "mongodb://allowed"
+        );
+    }
+
+    #[test]
+    fn concurrent_connections_share_one_keychain_authorization() {
+        let cache = KeychainUriCache::default();
+        let reads = AtomicUsize::new(0);
+        let ready = std::sync::Barrier::new(4);
+        std::thread::scope(|scope| {
+            for _ in 0..4 {
+                scope.spawn(|| {
+                    ready.wait();
+                    let uri = cache
+                        .get(|| {
+                            reads.fetch_add(1, Ordering::Relaxed);
+                            Ok(Some(Zeroizing::new("mongodb://keychain".into())))
+                        })
+                        .unwrap()
+                        .unwrap();
+                    assert_eq!(uri.as_str(), "mongodb://keychain");
+                });
+            }
+        });
+        assert_eq!(reads.load(Ordering::Relaxed), 1);
     }
 
     fn with_env_file(contents: &str, run: impl FnOnce(&Path)) {

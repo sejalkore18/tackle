@@ -495,10 +495,13 @@ shared keyboard focus ring, and selected violet border, with 76-point minimum
 button widths and a 6-point gap. A muted description explains the selected mode.
 Cancel discards the choice; Create workspace persists it with the new workspace.
 
-Settings places Workspace storage in a bordered card after Appearance. Keep the
-166-point control region beside wrapped explanatory text at the minimum window
-size. Local has no collaborator section. MongoDB keeps the existing collaborator
-controls; moving to Local is disabled until owner access loads. Selecting MongoDB
+Settings places Workspace storage and the right-aligned Local/MongoDB picker in a
+bordered card after Appearance. MongoDB uses a compact single row, vertically
+centering the heading beside the picker without reserving description space.
+Local retains its description;
+pending cloud deletion shows retry guidance. Local has no collaborator section.
+MongoDB keeps the existing collaborator controls; moving to Local is disabled until
+owner access loads. Selecting MongoDB
 for a Local workspace queues its complete upload. Selecting Local for a MongoDB
 workspace opens the shared destructive modal with typed workspace-name
 confirmation, explicitly explaining permanent cloud deletion for everyone and
@@ -525,6 +528,10 @@ Show missing-user and connection errors inline in the existing error color, and
 successful/already-added feedback in green. Sharing is available after the
 workspace has synced. Switching workspaces or accounts clears this form's draft
 and feedback. The recipient loads the shared workspace on sign-in, reopen, focus regain, or reload.
+Hide the entire Workspace access block, including its heading, owner row, and
+spacing, when the loaded workspace has no collaborators. Show it after the first
+collaborator is added and hide it after the last is removed. Keep loading and
+failure feedback visible while access is unknown.
 Below the input and feedback, constrain the Workspace access list to the measured
 width of the username input and Add collaborator button row. Leave 28 points
 above its heading without a divider. Trailing controls end at the button's

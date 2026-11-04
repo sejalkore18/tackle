@@ -65,6 +65,14 @@ impl Form {
             ..Default::default()
         }
     }
+    #[cfg(feature = "snapshots")]
+    pub fn preview_empty(workspace: u64) -> Self {
+        let mut form = Self::preview(workspace, false);
+        if let Some(members) = &mut form.members {
+            members.collaborators.clear();
+        }
+        form
+    }
     fn reset(&mut self, workspace: u64) {
         #[cfg(test)]
         let test_result = self.test_result.take();
@@ -220,7 +228,11 @@ impl Form {
                 .halign(egui::Align::Min),
             );
         }
-        if enabled || self.members.is_some() {
+        if self
+            .members
+            .as_ref()
+            .map_or(enabled, |members| !members.collaborators.is_empty())
+        {
             ui.scope(|ui| {
                 ui.set_width(access_width.min(ui.available_width()));
                 ui.add_space(28.0);
@@ -240,13 +252,6 @@ impl Form {
                         ) {
                             action = Some(Action::Remove(username.clone()));
                         }
-                    }
-                    if members.collaborators.is_empty() {
-                        ui.label(
-                            RichText::new("No collaborators yet.")
-                                .size(11.0)
-                                .color(colors.muted),
-                        );
                     }
                 } else {
                     ui.label(
