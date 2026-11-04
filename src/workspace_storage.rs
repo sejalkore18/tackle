@@ -62,7 +62,7 @@ pub(super) fn description(storage: Storage) -> &'static str {
     match storage {
         Storage::Local => "Stored only on this computer. Workspace data is never uploaded.",
         Storage::Mongo => {
-            "Saved on this computer and synced to MongoDB. Sign in to refresh other devices."
+            "Saved on this computer and synced to MongoDB. Reopen or reload on other devices to see updates."
         }
         Storage::MovingToLocal => {
             "Cloud deletion is pending. Choose Local to retry the confirmed move."

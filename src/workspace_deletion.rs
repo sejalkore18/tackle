@@ -230,6 +230,9 @@ pub(super) struct Service {
     pub test_result: Option<Result<(), String>>,
 }
 impl Service {
+    pub fn pending(&self) -> bool {
+        self.pending.is_some()
+    }
     pub fn busy(&self) -> bool {
         matches!(self.pending, Some(Pending::Delete(..)))
     }

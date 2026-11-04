@@ -3,7 +3,9 @@
 use eframe::egui::{
     self, Align, Align2, Color32, FontId, Frame, Id, Layout, Margin, RichText, Stroke, Vec2,
 };
+mod account_configuration;
 mod account_loading;
+mod account_refresh;
 mod auth;
 mod board;
 mod collaborators;
@@ -121,6 +123,7 @@ struct Tackle {
     view: View,
     sign_in: sign_in::Draft,
     auth: auth::Service,
+    account_refresh: account_refresh::Service,
     workspace_accounts: workspace_accounts::Registry,
     search: String,
     filters: IssueFilter,
@@ -219,6 +222,7 @@ impl Tackle {
             },
             sign_in: sign_in::Draft::default(),
             auth: auth::Service::default(),
+            account_refresh: account_refresh::Service::default(),
             workspace_accounts,
             search: String::new(),
             filters: IssueFilter::default(),
@@ -472,6 +476,9 @@ impl Tackle {
         &mut self,
         change: impl FnOnce(&mut Workspace) -> Result<(), String>,
     ) -> Result<(), String> {
+        if self.account_refresh.busy() {
+            return Err("Wait for data to finish reloading.".into());
+        }
         self.reject_deleted_workspace_edits()?;
         if self.workspace_deletion.busy() {
             return Err("Wait for workspace deletion to finish.".into());
@@ -742,6 +749,9 @@ impl Tackle {
         &mut self,
         change: impl FnOnce(&mut Workspace) -> Result<(), String>,
     ) -> Result<(), String> {
+        if self.account_refresh.busy() {
+            return Err("Wait for data to finish reloading.".into());
+        }
         self.reject_deleted_workspace_edits()?;
         if self.storage_blocked {
             return Err("Storage is unavailable. Nothing has been deleted.".into());
@@ -800,6 +810,7 @@ impl Tackle {
         match restored {
             Ok(Some(loaded)) => {
                 self.activate_account(loaded);
+                self.account_refresh.request();
                 ctx.request_repaint();
             }
             Ok(None) => {}
@@ -853,6 +864,7 @@ impl Tackle {
     }
     fn clear_account(&mut self, ctx: &egui::Context) {
         self.view = View::SignIn;
+        self.account_refresh = account_refresh::Service::default();
         #[cfg(test)]
         let test_result = self.auth.test_result.clone();
         #[cfg(test)]
@@ -979,7 +991,7 @@ impl Tackle {
             .resizable(false)
             .frame(Frame::new().fill(colors.sidebar).inner_margin(0))
             .show(ctx, |ui| {
-                if self.workspace_deletion.busy() {
+                if self.workspace_deletion.busy() || self.account_refresh.busy() {
                     ui.disable();
                 }
                 ui.spacing_mut().item_spacing.y = 0.0;
@@ -1261,10 +1273,14 @@ impl Tackle {
             View::Today => "Today",
             _ => project.as_ref().map_or("All issues", |p| p.name.as_str()),
         };
-        let (rect, _) = ui.allocate_exact_size(
-            Vec2::new(ui.available_width(), HEADER_HEIGHT),
-            egui::Sense::hover(),
-        );
+        // Other page content can exceed the viewport at the minimum size. Keep
+        // trailing header actions anchored to the visible window edge.
+        let header_width = ui
+            .available_rect_before_wrap()
+            .intersect(ui.ctx().content_rect())
+            .width();
+        let (rect, _) =
+            ui.allocate_exact_size(Vec2::new(header_width, HEADER_HEIGHT), egui::Sense::hover());
         ui.painter()
             .rect_filled(rect, 0, mix(colors.bg, colors.sidebar, 0.5));
         let drag = ui.interact(
@@ -1329,8 +1345,27 @@ impl Tackle {
                         colors.muted,
                     );
                 }
-                if self.view == View::Projects {
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if self.account_refresh.busy() {
+                        ui.add(egui::Spinner::new().size(15.0))
+                            .on_hover_text("Reloading data…");
+                    } else {
+                        let response = ui
+                            .add_enabled_ui(!self.account_refresh.requested(), |ui| {
+                                design::icon_button_with_id(
+                                    ui,
+                                    Id::new("reload_data"),
+                                    Icon::Reload,
+                                    "Reload data",
+                                )
+                            })
+                            .inner;
+                        if response.clicked() {
+                            self.account_refresh.request();
+                            ui.ctx().request_repaint();
+                        }
+                    }
+                    if self.view == View::Projects {
                         let action = primary(ui, "+  New project");
                         ui.interact(action.rect, Id::new("header_action"), egui::Sense::hover());
                         if action.clicked() {
@@ -1349,8 +1384,8 @@ impl Tackle {
                                 });
                             }
                         }
-                    });
-                }
+                    }
+                });
             },
         );
         ui.advance_cursor_after_rect(rect);
@@ -1657,7 +1692,7 @@ impl Tackle {
                     }),
             )
             .show(ctx, |ui| {
-                if self.workspace_deletion.busy() {
+                if self.workspace_deletion.busy() || self.account_refresh.busy() {
                     ui.disable();
                 }
                 ui.set_width(modal_width);
@@ -1951,9 +1986,10 @@ impl Tackle {
                 }
             }
         }
-        let deletion_busy = self.workspace_deletion.busy();
+        self.update_refresh(ctx);
+        let data_busy = self.workspace_deletion.busy() || self.account_refresh.busy();
         let restore_focus = self.dialog.is_none();
-        if !deletion_busy
+        if !data_busy
             && self.view != View::SignIn
             && self.dialog.is_none()
             && !self.board_state.is_dragging()
@@ -2076,7 +2112,7 @@ impl Tackle {
         egui::CentralPanel::default()
             .frame(Frame::new().fill(colors.bg).inner_margin(0))
             .show(ctx, |ui| {
-                if deletion_busy {
+                if data_busy {
                     ui.disable();
                 }
                 ui.spacing_mut().item_spacing.y = 0.0;
@@ -2180,7 +2216,7 @@ impl Tackle {
                 }
             });
         self.dialogs(ctx);
-        if !deletion_busy
+        if !data_busy
             && let Some(error) = self.workspace_accounts.update(
                 &self.repo,
                 &self.state,
@@ -2194,7 +2230,11 @@ impl Tackle {
             self.error.push_str(&error);
             ctx.request_repaint();
         }
-        if let Some(actor) = self.auth.username.clone() {
+        self.start_refresh_if_ready(ctx);
+        if !self.account_refresh.busy()
+            && !self.account_refresh.requested()
+            && let Some(actor) = self.auth.username.clone()
+        {
             self.workspace_deletion.check(
                 actor,
                 self.workspace_accounts.remote_ids(),

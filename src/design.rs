@@ -21,6 +21,7 @@ pub enum Icon {
     Settings,
     Copy,
     Filter,
+    Reload,
 }
 
 pub fn mix(a: Color32, b: Color32, weight: f32) -> Color32 {
@@ -53,6 +54,18 @@ pub fn draw(p: &egui::Painter, rect: Rect, icon: Icon, color: Color32) {
         );
     };
     match icon {
+        Icon::Reload => {
+            let points = (0..=24)
+                .map(|step| {
+                    let angle = std::f32::consts::FRAC_PI_4
+                        + step as f32 / 24.0 * std::f32::consts::PI * 1.5;
+                    point(angle.cos() * 5.5, angle.sin() * 5.5)
+                })
+                .collect();
+            p.add(egui::Shape::line(points, stroke));
+            line([3.9, -3.9], [-0.5, -3.9]);
+            line([3.9, -3.9], [3.9, -7.0]);
+        }
         Icon::Filter => {
             line([-6.0, -4.5], [6.0, -4.5]);
             line([-4.0, 0.0], [4.0, 0.0]);
@@ -209,8 +222,29 @@ pub fn icon(ui: &mut egui::Ui, glyph: Icon, color: Color32, size: f32) {
 }
 
 pub fn icon_button(ui: &mut egui::Ui, glyph: Icon, label: &str) -> egui::Response {
+    let (_, response) = ui.allocate_exact_size(Vec2::splat(25.0), egui::Sense::click());
+    paint_icon_button(ui, response, glyph, label)
+}
+
+pub fn icon_button_with_id(
+    ui: &mut egui::Ui,
+    id: egui::Id,
+    glyph: Icon,
+    label: &str,
+) -> egui::Response {
+    let (rect, _) = ui.allocate_exact_size(Vec2::splat(25.0), egui::Sense::hover());
+    let response = ui.interact(rect, id, egui::Sense::click());
+    paint_icon_button(ui, response, glyph, label)
+}
+
+fn paint_icon_button(
+    ui: &mut egui::Ui,
+    response: egui::Response,
+    glyph: Icon,
+    label: &str,
+) -> egui::Response {
     let colors = crate::theme::palette(ui.ctx());
-    let (rect, response) = ui.allocate_exact_size(Vec2::splat(25.0), egui::Sense::click());
+    let rect = response.rect;
     if response.hovered() {
         ui.painter().rect_filled(rect, 5, colors.card);
     }

@@ -308,7 +308,10 @@ and description content where their existing components do.
   Leave 16 points between the workspace selector and the New issue/search row.
 - Shared header height: 48. Sidebar and main-content header baselines/borders align.
   The main-content header shows workspace/project breadcrumbs. The Projects view
-  also provides the New project action.
+  also provides the New project action. A shared 25-point reload icon button sits
+  at the far right of this header, after New project in the Projects view. It uses
+  the shared muted icon treatment and “Reload data” tooltip. A 15-point spinner
+  replaces it during account reload; disable controls until loading completes.
 - Toolbar height: 56, with 20-point horizontal inset. It holds view tabs, filters,
   issue count, and search without becoming another page heading.
 - Sidebar navigation rows: 32 high, 5-point radius, 3 × 20 accent selection marker.
@@ -471,7 +474,11 @@ are cleared on submission; only salted hashes are saved remotely. Logout clears
 form state and preserves local workspace data. A successful sign-in atomically
 stores only its username in the local session marker. Restoring a session uses the
 account's validated local cache; no password or hash is stored in the marker.
-Explicit sign-in refreshes remote data. Logout must durably clear the marker before
+Launch and focus regain queue a background account refresh; the header reload
+action uses the same flow. Preserve pending local data, drafts, and valid navigation.
+Wait for dialogs, drags, menus, uploads, membership requests, and deletion checks
+before starting; keep cached data and visible feedback when refreshing fails.
+Explicit sign-in also refreshes remote data. Logout must durably clear the marker before
 closing the account; a clear failure remains visible and leaves the account open.
 Invalid session or cache files remain preserved and cannot open an account.
 Each account loads only its linked workspaces; new accounts start empty
@@ -517,7 +524,7 @@ typing in this field. While adding, disable the input/action and show Adding….
 Show missing-user and connection errors inline in the existing error color, and
 successful/already-added feedback in green. Sharing is available after the
 workspace has synced. Switching workspaces or accounts clears this form's draft
-and feedback. The recipient loads the shared workspace at their next sign-in.
+and feedback. The recipient loads the shared workspace on sign-in, reopen, focus regain, or reload.
 Below the input and feedback, constrain the Workspace access list to the measured
 width of the username input and Add collaborator button row. Leave 28 points
 above its heading without a divider. Trailing controls end at the button's

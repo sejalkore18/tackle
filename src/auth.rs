@@ -99,47 +99,8 @@ impl Service {
     }
 }
 
-fn configured_uri() -> Result<Zeroizing<String>, String> {
-    if let Ok(uri) = std::env::var("MONGODB_URI")
-        && !uri.trim().is_empty()
-    {
-        return Ok(Zeroizing::new(uri));
-    }
-    // Read values without mutating process-wide environment variables on worker threads.
-    let path = std::env::var_os("TACKLE_ENV_FILE")
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(|| {
-            let local = std::path::PathBuf::from(".env");
-            if local.is_file() {
-                return local;
-            }
-            // Also support the development bundle in dist/Tackle.app when opened by Finder.
-            std::env::current_exe()
-                .ok()
-                .and_then(|exe| {
-                    exe.ancestors()
-                        .skip(4)
-                        .take(2)
-                        .map(|parent| parent.join(".env"))
-                        .find(|path| path.is_file())
-                })
-                .unwrap_or(local)
-        });
-    let entries = dotenvy::from_path_iter(path).map_err(|_| {
-        "Set MONGODB_URI or provide a .env file (TACKLE_ENV_FILE can select its path).".to_string()
-    })?;
-    for entry in entries {
-        let (key, value) =
-            entry.map_err(|_| "The account .env file could not be read.".to_string())?;
-        if key == "MONGODB_URI" && !value.trim().is_empty() {
-            return Ok(Zeroizing::new(value));
-        }
-    }
-    Err("MONGODB_URI is missing from the account configuration.".into())
-}
-
 pub(super) fn client() -> Result<Client, String> {
-    let uri = configured_uri()?;
+    let uri = super::account_configuration::uri()?;
     let mut options = ClientOptions::parse(uri.as_str())
         .run()
         .map_err(|_| "MONGODB_URI is invalid or its host could not be resolved.".to_string())?;
