@@ -188,18 +188,30 @@ pub fn show(
                     }
                     card(colors).show(ui, |ui| {
                         ui.set_width(ui.available_width());
-                        setting_row(ui, "Workspace storage", None,
-                            super::workspace_storage::description(storage.mode), 166.0, |ui| {
-                                ui.add_enabled_ui(writable && !storage.busy, |ui| {
-                                    if let Some(mode) = super::workspace_storage::picker(ui, storage.mode, storage.mode != super::Storage::Mongo || collaborators.is_owner() == Some(true)) {
-                                        action = Some(Action::Storage(mode));
-                                    }
-                                });
+                        let description = if storage.mode == super::Storage::Mongo {
+                            ""
+                        } else {
+                            super::workspace_storage::description(storage.mode)
+                        };
+                        setting_row(ui, "Workspace storage", None, description, 166.0, |ui| {
+                            ui.add_enabled_ui(writable && !storage.busy, |ui| {
+                                if let Some(mode) = super::workspace_storage::picker(
+                                    ui,
+                                    storage.mode,
+                                    storage.mode != super::Storage::Mongo
+                                        || collaborators.is_owner() == Some(true),
+                                ) {
+                                    action = Some(Action::Storage(mode));
+                                }
                             });
-                        if storage.mode != super::Storage::Local {
+                        });
+                        if storage.mode == super::Storage::MovingToLocal {
                             ui.add_space(10.0);
-                            ui.label(RichText::new("Moving to Local requires the owner's confirmation and permanently deletes the cloud workspace for everyone.")
-                                .size(10.5).color(colors.muted));
+                            ui.label(
+                                RichText::new(super::workspace_storage::description(storage.mode))
+                                    .size(10.5)
+                                    .color(colors.muted),
+                            );
                         }
                     });
                     ui.add_space(22.0);
@@ -208,7 +220,9 @@ pub fn show(
                         ui.add_space(12.0);
                         card(colors).show(ui, |ui| {
                             ui.set_width(ui.available_width());
-                            if let Some(change) = collaborators.show(ui, current, writable && storage.shareable) {
+                            if let Some(change) =
+                                collaborators.show(ui, current, writable && storage.shareable)
+                            {
                                 action = Some(Action::Collaborators(change));
                             }
                         });
@@ -296,7 +310,9 @@ pub fn show(
                             156.0,
                             |ui| {
                                 let response = ui.add_enabled(
-                                    writable && storage.mode != super::Storage::MovingToLocal && collaborators.is_owner() != Some(false),
+                                    writable
+                                        && storage.mode != super::Storage::MovingToLocal
+                                        && collaborators.is_owner() != Some(false),
                                     egui::Button::new(
                                         RichText::new("Delete workspace…")
                                             .size(10.5)
@@ -338,7 +354,7 @@ pub fn local_storage_confirmation(
         kind: "cloud workspace",
         name: state.teamspaces.iter().find(|team| team.id == id).map(|team| team.name.as_str()),
         busy,
-        impact: "Keep this computer's current workspace in Local storage. Permanently delete its MongoDB database and revoke access for everyone. Other devices remove cached copies when they reconnect. Remove linked caches and managed backup contents on this computer. No backup is created. This cannot be undone.".into(),
+        impact: "Keep this computer's current workspace in Local storage. Permanently delete its MongoDB database and revoke access for everyone.".into(),
     }, typed, focus, error)
 }
 
@@ -561,15 +577,21 @@ fn setting_row(
         }
         let text_width = (ui.available_width() - control_width).max(200.0);
         ui.allocate_ui_with_layout(
-            Vec2::new(text_width, 36.0),
-            Layout::top_down(Align::Min),
+            Vec2::new(text_width, if description.is_empty() { 30.0 } else { 36.0 }),
+            if description.is_empty() {
+                Layout::left_to_right(Align::Center)
+            } else {
+                Layout::top_down(Align::Min)
+            },
             |ui| {
                 ui.spacing_mut().item_spacing.y = 4.0;
                 ui.add(egui::Label::new(RichText::new(title).font(design::semibold(12.5))).wrap());
-                ui.add(
-                    egui::Label::new(RichText::new(description).size(11.0).color(colors.muted))
-                        .wrap(),
-                );
+                if !description.is_empty() {
+                    ui.add(
+                        egui::Label::new(RichText::new(description).size(11.0).color(colors.muted))
+                            .wrap(),
+                    );
+                }
             },
         );
         ui.with_layout(Layout::right_to_left(Align::Center), control);

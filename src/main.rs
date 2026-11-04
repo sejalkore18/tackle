@@ -403,13 +403,16 @@ impl Tackle {
                         });
                     }
                 }
-                Ok(scene @ ("collaborators" | "collaborators-error")) => {
+                Ok(scene @ ("collaborators" | "collaborators-error" | "collaborators-empty")) => {
                     app.view = View::Settings;
                     app.auth.username = Some("preview".into());
                     app.workspace_accounts =
                         workspace_accounts::Registry::preview(app.teamspace, "preview");
-                    app.collaborators =
-                        collaborators::Form::preview(app.teamspace, scene == "collaborators-error");
+                    app.collaborators = if scene == "collaborators-empty" {
+                        collaborators::Form::preview_empty(app.teamspace)
+                    } else {
+                        collaborators::Form::preview(app.teamspace, scene == "collaborators-error")
+                    };
                 }
                 Ok("settings") => app.view = View::Settings,
                 Ok("delete-project-after-issue") | Ok("delete-workspace-after-issue") => {
