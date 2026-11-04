@@ -22,6 +22,7 @@ fn fixture(name: &str) -> (Tackle, egui::Context, std::path::PathBuf) {
         view: View::Board,
         sign_in: sign_in::Draft::default(),
         auth,
+        account_refresh: account_refresh::Service::default(),
         workspace_accounts: workspace_accounts::Registry::default(),
         search: String::new(),
         filters: IssueFilter::default(),
@@ -3673,6 +3674,7 @@ fn remembered_account_restores_without_sign_in_and_logout_survives_restart() {
     assert_eq!(app.auth.username.as_deref(), Some("alice"));
     assert_eq!(app.state.teamspaces[0].name, "Alice cached workspace");
     assert_eq!(app.repo.path, saved_path);
+    assert!(app.account_refresh.requested());
     app.log_out(&ctx);
     assert!(app.view == View::SignIn);
     assert!(session::username(&app.base_repo).unwrap().is_none());
@@ -3682,6 +3684,192 @@ fn remembered_account_restores_without_sign_in_and_logout_survives_restart() {
         saved_path.is_file(),
         "Logout must preserve the account's cached workspace"
     );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn reopen_refreshes_complete_account_data_and_manual_reload_preserves_the_page() {
+    let (mut app, ctx, dir) = fixture("reload_account");
+    let loaded =
+        account_loading::Loaded::for_test(&app.base_repo, "alice", app.state.clone()).unwrap();
+    app.finish_sign_in(loaded).unwrap();
+    for team in &app.state.teamspaces {
+        app.workspace_accounts
+            .prepare(&app.repo, team.id, "alice", Storage::Local)
+            .unwrap();
+    }
+    app.clear_account(&ctx);
+    app.restore_session(&ctx);
+    let mut fresh = app.state.clone();
+    fresh.issues[0].title = "Changed on another device".into();
+    fresh.issues[0]
+        .pictures
+        .push(tackle::pictures::Picture::from_rgba(1, 1, &[1, 2, 3, 255]).unwrap());
+    fresh.add_teamspace("New shared workspace").unwrap();
+    app.account_refresh.test_result = Some(Ok(fresh.clone()));
+    frame(&mut app, &ctx, vec![]);
+    assert!(app.account_refresh.busy());
+    assert!(
+        app.commit(|state| {
+            state.issues.clear();
+            Ok(())
+        })
+        .is_err()
+    );
+    frame(&mut app, &ctx, vec![]);
+    assert_eq!(
+        serde_json::to_value(&app.state).unwrap(),
+        serde_json::to_value(&fresh).unwrap()
+    );
+    assert_eq!(
+        serde_json::to_value(app.repo.load().unwrap().unwrap()).unwrap(),
+        serde_json::to_value(&fresh).unwrap()
+    );
+    let selected = app.project;
+    app.view = View::List;
+    app.search = "Changed".into();
+    app.filters.starred = Some(true);
+    fresh.issues[0].title = "Changed again".into();
+    app.account_refresh.test_result = Some(Ok(fresh));
+    click_control(&mut app, &ctx, Id::new("reload_data"));
+    frame(&mut app, &ctx, vec![]);
+    frame(&mut app, &ctx, vec![]);
+    assert_eq!(app.state.issues[0].title, "Changed again");
+    assert_eq!(app.project, selected);
+    assert!(app.view == View::List);
+    assert_eq!(app.search, "Changed");
+    assert_eq!(app.filters.starred, Some(true));
+    // The same shared icon action supports keyboard activation.
+    frame(&mut app, &ctx, vec![]);
+    let mut fresh = app.state.clone();
+    fresh.issues[0].title = "Reloaded by keyboard".into();
+    app.account_refresh.test_result = Some(Ok(fresh));
+    ctx.memory_mut(|memory| memory.request_focus(Id::new("reload_data")));
+    press(&mut app, &ctx, egui::Key::Enter, egui::Modifiers::NONE);
+    frame(&mut app, &ctx, vec![]);
+    assert_eq!(app.state.issues[0].title, "Reloaded by keyboard");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn focus_refresh_waits_for_drafts_and_failure_preserves_memory_and_disk() {
+    let (mut app, ctx, dir) = fixture("focus_reload");
+    let loaded =
+        account_loading::Loaded::for_test(&app.base_repo, "alice", app.state.clone()).unwrap();
+    app.finish_sign_in(loaded).unwrap();
+    frame(&mut app, &ctx, vec![]);
+    app.show_dialog(Dialog::Issue {
+        draft: app.state.issues[0].clone(),
+        is_new: false,
+        confirm_delete: false,
+    });
+    let Dialog::Issue { draft, .. } = app.dialog.as_mut().unwrap() else {
+        panic!()
+    };
+    draft.title = "Unsaved draft".into();
+    for focused in [false, true] {
+        let input = egui::RawInput {
+            focused,
+            ..Default::default()
+        };
+        let _ = ctx.run(input, |ctx| app.render(ctx));
+    }
+    assert!(app.account_refresh.requested());
+    assert!(!app.account_refresh.busy());
+    let Dialog::Issue { draft, .. } = app.dialog.as_ref().unwrap() else {
+        panic!()
+    };
+    assert_eq!(draft.title, "Unsaved draft");
+    let before = serde_json::to_value(&app.state).unwrap();
+    let disk = std::fs::read(&app.repo.path).unwrap();
+    app.account_refresh.test_result = Some(Err("Offline".into()));
+    press(&mut app, &ctx, egui::Key::Escape, egui::Modifiers::NONE);
+    frame(&mut app, &ctx, vec![]);
+    frame(&mut app, &ctx, vec![]);
+    assert!(app.dialog.is_none());
+    assert!(app.error.contains("Offline"));
+    assert!(!app.account_refresh.busy());
+    assert_eq!(serde_json::to_value(&app.state).unwrap(), before);
+    assert_eq!(std::fs::read(&app.repo.path).unwrap(), disk);
+    assert!(!app.storage_blocked, "Offline data remains editable");
+    app.commit(|state| {
+        state.issues[0].title = "Offline edit".into();
+        Ok(())
+    })
+    .unwrap();
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn reload_rejects_malformed_cache_and_keeps_it_read_only() {
+    let (mut app, ctx, dir) = fixture("reload_corrupt_cache");
+    let loaded =
+        account_loading::Loaded::for_test(&app.base_repo, "alice", app.state.clone()).unwrap();
+    app.finish_sign_in(loaded).unwrap();
+    let original = serde_json::to_value(&app.state).unwrap();
+    std::fs::write(&app.repo.path, "malformed workspace").unwrap();
+    app.account_refresh.request();
+    frame(&mut app, &ctx, vec![]);
+    frame(&mut app, &ctx, vec![]);
+    assert!(app.storage_blocked);
+    assert!(!app.error.is_empty());
+    assert_eq!(serde_json::to_value(&app.state).unwrap(), original);
+    assert!(
+        app.commit(|state| {
+            state.issues.clear();
+            Ok(())
+        })
+        .is_err()
+    );
+    assert_eq!(
+        std::fs::read_to_string(&app.repo.path).unwrap(),
+        "malformed workspace"
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn reload_handles_removed_selection_and_header_button_fits_minimum_window() {
+    let (mut app, ctx, dir) = fixture("reload_removed_selection");
+    let loaded =
+        account_loading::Loaded::for_test(&app.base_repo, "alice", app.state.clone()).unwrap();
+    app.finish_sign_in(loaded).unwrap();
+    for view in [View::Board, View::List, View::Today, View::Projects] {
+        app.view = view;
+        for _ in 0..3 {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    Vec2::new(1000.0, 600.0),
+                )),
+                ..Default::default()
+            };
+            let _ = ctx.run(input, |ctx| app.render(ctx));
+        }
+        let header = ctx
+            .read_response(Id::new("main_header_bounds"))
+            .unwrap()
+            .rect;
+        let reload = ctx.read_response(Id::new("reload_data")).unwrap().rect;
+        assert!(header.contains_rect(reload));
+        assert!(
+            ctx.content_rect().contains_rect(reload),
+            "Reload outside viewport: {reload:?}"
+        );
+        assert!((header.right() - reload.right() - 20.0).abs() < 0.5);
+        if view == View::Projects {
+            let create = ctx.read_response(Id::new("header_action")).unwrap().rect;
+            assert!(create.right() < reload.left());
+        }
+    }
+    app.account_refresh.test_result = Some(Ok(Workspace::empty()));
+    app.account_refresh.request();
+    frame(&mut app, &ctx, vec![]);
+    frame(&mut app, &ctx, vec![]);
+    assert_eq!(app.teamspace, 0);
+    assert!(app.project.is_none());
+    assert!(app.view == View::Settings);
+    assert!(app.state.issues.is_empty());
     std::fs::remove_dir_all(dir).unwrap();
 }
 

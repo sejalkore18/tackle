@@ -32,6 +32,12 @@ pub(super) struct Form {
     pub test_members: Option<Members>,
 }
 impl Form {
+    pub fn reload(&mut self) {
+        self.members = None;
+        self.attempted_load = false;
+        self.error.clear();
+        self.message.clear();
+    }
     pub fn busy(&self) -> bool {
         self.pending.is_some()
     }
@@ -100,7 +106,7 @@ impl Form {
             self.start(Action::Refresh, actor.into(), remote.into(), ctx);
         }
     }
-    fn poll(&mut self) {
+    pub fn poll(&mut self) {
         let Some(receiver) = &self.pending else {
             return;
         };
