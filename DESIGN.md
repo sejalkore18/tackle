@@ -353,6 +353,8 @@ the whole UI to a new spacing system.
 Hairlines are usually 1 point using `BORDER`. Chip outlines are typically 0.6
 points; some compact controls use 0.5–0.7. Keep those differences local. Borders
 should define surfaces quietly rather than making every item look selected.
+The centered 64 × 2 point board status accent sits about 6 points below the top
+border of its column.
 
 ### Responsiveness
 

@@ -98,7 +98,9 @@ pub fn show(
         }
         ui.add_space(13.0);
         ui.label(RichText::new("Storage").size(11.0));
-        if let Some(selected) = super::workspace_storage::picker(ui, *storage, true) {
+        if let Some(selected) =
+            super::workspace_storage::picker(ui, "new_workspace_storage", *storage, true)
+        {
             *storage = selected;
         }
         ui.label(

@@ -1795,6 +1795,32 @@ fn settings_scroll_stays_below_the_fixed_header() {
 }
 
 #[test]
+fn creating_workspace_from_settings_keeps_storage_selection_in_the_draft() {
+    let (mut app, ctx, dir) = fixture("settings_create_workspace");
+    app.view = View::Settings;
+    let current = app.teamspace;
+    press(
+        &mut app,
+        &ctx,
+        egui::Key::N,
+        egui::Modifiers::COMMAND | egui::Modifiers::ALT,
+    );
+    click_control(&mut app, &ctx, Id::new(("new_workspace_storage", "mongo")));
+    assert!(matches!(
+        app.dialog,
+        Some(Dialog::Teamspace {
+            storage: Storage::Mongo,
+            ..
+        })
+    ));
+    press(&mut app, &ctx, egui::Key::Escape, egui::Modifiers::NONE);
+    assert!(app.dialog.is_none());
+    assert_eq!(app.teamspace, current);
+    assert!(app.workspace_accounts.storage(current) == Storage::Local);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn settings_delete_requires_confirmation_without_backup_and_selects_remaining_workspace() {
     let (mut app, ctx, dir) = fixture("settings_delete");
     let deleting = app.teamspace;
@@ -4315,7 +4341,7 @@ fn local_workspace_storage_is_a_draft_choice_and_mongo_upload_is_explicit() {
         })
     ));
     assert!(app.workspace_accounts.remote_ids().is_empty());
-    click_control(&mut app, &ctx, Id::new(("workspace_storage", "local")));
+    click_control(&mut app, &ctx, Id::new(("new_workspace_storage", "local")));
     save_dialog(&mut app, &ctx);
     let id = app.teamspace;
     for _ in 0..4 {

@@ -2,7 +2,12 @@
 use super::workspace_accounts::Storage;
 use eframe::egui::{self, Id, RichText, Stroke, Vec2};
 
-pub(super) fn picker(ui: &mut egui::Ui, selected: Storage, allow_local: bool) -> Option<Storage> {
+pub(super) fn picker(
+    ui: &mut egui::Ui,
+    id_salt: &str,
+    selected: Storage,
+    allow_local: bool,
+) -> Option<Storage> {
     let colors = crate::theme::palette(ui.ctx());
     let mut choice = None;
     ui.allocate_ui_with_layout(
@@ -30,11 +35,8 @@ pub(super) fn picker(ui: &mut egui::Ui, selected: Storage, allow_local: bool) ->
                         )
                     })
                     .inner;
-                ui.interact(
-                    response.rect,
-                    Id::new(("workspace_storage", key)),
-                    egui::Sense::hover(),
-                );
+                // Settings and the creation dialog can render in the same frame.
+                ui.interact(response.rect, Id::new((id_salt, key)), egui::Sense::hover());
                 if mode == Storage::Local && !allow_local {
                     response.clone().on_disabled_hover_text(
                         "Only the owner can move this workspace to Local after access has loaded.",

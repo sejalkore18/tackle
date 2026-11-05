@@ -445,7 +445,11 @@ fn column(
             ui.set_width(content_width);
             ui.set_min_height(height);
             highlight = Some((ui.layer_id(), ui.painter().add(egui::Shape::Noop)));
-            let glow = Rect::from_min_size(ui.cursor().min, Vec2::new(content_width, 44.0));
+            let accent_offset = Vec2::new(0.0, -8.0);
+            let glow = Rect::from_min_size(
+                ui.cursor().min + accent_offset,
+                Vec2::new(content_width, 44.0),
+            );
             let color = status_color(status, colors);
             design::radial_glow(
                 ui.painter(),
@@ -458,7 +462,7 @@ fn column(
             let (bar, _) =
                 ui.allocate_exact_size(Vec2::new(content_width, 5.0), egui::Sense::hover());
             ui.painter().rect_filled(
-                Rect::from_center_size(bar.center(), Vec2::new(64.0, 2.0)),
+                Rect::from_center_size(bar.center() + accent_offset, Vec2::new(64.0, 2.0)),
                 1,
                 mix(colors.bg, color, 0.6),
             );

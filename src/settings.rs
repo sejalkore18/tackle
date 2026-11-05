@@ -202,6 +202,7 @@ pub fn show(
                             ui.add_enabled_ui(writable && !storage.busy, |ui| {
                                 if let Some(mode) = super::workspace_storage::picker(
                                     ui,
+                                    "workspace_storage",
                                     storage.mode,
                                     storage.mode != super::Storage::Mongo
                                         || collaborators.is_owner() == Some(true),
