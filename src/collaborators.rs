@@ -41,6 +41,18 @@ impl Form {
     pub fn busy(&self) -> bool {
         self.pending.is_some()
     }
+    pub fn members(&self) -> Option<&Members> {
+        self.members.as_ref()
+    }
+    pub fn loading_status(&self) -> Option<&'static str> {
+        if self.remote.is_none() || self.members.is_some() {
+            None
+        } else if self.busy() {
+            Some("Loading workspace access…")
+        } else {
+            Some("Workspace access could not be loaded.")
+        }
+    }
     pub fn is_owner(&self) -> Option<bool> {
         self.members
             .as_ref()

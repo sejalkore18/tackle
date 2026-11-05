@@ -271,7 +271,7 @@ fn keyboard_can_select_every_editable_issue_property() {
         .find(|issue| issue.title == "Property tour")
         .unwrap();
     assert_eq!(issue.priority, Priority::High);
-    assert_eq!(issue.assignee, "You");
+    assert_eq!(issue.assignee, "test-user");
     assert_eq!(issue.label, "Feature");
     assert_eq!(issue.project_id, app.state.projects[1].id);
     assert_eq!(issue.cycle, "Sprint 1");
@@ -2757,41 +2757,17 @@ fn description_toolbar_formats_selected_text_supports_undo_and_keeps_changes_in_
 }
 
 #[test]
-fn new_issues_default_to_you_and_assignee_pills_fit_the_selected_name() {
+fn new_issues_default_to_unassigned_and_assignee_pills_fit_the_selected_name() {
     let (mut app, ctx, dir) = fixture("default_assignee");
+    app.auth.username = Some("Jo".into());
     app.new_issue(Status::Backlog);
-    assert!(matches!(&app.dialog, Some(Dialog::Issue { draft, .. }) if draft.assignee == "You"));
-    for _ in 0..4 {
-        frame(&mut app, &ctx, vec![]);
-    }
-    let you = ctx
-        .read_response(Id::new("issue_assignee_picker"))
-        .unwrap()
-        .rect;
-    click_control(&mut app, &ctx, Id::new("issue_assignee_picker"));
-    let pos = rendered_text_center(&mut app, &ctx, "Unassigned");
-    frame(
-        &mut app,
-        &ctx,
-        vec![egui::Event::PointerMoved(pos), pointer(pos, true)],
-    );
-    frame(&mut app, &ctx, vec![pointer(pos, false)]);
-    for _ in 0..4 {
-        frame(&mut app, &ctx, vec![]);
-    }
     assert!(matches!(&app.dialog, Some(Dialog::Issue { draft, .. }) if draft.assignee.is_empty()));
-    let unassigned = ctx
-        .read_response(Id::new("issue_assignee_picker"))
-        .unwrap()
-        .rect;
-    assert!(
-        you.width() + 30.0 < unassigned.width(),
-        "{you:?} vs {unassigned:?}"
-    );
-    assert!(
-        (you.right() - unassigned.right()).abs() < 1.0,
-        "{you:?} vs {unassigned:?}"
-    );
+    for _ in 0..4 {
+        frame(&mut app, &ctx, vec![]);
+    }
+    rendered_text_center(&mut app, &ctx, "Unassigned");
+    let picker = Id::new("issue_assignee_picker");
+    let unassigned = ctx.read_response(picker).unwrap().rect;
     assert_eq!(
         ctx.read_response(Id::new("issue_assignee_control"))
             .unwrap()
@@ -2799,7 +2775,7 @@ fn new_issues_default_to_you_and_assignee_pills_fit_the_selected_name() {
         unassigned
     );
     if let Some(Dialog::Issue { draft, .. }) = &mut app.dialog {
-        draft.title = "Intentionally unassigned".into();
+        draft.title = "Unassigned by default".into();
     }
     save_dialog(&mut app, &ctx);
     assert!(app.dialog.is_none());
@@ -2808,14 +2784,33 @@ fn new_issues_default_to_you_and_assignee_pills_fit_the_selected_name() {
         saved
             .issues
             .iter()
-            .find(|i| i.title == "Intentionally unassigned")
+            .find(|i| i.title == "Unassigned by default")
             .unwrap()
             .assignee
             .is_empty()
     );
     app.new_issue(Status::InProgress);
+    click_control(&mut app, &ctx, picker);
+    let popup = egui::Popup::default_response_id(&ctx.read_response(picker).unwrap());
+    let rows = ctx
+        .data(|data| data.get_temp::<Vec<Id>>(popup.with("choices")))
+        .unwrap();
+    click_control(&mut app, &ctx, rows[1]);
+    assert!(matches!(&app.dialog, Some(Dialog::Issue { draft, .. }) if draft.assignee == "Jo"));
+    for _ in 0..4 {
+        frame(&mut app, &ctx, vec![]);
+    }
+    let assigned = ctx.read_response(picker).unwrap().rect;
+    assert!(
+        assigned.width() + 30.0 < unassigned.width(),
+        "{assigned:?} vs {unassigned:?}"
+    );
+    assert!(
+        (assigned.right() - unassigned.right()).abs() < 1.0,
+        "{assigned:?} vs {unassigned:?}"
+    );
     if let Some(Dialog::Issue { draft, .. }) = &mut app.dialog {
-        assert_eq!(draft.assignee, "You");
+        assert_eq!(draft.assignee, "Jo");
         draft.title = "Assigned to the creator".into();
     }
     save_dialog(&mut app, &ctx);
@@ -2827,8 +2822,129 @@ fn new_issues_default_to_you_and_assignee_pills_fit_the_selected_name() {
             .find(|i| i.title == "Assigned to the creator")
             .unwrap()
             .assignee,
-        "You"
+        "Jo"
     );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn issue_assignee_choices_follow_workspace_access_and_save_ai_separately() {
+    let (mut app, ctx, dir) = fixture("workspace_assignees");
+    let local_workspace = app.teamspace;
+    let local_project = app.project;
+    let mut legacy = app.state.issues[0].clone();
+    legacy.assignee = "Alex".into();
+    app.create_workspace("Shared workspace", Storage::Mongo)
+        .unwrap();
+    let shared_workspace = app.teamspace;
+    app.commit(|state| {
+        state.add_project(shared_workspace, "Shared project", "SHR", "", 0)?;
+        Ok(())
+    })
+    .unwrap();
+    let shared_project = app.state.projects.last().unwrap().id;
+    app.select_project(Some(shared_project));
+    app.collaborators.test_members = Some(workspace_members::Members {
+        owner: "workspace-owner".into(),
+        collaborators: vec!["AI".into(), "shared-teammate".into(), "test-user".into()],
+    });
+    for _ in 0..4 {
+        frame(&mut app, &ctx, vec![]);
+    }
+    app.new_issue(Status::Backlog);
+    let Some(Dialog::Issue { draft, .. }) = &mut app.dialog else {
+        panic!("Expected a new issue draft");
+    };
+    draft.title = "Shared assignment".into();
+    frame(&mut app, &ctx, vec![]);
+    press(&mut app, &ctx, egui::Key::Num5, egui::Modifiers::COMMAND);
+    press(&mut app, &ctx, egui::Key::Enter, egui::Modifiers::NONE);
+    assert!(egui::Popup::is_any_open(&ctx));
+    assert!(app.collaborators.members().is_some());
+    rendered_text_center(&mut app, &ctx, "workspace-owner");
+    rendered_text_center(&mut app, &ctx, "shared-teammate");
+    let human = rendered_text_center(&mut app, &ctx, "AI (workspace member)");
+    frame(
+        &mut app,
+        &ctx,
+        vec![egui::Event::PointerMoved(human), pointer(human, true)],
+    );
+    frame(&mut app, &ctx, vec![pointer(human, false)]);
+    assert!(matches!(&app.dialog, Some(Dialog::Issue { draft, .. })
+        if draft.assignee == tackle::model::member_assignee("AI")));
+    press(&mut app, &ctx, egui::Key::Enter, egui::Modifiers::NONE);
+    press(&mut app, &ctx, egui::Key::ArrowUp, egui::Modifiers::NONE);
+    press(&mut app, &ctx, egui::Key::Enter, egui::Modifiers::NONE);
+    save_dialog(&mut app, &ctx);
+    let saved = app.repo.load().unwrap().unwrap();
+    let issue = saved
+        .issues
+        .iter()
+        .find(|issue| issue.title == "Shared assignment")
+        .unwrap();
+    assert_eq!(issue.assignee, "AI");
+    assert_eq!(issue.project_id, shared_project);
+
+    app.teamspace = local_workspace;
+    app.select_project(local_project);
+    app.show_dialog(Dialog::Issue {
+        draft: legacy,
+        is_new: false,
+        confirm_delete: false,
+    });
+    rendered_text_center(&mut app, &ctx, "Alex");
+    click_control(&mut app, &ctx, Id::new("issue_assignee_picker"));
+    rendered_text_center(&mut app, &ctx, "AI");
+    assert!(app.collaborators.members().is_none());
+    assert!(matches!(&app.dialog, Some(Dialog::Issue { draft, .. }) if draft.assignee == "Alex"));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn open_assignee_menu_grows_when_workspace_members_load() {
+    let (mut app, ctx, dir) = fixture("assignee_menu_height");
+    app.create_workspace("Shared workspace", Storage::Mongo)
+        .unwrap();
+    let workspace = app.teamspace;
+    app.commit(|state| {
+        state.add_project(workspace, "Shared project", "SHR", "", 0)?;
+        Ok(())
+    })
+    .unwrap();
+    for _ in 0..4 {
+        frame(&mut app, &ctx, vec![]);
+    }
+    app.new_issue(Status::Backlog);
+    let picker = Id::new("issue_assignee_picker");
+    click_control(&mut app, &ctx, picker);
+
+    app.collaborators.test_members = Some(workspace_members::Members {
+        owner: "test-user".into(),
+        collaborators: vec!["shared-teammate".into()],
+    });
+    app.collaborators.reload();
+    for _ in 0..4 {
+        let _ = ctx.run(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    Vec2::new(1000.0, 600.0),
+                )),
+                ..Default::default()
+            },
+            |ctx| app.render(ctx),
+        );
+    }
+
+    let popup = egui::Popup::default_response_id(&ctx.read_response(picker).unwrap());
+    let rows = ctx
+        .data(|data| data.get_temp::<Vec<Id>>(popup.with("choices")))
+        .unwrap();
+    assert_eq!(rows.len(), 4);
+    for row in rows {
+        let response = ctx.read_response(row).unwrap();
+        assert_eq!(response.interact_rect, response.rect);
+    }
     std::fs::remove_dir_all(dir).unwrap();
 }
 

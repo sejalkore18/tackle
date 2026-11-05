@@ -103,6 +103,28 @@ pub struct Issue {
     pub subtasks: Vec<Subtask>,
 }
 
+pub const AI_ASSIGNEE: &str = "AI";
+
+// Workspace usernames are trimmed. Keep a member named AI distinct from the
+// built-in assignee while retaining the existing string field on disk.
+const AI_MEMBER: &str = "AI ";
+
+pub fn member_assignee(username: &str) -> &str {
+    if username == AI_ASSIGNEE {
+        AI_MEMBER
+    } else {
+        username
+    }
+}
+
+pub fn assignee_label(assignee: &str) -> &str {
+    match assignee {
+        "" => "Unassigned",
+        AI_MEMBER => "AI (workspace member)",
+        _ => assignee,
+    }
+}
+
 fn is_false(value: &bool) -> bool {
     !value
 }

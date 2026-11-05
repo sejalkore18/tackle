@@ -4,6 +4,7 @@ use super::{
     issue_date, keyboard, mix, primary, status_dot,
 };
 use eframe::egui::{self, Align, FontId, Frame, Id, Layout, Margin, RichText, Stroke, Vec2};
+use tackle::model::{AI_ASSIGNEE, assignee_label, member_assignee};
 
 #[derive(Default)]
 pub struct Actions {
@@ -16,6 +17,8 @@ pub struct Actions {
 pub struct IssueEditor<'a> {
     pub workspace: &'a Workspace,
     pub teamspace: u64,
+    pub username: &'a str,
+    pub collaborators: &'a super::collaborators::Form,
     pub draft: &'a mut Issue,
     pub is_new: bool,
     pub confirm_delete: &'a mut bool,
@@ -312,11 +315,7 @@ impl IssueEditor<'_> {
                         ui.add_space(16.0);
                         let assignee = self.draft.assignee.clone();
                         property(ui, "Assignee", |ui| {
-                            let label = if assignee.is_empty() {
-                                "Unassigned"
-                            } else {
-                                &assignee
-                            };
+                            let label = assignee_label(&assignee);
                             let width = if assignee.is_empty() {
                                 128.0
                             } else {
@@ -336,28 +335,15 @@ impl IssueEditor<'_> {
                                 width,
                                 |ui| {
                                     avatar(ui, &assignee, 19.0);
-                                    ui.add(
-                                        egui::Label::new(if assignee.is_empty() {
-                                            "Unassigned"
-                                        } else {
-                                            &assignee
-                                        })
-                                        .truncate(),
-                                    );
+                                    ui.add(egui::Label::new(label).truncate());
                                 },
                                 |ui| {
-                                    for name in ["", "You", "Alex", "Sam"] {
-                                        if keyboard::menu_value(
-                                            ui,
-                                            &mut self.draft.assignee,
-                                            name.into(),
-                                            if name.is_empty() { "Unassigned" } else { name },
-                                        )
-                                        .clicked()
-                                        {
-                                            ui.close();
-                                        }
-                                    }
+                                    assignee_menu(
+                                        ui,
+                                        &mut self.draft.assignee,
+                                        self.username,
+                                        self.collaborators,
+                                    );
                                 },
                             );
                         });
@@ -867,6 +853,53 @@ fn label_badge(ui: &mut egui::Ui, label: &str) -> egui::Response {
     response
         .on_hover_text(format!("Change label: {text}"))
         .on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+fn assignee_menu(
+    ui: &mut egui::Ui,
+    current: &mut String,
+    username: &str,
+    collaborators: &super::collaborators::Form,
+) {
+    let other_members = collaborators
+        .members()
+        .into_iter()
+        .flat_map(|members| std::iter::once(&members.owner).chain(&members.collaborators))
+        .map(String::as_str)
+        .filter(|member| *member != username)
+        .map(member_assignee);
+    let choices = ["", member_assignee(username)]
+        .into_iter()
+        .chain(other_members)
+        .chain([AI_ASSIGNEE]);
+    // The popup starts layout with its previous size. Give the list room to
+    // grow when workspace members arrive while the menu is open.
+    ui.scope(|ui| {
+        ui.set_max_height(260.0);
+        egui::ScrollArea::vertical().show(ui, |ui| {
+            for value in choices {
+                let label = assignee_label(value);
+                ui.push_id(value, |ui| {
+                    let response =
+                        ui.add(egui::Button::selectable(current == value, label).truncate());
+                    if keyboard::menu_choice(ui, response)
+                        .on_hover_text(label)
+                        .clicked()
+                    {
+                        *current = value.into();
+                        ui.close();
+                    }
+                });
+            }
+        });
+    });
+    if let Some(status) = collaborators.loading_status() {
+        ui.label(
+            RichText::new(status)
+                .size(11.0)
+                .color(crate::theme::palette(ui.ctx()).muted),
+        );
+    }
 }
 
 fn picker(

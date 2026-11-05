@@ -675,6 +675,11 @@ fn string_picker<'a>(
     values: impl Iterator<Item = &'a str>,
 ) {
     let mut values: std::collections::BTreeSet<_> = values.filter(|s| !s.is_empty()).collect();
+    let option_label: fn(&str) -> &str = if label == "Assignee" {
+        tackle::model::assignee_label
+    } else {
+        |s| s
+    };
     if label == "Assignee" {
         values.insert("You");
     }
@@ -689,7 +694,7 @@ fn string_picker<'a>(
                 if s.is_empty() {
                     empty.to_owned()
                 } else {
-                    s.to_owned()
+                    option_label(s).to_owned()
                 }
             },
         );
@@ -697,7 +702,7 @@ fn string_picker<'a>(
             ui.selectable_value(value, None, "Any");
             ui.selectable_value(value, Some(String::new()), empty);
             for option in values {
-                ui.selectable_value(value, Some(option.clone()), option);
+                ui.selectable_value(value, Some(option.clone()), option_label(&option));
             }
         });
     });
