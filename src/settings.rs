@@ -79,21 +79,26 @@ pub fn show(
         FontId::proportional(12.0),
         colors.muted,
     );
-    ui.scope_builder(
-        egui::UiBuilder::new()
-            .max_rect(header.shrink2(Vec2::new(24.0, 8.0)))
-            .layout(Layout::right_to_left(Align::Center)),
-        |ui| {
-            if ui.button("Keyboard shortcuts · ⌘/").clicked() {
-                action = Some(Action::Shortcuts);
-            }
-        },
-    );
+    {
+        // The header already occupies space in the parent layout.
+        let mut actions = ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(header.shrink2(Vec2::new(24.0, 8.0)))
+                .layout(Layout::right_to_left(Align::Center)),
+        );
+        if actions.button("Keyboard shortcuts · ⌘/").clicked() {
+            action = Some(Action::Shortcuts);
+        }
+    }
     design::hairline(ui.painter(), header.left_bottom(), header.right_bottom());
     egui::ScrollArea::vertical()
         .id_salt("settings_page")
         .auto_shrink([false, true])
         .show(ui, |ui| {
+            // ScrollArea's clip margin can otherwise extend into the header.
+            let mut clip = ui.clip_rect();
+            clip.min.y = clip.min.y.max(header.bottom());
+            ui.set_clip_rect(clip);
             Frame::new()
                 .inner_margin(Margin::symmetric(24, 24))
                 .show(ui, |ui| {
@@ -197,6 +202,7 @@ pub fn show(
                             ui.add_enabled_ui(writable && !storage.busy, |ui| {
                                 if let Some(mode) = super::workspace_storage::picker(
                                     ui,
+                                    "workspace_storage",
                                     storage.mode,
                                     storage.mode != super::Storage::Mongo
                                         || collaborators.is_owner() == Some(true),
