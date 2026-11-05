@@ -29,28 +29,17 @@ cargo run --locked
 
 ## Account configuration
 
-On macOS, store the connection string as a generic password in the **login**
-keychain using **Keychain Access** (a separate app from Passwords). Create a new
-password item with **Keychain Item Name** `app.Tackle.Tackle.mongodb`, **Account
-Name** `MONGODB_URI`, and the complete connection string as its **Password**
-(without quotes or a `MONGODB_URI=` prefix). Tackle reads this item when connecting,
-whether launched from Terminal, Applications, or the Dock. When macOS asks for
-access, enter your login keychain password (normally your Mac login password) and
-choose **Always Allow** to remember approval for that build. Tackle reuses a
-successful Keychain read in memory for the rest of the app process, including
-background refreshes and syncs. Restart Tackle after changing the Keychain item.
-Cancelled or failed reads can be retried. Rebuilding an ad-hoc signed app or
-changing its signing identity can prompt again; see the signing option below.
-Keychain access failures remain visible; they do not silently select a different
-database from a fallback file.
+To build Tackle with a MongoDB connection string, copy
+`config/mongodb-uri.example.txt` to `config/mongodb-uri.txt` and replace its
+contents with the complete URI on a single line, without quotes.
+`cargo run --locked` and `bash scripts/bundle-macos.sh` both compile it into the
+executable. The file is Git-ignored and is only needed at build time. Rebuild and
+replace the app after changing the URI. Sign-in and sync require a build with an
+embedded URI.
 
-Configuration lookup order is a nonempty `MONGODB_URI` in the process environment,
-an explicit `TACKLE_ENV_FILE`, the macOS Keychain item, then the development `.env`
-search. The `.env` search checks the working directory, beside the app, and its
-parent folder, so `dist/Tackle.app` can still find the project's `.env` when opened
-by Finder. An explicit `TACKLE_ENV_FILE` selects that file even if it is invalid.
-After verifying Keychain access, you can remove the URI from `.env` and shell
-startup files. Secrets are read at runtime and are never bundled.
+Anyone with the executable or app zip can extract the embedded URI and any
+credentials it contains. Keep builds containing private credentials private.
+
 The database identity needs read/write and create-index access to
 `tackle_users.user_auth` and `tackle_users.user_workspaces`, plus permission to
 create collections and read/write each workspace database. Signup creates a unique `username` index; pre-existing
@@ -181,18 +170,14 @@ open dist/Tackle.app
 ```
 
 The bundle targets the current Mac's architecture and is ad-hoc signed by default.
-Ad-hoc signing changes the app's identity when its executable changes, so Keychain
-approval may need to be granted again after each rebuild. If you have a code-signing
-certificate and its private key in your keychain, consistently use that identity:
+Set `TACKLE_CODESIGN_IDENTITY` to sign with an installed code-signing identity.
 
 ```sh
 security find-identity -v -p codesigning
 TACKLE_CODESIGN_IDENTITY="<identity name or SHA-1 from the list>" bash scripts/bundle-macos.sh
 ```
 
-Grant **Always Allow** once to the resulting app. Keep the same signing identity
-for subsequent builds to preserve its Keychain approval. The script fails if an
-explicit identity cannot sign; it does not silently fall back to ad-hoc signing.
+The script fails if the specified identity cannot sign the bundle.
 Distribution requires your own Apple Developer signing and notarization.
 
 ## Data and backups

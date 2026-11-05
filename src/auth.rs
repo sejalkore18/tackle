@@ -101,9 +101,9 @@ impl Service {
 
 pub(super) fn client() -> Result<Client, String> {
     let uri = super::account_configuration::uri()?;
-    let mut options = ClientOptions::parse(uri.as_str())
+    let mut options = ClientOptions::parse(uri)
         .run()
-        .map_err(|_| "MONGODB_URI is invalid or its host could not be resolved.".to_string())?;
+        .map_err(|_| "The MongoDB URI is invalid or its host could not be resolved.".to_string())?;
     options.server_selection_timeout = Some(Duration::from_secs(10));
     options.connect_timeout = Some(Duration::from_secs(10));
     // Credentials and hosts from driver errors must never enter UI messages or logs.

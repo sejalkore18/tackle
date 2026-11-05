@@ -1735,6 +1735,66 @@ fn deletion_dialog_actions_remain_near_the_confirmation_field() {
 }
 
 #[test]
+fn settings_scroll_stays_below_the_fixed_header() {
+    let (mut app, ctx, dir) = fixture("settings_scroll");
+    app.view = View::Settings;
+    for number in 1..=5 {
+        app.state
+            .add_project(
+                app.teamspace,
+                "Extra project",
+                &format!("EX{number}"),
+                "",
+                0,
+            )
+            .unwrap();
+    }
+    let render = |app: &mut Tackle, events| {
+        ctx.run(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    Vec2::new(1000.0, 600.0),
+                )),
+                events,
+                ..Default::default()
+            },
+            |ctx| app.render(ctx),
+        )
+    };
+    render(&mut app, vec![]);
+    let logout = || ctx.read_response(Id::new("settings_logout")).unwrap();
+    let start = logout().rect.center();
+    render(
+        &mut app,
+        vec![
+            egui::Event::PointerMoved(start),
+            egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: Vec2::new(0.0, HEADER_HEIGHT - start.y),
+                modifiers: egui::Modifiers::NONE,
+            },
+        ],
+    );
+    for _ in 0..30 {
+        render(&mut app, vec![]);
+    }
+    let output = render(&mut app, vec![]);
+    let logout = logout();
+    assert!(
+        logout.rect.top() < HEADER_HEIGHT && logout.rect.bottom() > HEADER_HEIGHT,
+        "wheel scroll from {start:?} should bring Log out across the header edge: {:?}",
+        logout.rect
+    );
+    assert_eq!(logout.interact_rect.top(), HEADER_HEIGHT);
+    assert!(output.shapes.iter().any(|shape| {
+        matches!(&shape.shape, egui::epaint::Shape::Text(text) if text.galley.text() == "Log out")
+            && shape.clip_rect.top() == HEADER_HEIGHT
+    }));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn settings_delete_requires_confirmation_without_backup_and_selects_remaining_workspace() {
     let (mut app, ctx, dir) = fixture("settings_delete");
     let deleting = app.teamspace;
