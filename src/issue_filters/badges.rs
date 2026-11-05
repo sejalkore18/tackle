@@ -183,6 +183,8 @@ fn summaries(filter: &IssueFilter, scope: Scope, workspace: &Workspace) -> Vec<B
                 field,
                 if value.is_empty() {
                     empty.into()
+                } else if matches!(field, Field::Assignee) {
+                    tackle::model::assignee_label(value).into()
                 } else {
                     value.clone()
                 },

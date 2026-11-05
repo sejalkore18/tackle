@@ -422,6 +422,12 @@ states, no bright gradient, and compact rows. Common property popups use 200–2
 points of width. Anchor them to the full clickable control, including its label,
 so clicking the middle of a badge reliably opens the picker.
 
+The issue Assignee menu offers Unassigned, the signed-in account, other members
+of the issue's workspace, and AI. The menu grows when members load and scrolls
+when the list exceeds 260 points.
+New issues default to Unassigned. An existing assignment remains
+visible even after the assignee loses workspace access.
+
 ### Cards, lists and roadmap
 
 A board card has a status/identifier row, title, supporting description or subtask

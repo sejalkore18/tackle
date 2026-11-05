@@ -259,16 +259,22 @@ impl Tackle {
         let app = {
             let mut app = app;
             match std::env::var("TACKLE_SNAPSHOT_SCENE").as_deref() {
-                Ok("issue")
-                | Ok("keyboard")
-                | Ok("label-dropdown")
-                | Ok("assignee-dropdown")
-                | Ok("status-dropdown")
-                | Ok("priority-dropdown") => app.show_dialog(Dialog::Issue {
-                    draft: app.state.issues[1].clone(),
-                    is_new: false,
-                    confirm_delete: false,
-                }),
+                Ok(
+                    scene @ ("issue" | "keyboard" | "label-dropdown" | "assignee-dropdown"
+                    | "status-dropdown" | "priority-dropdown"),
+                ) => {
+                    let mut draft = app.state.issues[1].clone();
+                    if scene == "assignee-dropdown" {
+                        app.auth.username = Some("preview".into());
+                        app.collaborators = collaborators::Form::preview(app.teamspace, false);
+                        draft.assignee = "preview".into();
+                    }
+                    app.show_dialog(Dialog::Issue {
+                        draft,
+                        is_new: false,
+                        confirm_delete: false,
+                    });
+                }
                 Ok("subtasks") => {
                     let mut draft = app.state.issues[0].clone();
                     draft.subtasks = vec![
@@ -569,7 +575,7 @@ impl Tackle {
                     pictures: vec![],
                     status,
                     priority: Priority::Medium,
-                    assignee: "You".into(),
+                    assignee: String::new(),
                     label: "Feature".into(),
                     starred: false,
                     estimate: 3,
@@ -910,7 +916,17 @@ impl Tackle {
         });
         ctx.request_repaint();
     }
+    fn prepare_collaborators(&mut self, workspace: u64, ctx: &egui::Context) {
+        let actor = self.auth.username.as_deref().unwrap_or_default();
+        self.collaborators.prepare(
+            workspace,
+            actor,
+            self.workspace_accounts.shareable_id(workspace, actor),
+            ctx,
+        );
+    }
     fn settings(&mut self, ui: &mut egui::Ui) {
+        self.prepare_collaborators(self.teamspace, ui.ctx());
         let workspace_id = self
             .auth
             .username
@@ -920,12 +936,6 @@ impl Tackle {
                     .shareable_id(self.teamspace, username)
             })
             .map(str::to_owned);
-        self.collaborators.prepare(
-            self.teamspace,
-            self.auth.username.as_deref().unwrap_or_default(),
-            workspace_id.as_deref(),
-            ui.ctx(),
-        );
         let storage_control = settings::StorageControl {
             mode: self.workspace_accounts.storage(self.teamspace),
             shareable: workspace_id.is_some(),
@@ -1811,9 +1821,18 @@ impl Tackle {
                         is_new,
                         confirm_delete,
                     } => {
+                        let workspace = self
+                            .state
+                            .projects
+                            .iter()
+                            .find(|project| project.id == draft.project_id)
+                            .map_or(0, |project| project.teamspace_id);
+                        self.prepare_collaborators(workspace, ctx);
                         let actions = issue_editor::IssueEditor {
                             workspace: &self.state,
                             teamspace: self.teamspace,
+                            username: self.auth.username.as_deref().unwrap_or("You"),
+                            collaborators: &self.collaborators,
                             draft,
                             is_new: *is_new,
                             confirm_delete,
@@ -2913,7 +2932,7 @@ fn avatar(ui: &mut egui::Ui, name: &str, size: f32) {
             mix(color, colors.text, 0.25),
         );
     }
-    response.on_hover_text(if name.is_empty() { "Unassigned" } else { name });
+    response.on_hover_text(tackle::model::assignee_label(name));
 }
 fn personal_avatar(ui: &mut egui::Ui, username: &str) {
     let colors = crate::theme::palette(ui.ctx());
