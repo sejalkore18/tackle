@@ -447,6 +447,11 @@ opens a local draft, with the name focused and Tab moving to the description. Th
 project key, color, and issue numbering remain stable. Use project color for completion
 fill and project identity; retain amber active and green done indicators.
 
+Copy opens a draft with a destination workspace picker and the source issue
+prefix. The destination must differ from the source, and the prefix must be
+available there. A successful copy opens the new project in its workspace and
+preserves the original issue numbers, order, and content.
+
 ### Editors, Markdown and attachments
 
 Issue editing uses a compact header, title/description pane, properties/subtasks

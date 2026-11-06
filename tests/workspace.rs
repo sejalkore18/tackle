@@ -104,6 +104,68 @@ fn permanent_purge_preserves_malformed_history_and_concurrent_edits() {
 }
 
 #[test]
+fn copying_project_preserves_saved_content_and_numbers_with_fresh_ids() {
+    let mut state = Workspace::demo();
+    let source = state.projects[0].id;
+    let destination = state.add_teamspace("Destination").unwrap();
+    state
+        .add_project(destination, "Existing", "PLT", "", 0)
+        .unwrap();
+    let original = state.projects[0].clone();
+    let first = state
+        .issues
+        .iter_mut()
+        .find(|issue| issue.project_id == source)
+        .unwrap();
+    first.created_at = None;
+    first.description = "## Notes\n\nPreserve *Markdown*.".into();
+    first
+        .pictures
+        .push(tackle::pictures::Picture::from_rgba(1, 1, &[1, 2, 3, 255]).unwrap());
+    first.subtasks.push(tackle::model::Subtask {
+        text: "Copied task".into(),
+        done: true,
+    });
+    state.version = 5;
+    let before = state.clone();
+    assert!(state.copy_project(source, destination, "plt").is_err());
+    assert!(
+        state
+            .copy_project(source, original.teamspace_id, "DUP")
+            .is_err()
+    );
+    assert_eq!(
+        serde_json::to_value(&state).unwrap(),
+        serde_json::to_value(&before).unwrap()
+    );
+
+    let copy = state.copy_project(source, destination, " dup ").unwrap();
+    state.validate().unwrap();
+    let mut expected = original;
+    expected.id = copy;
+    expected.teamspace_id = destination;
+    expected.key = "DUP".into();
+    assert_eq!(state.projects.last(), Some(&expected));
+    assert_eq!(&state.projects[..before.projects.len()], &before.projects);
+    assert_eq!(&state.issues[..before.issues.len()], &before.issues);
+    let expected_issues: Vec<_> = before
+        .issues
+        .into_iter()
+        .filter(|issue| issue.project_id == source)
+        .zip(copy + 1..)
+        .map(|(mut issue, id)| {
+            issue.id = id;
+            issue.project_id = copy;
+            issue
+        })
+        .collect();
+    assert_eq!(
+        &state.issues[state.issues.len() - expected_issues.len()..],
+        expected_issues
+    );
+}
+
+#[test]
 fn editing_project_details_preserves_identity_issues_and_numbering() {
     let mut state = Workspace::demo();
     let original = state.projects[0].clone();

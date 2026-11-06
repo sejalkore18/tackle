@@ -5,6 +5,7 @@ use super::{
 use eframe::egui::{
     self, Align, Color32, FontId, Frame, Id, Layout, Margin, RichText, Stroke, Vec2,
 };
+use tackle::model::Teamspace;
 
 #[derive(Default)]
 pub struct Actions {
@@ -464,6 +465,87 @@ pub fn edit_details(
                 });
             });
         });
+    actions
+}
+
+pub fn copy(
+    ui: &mut egui::Ui,
+    workspaces: &[Teamspace],
+    source: u64,
+    destination: &mut Option<u64>,
+    key: &mut String,
+    error: &str,
+) -> Actions {
+    let colors = crate::theme::palette(ui.ctx());
+    let mut actions = Actions::default();
+    Frame::new().inner_margin(24).show(ui, |ui| {
+        ui.set_width(432.0);
+        ui.label(RichText::new("Copy project").font(design::semibold(18.0)));
+        ui.label(
+            RichText::new("Copy the project and its issues to another workspace.")
+                .size(11.0)
+                .color(colors.muted),
+        );
+        ui.add_space(12.0);
+        heading(ui, "Destination workspace");
+        let name = workspaces
+            .iter()
+            .find(|team| Some(team.id) == *destination && team.id != source)
+            .map_or("Choose a workspace", |team| team.name.as_str());
+        let picker = egui::ComboBox::from_id_salt("copy_project_destination")
+            .selected_text(name)
+            .width(408.0)
+            .height(180.0)
+            .truncate()
+            .show_ui(ui, |ui| {
+                for team in workspaces.iter().filter(|team| team.id != source) {
+                    let choice = ui.selectable_value(
+                        destination,
+                        Some(team.id),
+                        egui::RichText::new(&team.name),
+                    );
+                    ui.interact(
+                        choice.rect,
+                        Id::new(("copy_destination_choice", team.id)),
+                        egui::Sense::hover(),
+                    );
+                }
+            });
+        ui.interact(
+            picker.response.rect,
+            Id::new("copy_destination_picker"),
+            egui::Sense::hover(),
+        );
+        ui.add_space(9.0);
+        heading(ui, "Issue prefix");
+        if ui
+            .add_sized(
+                [108.0, 38.0],
+                egui::TextEdit::singleline(key)
+                    .id(Id::new("copy_project_key"))
+                    .font(FontId::monospace(12.0))
+                    .char_limit(8)
+                    .margin(Vec2::new(11.0, 10.0)),
+            )
+            .changed()
+        {
+            key.make_ascii_uppercase();
+        }
+        if !error.is_empty() {
+            ui.label(
+                RichText::new(error)
+                    .size(11.0)
+                    .color(ui.visuals().error_fg_color),
+            );
+        }
+        ui.add_space(12.0);
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            actions.save = primary(ui, "Copy project").clicked();
+            actions.close = ui
+                .add(egui::Button::new("Cancel").min_size(Vec2::new(64.0, 30.0)))
+                .clicked();
+        });
+    });
     actions
 }
 

@@ -105,6 +105,12 @@ enum Dialog {
         name: String,
         description: String,
     },
+    CopyProject {
+        id: u64,
+        source: u64,
+        destination: Option<u64>,
+        key: String,
+    },
     Issue {
         draft: Issue,
         is_new: bool,
@@ -459,6 +465,14 @@ impl Tackle {
                     });
                 }
                 Ok("projects") => app.view = View::Projects,
+                Ok("project-copy") => {
+                    app.view = View::Projects;
+                    if let Some(id) = app.project
+                        && app.state.add_teamspace("Design Studio").is_ok()
+                    {
+                        app.copy_project_dialog(id);
+                    }
+                }
                 Ok(scene @ ("project-edit" | "project-edit-long")) => {
                     app.view = View::Projects;
                     if let Some(project) = app.state.projects.first_mut() {
@@ -1608,6 +1622,7 @@ impl Tackle {
         match project_overview::show(ui, &self.state, self.teamspace) {
             Some(project_overview::Action::Open(id)) => self.select_project(Some(id)),
             Some(project_overview::Action::Edit(id)) => self.edit_project(id),
+            Some(project_overview::Action::Copy(id)) => self.copy_project_dialog(id),
             None => {}
         }
     }
@@ -1624,6 +1639,35 @@ impl Tackle {
                 description: project.description.clone(),
             });
         }
+    }
+    fn copy_project_dialog(&mut self, id: u64) {
+        if let Some(project) = self
+            .state
+            .projects
+            .iter()
+            .find(|project| project.id == id && project.teamspace_id == self.teamspace)
+        {
+            self.show_dialog(Dialog::CopyProject {
+                id,
+                source: project.teamspace_id,
+                destination: None,
+                key: project.key.clone(),
+            });
+        }
+    }
+    fn copy_project(&mut self, id: u64, destination: Option<u64>, key: &str) -> Result<(), String> {
+        let destination = destination.ok_or("Choose a destination workspace.")?;
+        if self.workspace_accounts.storage(destination) == Storage::MovingToLocal {
+            return Err("Finish moving the destination workspace to Local before copying.".into());
+        }
+        let mut copied = None;
+        self.commit(|state| {
+            copied = Some(state.copy_project(id, destination, key)?);
+            Ok(())
+        })?;
+        self.teamspace = destination;
+        self.select_project(copied);
+        Ok(())
     }
     fn dialogs(&mut self, ctx: &egui::Context) {
         let colors = crate::theme::palette(ctx);
@@ -1687,6 +1731,7 @@ impl Tackle {
             Dialog::Teamspace { .. }
             | Dialog::LocalizeWorkspace { .. }
             | Dialog::DeleteWorkspace { .. }
+            | Dialog::CopyProject { .. }
             | Dialog::DeleteProject { .. } => 480.0,
         };
         let response = egui::Modal::new(Id::new("editor"))
@@ -1716,6 +1761,23 @@ impl Tackle {
                     ui.memory_mut(|memory| memory.request_focus(id));
                 }
                 match &mut dialog {
+                    Dialog::CopyProject {
+                        source,
+                        destination,
+                        key,
+                        ..
+                    } => {
+                        let actions = project_editor::copy(
+                            ui,
+                            &self.state.teamspaces,
+                            *source,
+                            destination,
+                            key,
+                            &self.dialog_error,
+                        );
+                        close |= actions.close;
+                        save |= actions.save;
+                    }
                     Dialog::EditProject {
                         name, description, ..
                     } => {
@@ -1888,6 +1950,12 @@ impl Tackle {
             }
         } else if save {
             let result = match &dialog {
+                Dialog::CopyProject {
+                    id,
+                    destination,
+                    key,
+                    ..
+                } => self.copy_project(*id, *destination, key),
                 Dialog::EditProject {
                     id,
                     name,

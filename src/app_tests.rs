@@ -3249,6 +3249,68 @@ fn project_edit_is_keyboard_reachable_and_long_details_fit_minimum_window() {
 }
 
 #[test]
+fn project_copy_chooses_a_destination_and_only_navigates_after_save() {
+    let (mut app, ctx, dir) = fixture("copy_project");
+    let source = app.teamspace;
+    let project = app.state.projects[1].clone();
+    let destination = app.state.add_teamspace("Destination").unwrap();
+    app.repo.save(&app.state).unwrap();
+    let before = std::fs::read(&app.repo.path).unwrap();
+    app.view = View::Projects;
+    for _ in 0..4 {
+        frame(&mut app, &ctx, vec![]);
+    }
+    let click = |app: &mut Tackle, id| {
+        let pos = ctx
+            .read_response(id)
+            .unwrap_or_else(|| panic!("Missing {id:?}"))
+            .rect
+            .center();
+        frame(
+            app,
+            &ctx,
+            vec![egui::Event::PointerMoved(pos), pointer(pos, true)],
+        );
+        frame(app, &ctx, vec![pointer(pos, false)]);
+        frame(app, &ctx, vec![]);
+    };
+    click(&mut app, Id::new(("copy_project", project.id)));
+    assert!(
+        matches!(&app.dialog, Some(Dialog::CopyProject { id, key, .. }) if *id == project.id && key == &project.key)
+    );
+    for _ in 0..3 {
+        frame(&mut app, &ctx, vec![]);
+    }
+    click(&mut app, Id::new("copy_destination_picker"));
+    assert!(
+        ctx.read_response(Id::new(("copy_destination_choice", source)))
+            .is_none()
+    );
+    click(&mut app, Id::new(("copy_destination_choice", destination)));
+    let repo = std::mem::replace(
+        &mut app.repo,
+        Repository::new(dir.join("workspace.json/blocked.json")),
+    );
+    save_dialog(&mut app, &ctx);
+    assert!(app.dialog.is_some());
+    assert!(!app.dialog_error.is_empty());
+    assert_eq!(app.teamspace, source);
+    assert_eq!(app.state.projects.len(), 3);
+    assert_eq!(std::fs::read(&repo.path).unwrap(), before);
+    app.repo = repo;
+    save_dialog(&mut app, &ctx);
+    assert!(app.dialog.is_none(), "{}", app.dialog_error);
+    assert_eq!(app.teamspace, destination);
+    let saved = app.repo.load().unwrap().unwrap();
+    let copied = saved.projects.last().unwrap();
+    assert_eq!(app.project, Some(copied.id));
+    assert_eq!(copied.name, project.name);
+    assert_eq!(copied.teamspace_id, destination);
+    assert_eq!(saved.projects[1], project);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn project_overview_opens_selected_project_without_changing_saved_data() {
     let (mut app, ctx, dir) = fixture("project_overview");
     app.view = View::Projects;
