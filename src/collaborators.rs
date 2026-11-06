@@ -2,6 +2,21 @@ use super::workspace_members::{Change, Members};
 use eframe::egui::{self, FontId, Id, RichText, Vec2};
 use std::sync::mpsc;
 
+pub(super) fn member_assignees<'a>(
+    username: &'a str,
+    members: Option<&'a Members>,
+) -> impl Iterator<Item = &'a str> {
+    std::iter::once(username)
+        .chain(
+            members
+                .into_iter()
+                .flat_map(|members| std::iter::once(&members.owner).chain(&members.collaborators))
+                .map(String::as_str)
+                .filter(move |member| *member != username),
+        )
+        .map(tackle::model::member_assignee)
+}
+
 #[derive(Clone)]
 pub(super) enum Action {
     Add,
@@ -43,6 +58,10 @@ impl Form {
     }
     pub fn members(&self) -> Option<&Members> {
         self.members.as_ref()
+    }
+    pub fn members_for(&self, workspace: u64, actor: &str) -> Option<&Members> {
+        self.members()
+            .filter(|_| self.workspace == Some(workspace) && self.actor == actor)
     }
     pub fn loading_status(&self) -> Option<&'static str> {
         if self.remote.is_none() || self.members.is_some() {

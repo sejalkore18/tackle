@@ -1,7 +1,7 @@
-use crate::{design, filter_preferences::status_index};
+use crate::{collaborators, design, filter_preferences::status_index};
 use eframe::egui::{self, Align, Frame, Id, Layout, Margin, Rect, RichText, Stroke, Vec2};
 use tackle::model::{
-    DateFilter, DateWindow, IssueFilter, Priority, Status, SubtaskFilter, Workspace,
+    AI_ASSIGNEE, DateFilter, DateWindow, IssueFilter, Priority, Status, SubtaskFilter, Workspace,
 };
 
 mod badges;
@@ -47,9 +47,16 @@ impl Draft {
 pub struct Columns<'a> {
     pub filters: &'a [IssueFilter; 4],
     pub totals: [usize; 4],
+    pub options: Options<'a>,
+    pub scope: &'a str,
+}
+
+pub(super) struct Options<'a> {
     pub workspace: &'a Workspace,
     pub teamspace: u64,
-    pub scope: &'a str,
+    pub username: &'a str,
+    pub members: Option<&'a crate::workspace_members::Members>,
+    pub request_members: &'a std::cell::Cell<bool>,
 }
 
 impl Columns<'_> {
@@ -77,8 +84,7 @@ impl Columns<'_> {
             Id::new(("column_filter", self.scope, status.label())),
             &label,
             filter,
-            self.workspace,
-            self.teamspace,
+            &self.options,
             Some(status),
         )
     }
@@ -89,8 +95,7 @@ pub fn popup(
     id: Id,
     label: &str,
     current: &IssueFilter,
-    workspace: &Workspace,
-    teamspace: u64,
+    options: &Options<'_>,
     column: Option<Status>,
 ) -> Option<IssueFilter> {
     let colors = crate::theme::palette(ui.ctx());
@@ -181,6 +186,7 @@ pub fn popup(
         )
         .style(move |style: &mut egui::Style| design::dropdown_style(style, colors))
         .show(|ui| {
+            options.request_members.set(true);
             ui.set_width(PANEL_WIDTH);
             ui.spacing_mut().item_spacing.y = 0.0;
             let mut draft = ui
@@ -201,8 +207,7 @@ pub fn popup(
                                 fields(
                                     ui,
                                     &mut draft.filter,
-                                    workspace,
-                                    teamspace,
+                                    options,
                                     column.is_some(),
                                     &mut draft.estimates,
                                 )
@@ -347,8 +352,7 @@ fn section(ui: &mut egui::Ui, label: &str) {
 fn fields(
     ui: &mut egui::Ui,
     filter: &mut IssueFilter,
-    workspace: &Workspace,
-    teamspace: u64,
+    options: &Options<'_>,
     column: bool,
     estimates: &mut [String; 2],
 ) {
@@ -384,13 +388,15 @@ fn fields(
     });
     ui.add_space(14.0);
     section(ui, "PEOPLE & ORGANIZATION");
-    let projects: Vec<_> = workspace
+    let projects: Vec<_> = options
+        .workspace
         .projects
         .iter()
-        .filter(|p| p.teamspace_id == teamspace)
+        .filter(|p| p.teamspace_id == options.teamspace)
         .collect();
     let project_ids: std::collections::HashSet<_> = projects.iter().map(|p| p.id).collect();
-    let issues: Vec<_> = workspace
+    let issues: Vec<_> = options
+        .workspace
         .issues
         .iter()
         .filter(|i| project_ids.contains(&i.project_id))
@@ -401,7 +407,9 @@ fn fields(
             "Assignee",
             &mut filter.assignee,
             "Unassigned",
-            issues.iter().map(|i| i.assignee.as_str()),
+            collaborators::member_assignees(options.username, options.members)
+                .chain([AI_ASSIGNEE])
+                .chain(issues.iter().map(|i| i.assignee.as_str())),
         );
         string_picker(
             &mut columns[1],
@@ -680,9 +688,6 @@ fn string_picker<'a>(
     } else {
         |s| s
     };
-    if label == "Assignee" {
-        values.insert("You");
-    }
     if let Some(current) = value.as_deref().filter(|s| !s.is_empty()) {
         values.insert(current);
     }

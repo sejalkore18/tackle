@@ -387,6 +387,10 @@ impl Tackle {
                     app.filters.priorities = vec![Priority::High];
                     app.filters.statuses = vec![Status::InProgress, Status::InReview];
                 }
+                Ok("filter-assignee") => {
+                    app.auth.username = Some("preview".into());
+                    app.collaborators = collaborators::Form::preview(app.teamspace, false);
+                }
                 Ok("filtered-history") | Ok("column-filter") => {
                     for issue in app
                         .state
@@ -1430,7 +1434,12 @@ impl Tackle {
         ui.advance_cursor_after_rect(rect);
         design::hairline(ui.painter(), rect.left_bottom(), rect.right_bottom());
     }
-    fn toolbar(&mut self, ui: &mut egui::Ui, count: usize) {
+    fn toolbar(
+        &mut self,
+        ui: &mut egui::Ui,
+        count: usize,
+        request_members: &std::cell::Cell<bool>,
+    ) {
         let colors = crate::theme::palette(ui.ctx());
         let (rect, _) =
             ui.allocate_exact_size(Vec2::new(ui.available_width(), 56.0), egui::Sense::hover());
@@ -1520,13 +1529,19 @@ impl Tackle {
                     } else {
                         format!("Filters · {active}")
                     };
+                    let username = self.auth.username.as_deref().unwrap_or_default();
                     if let Some(filters) = issue_filters::popup(
                         ui,
                         Id::new("issue_filter"),
                         &label,
                         &self.filters,
-                        &self.state,
-                        self.teamspace,
+                        &issue_filters::Options {
+                            workspace: &self.state,
+                            teamspace: self.teamspace,
+                            username,
+                            members: self.collaborators.members_for(self.teamspace, username),
+                            request_members,
+                        },
                         None,
                     ) {
                         self.filters = filters;
@@ -2283,7 +2298,8 @@ impl Tackle {
                         .inner_margin(Margin::symmetric(24, 28))
                         .show(ui, |ui| self.projects(ui));
                 } else {
-                    self.toolbar(ui, self.filtered_issue_indices().len());
+                    let request_members = std::cell::Cell::new(false);
+                    self.toolbar(ui, self.filtered_issue_indices().len(), &request_members);
                     self.filter_badges(ui);
                     // Toolbar changes take effect in this frame, before borrowing issue records.
                     let indices = self.filtered_issue_indices();
@@ -2295,11 +2311,17 @@ impl Tackle {
                             [filter_preferences::status_index(self.state.issues[index].status)] +=
                             1;
                     }
+                    let username = self.auth.username.as_deref().unwrap_or_default();
                     let columns = issue_filters::Columns {
                         filters: &filters,
                         totals,
-                        workspace: &self.state,
-                        teamspace: self.teamspace,
+                        options: issue_filters::Options {
+                            workspace: &self.state,
+                            teamspace: self.teamspace,
+                            username,
+                            members: self.collaborators.members_for(self.teamspace, username),
+                            request_members: &request_members,
+                        },
                         scope: &scope,
                     };
                     let issues: Vec<_> = indices
@@ -2334,6 +2356,9 @@ impl Tackle {
                             .inner
                     };
                     self.apply_issue_actions(actions);
+                    if request_members.get() && !data_busy && self.dialog.is_none() {
+                        self.prepare_collaborators(self.teamspace, ctx);
+                    }
                 }
             });
         self.dialogs(ctx);
@@ -2629,6 +2654,7 @@ impl eframe::App for Tackle {
             if [
                 "filter-dropdown",
                 "filter-dropdown-checked",
+                "filter-assignee",
                 "column-filter",
             ]
             .contains(&dropdown_scene.as_str())
@@ -2644,6 +2670,19 @@ impl eframe::App for Tackle {
                         Id::new("issue_filter")
                     };
                     ctx.data_mut(|data| data.insert_temp(id.with("request_open"), true));
+                }
+                if dropdown_scene == "filter-assignee"
+                    && matches!(self.snapshot_frames, 8 | 9)
+                    && let Some(row) = ctx.read_response(Id::new(("filter_choice", "Assignee")))
+                {
+                    let pos = row.rect.center();
+                    input.events.push(egui::Event::PointerMoved(pos));
+                    input.events.push(egui::Event::PointerButton {
+                        pos,
+                        button: egui::PointerButton::Primary,
+                        pressed: self.snapshot_frames == 8,
+                        modifiers: egui::Modifiers::NONE,
+                    });
                 }
                 return;
             }

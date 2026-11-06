@@ -3674,6 +3674,45 @@ fn nested_filter_choices_keep_the_draft_open_and_apply_together() {
 }
 
 #[test]
+fn page_and_column_assignee_filters_include_members_without_issues() {
+    let (mut app, ctx, dir) = fixture("workspace_assignee_filters");
+    app.create_workspace("Shared workspace", Storage::Mongo)
+        .unwrap();
+    let workspace = app.teamspace;
+    app.commit(|state| {
+        state.add_project(workspace, "Shared project", "SHR", "", 0)?;
+        Ok(())
+    })
+    .unwrap();
+    app.select_project(Some(app.state.projects.last().unwrap().id));
+    app.collaborators.test_members = Some(workspace_members::Members {
+        owner: "workspace-owner".into(),
+        collaborators: vec!["AI".into(), "shared-teammate".into(), "test-user".into()],
+    });
+    let scope = filter_preferences::scope(app.teamspace, app.project);
+    let column = Id::new(("column_filter", scope.as_str(), Status::Backlog.label()));
+    for (panel, label) in [
+        (Id::new("issue_filter"), "shared-teammate"),
+        (column, "AI (workspace member)"),
+    ] {
+        click_control(&mut app, &ctx, panel);
+        click_control(&mut app, &ctx, Id::new(("filter_choice", "Assignee")));
+        rendered_text_center(&mut app, &ctx, "workspace-owner");
+        rendered_text_center(&mut app, &ctx, "AI");
+        click_filter_text(&mut app, &ctx, label);
+        click_control(&mut app, &ctx, panel.with("apply"));
+    }
+    assert_eq!(app.filters.assignee.as_deref(), Some("shared-teammate"));
+    assert_eq!(
+        app.column_preferences.columns(&scope)[0]
+            .assignee
+            .as_deref(),
+        Some(tackle::model::member_assignee("AI"))
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn filter_fields_and_actions_fit_minimum_window_with_long_selected_values() {
     let (mut app, ctx, dir) = fixture("filter_minimum_ui");
     app.filters.priorities = Priority::ALL.to_vec();
