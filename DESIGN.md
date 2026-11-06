@@ -315,6 +315,9 @@ and description content where their existing components do.
 - Toolbar height: 56, with 20-point horizontal inset. It holds view tabs, filters,
   issue count, and search without becoming another page heading.
 - Sidebar navigation rows: 32 high, 5-point radius, 3 × 20 accent selection marker.
+  Drag a project row above or below another project in the same workspace to
+  change its saved order. The active row outline and insertion line use the
+  accent color. Escape or release outside the project rows to cancel.
 - Board content inset: 20 × 20. List content inset: 24 × 16. Roadmap page inset:
   70 horizontally and 28 vertically. Match the destination view's existing density.
 

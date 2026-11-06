@@ -330,6 +330,38 @@ impl Workspace {
         project.description = description.trim().into();
         Ok(())
     }
+
+    /// Move a project alongside a project in the same workspace.
+    pub fn move_project(&mut self, id: u64, target: u64, after: bool) -> Result<bool, String> {
+        let from = self
+            .projects
+            .iter()
+            .position(|p| p.id == id)
+            .ok_or("Project no longer exists.")?;
+        let anchor = self
+            .projects
+            .iter()
+            .position(|p| p.id == target)
+            .ok_or("Drop target no longer exists.")?;
+        let teamspace = self.projects[from].teamspace_id;
+        if self.projects[anchor].teamspace_id != teamspace {
+            return Err("Projects can only be reordered within their workspace.".into());
+        }
+        if from == anchor {
+            return Ok(false);
+        }
+        let boundary = anchor + usize::from(after);
+        let to = boundary - usize::from(from < boundary);
+        if self.projects[from.min(to)..=from.max(to)]
+            .iter()
+            .all(|p| p.id == id || p.teamspace_id != teamspace)
+        {
+            return Ok(false);
+        }
+        let project = self.projects.remove(from);
+        self.projects.insert(to, project);
+        Ok(true)
+    }
     pub fn add_issue(&mut self, mut issue: Issue) -> Result<u64, String> {
         if issue.title.trim().is_empty() {
             return Err("Give your issue a title.".into());

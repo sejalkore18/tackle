@@ -104,6 +104,39 @@ fn permanent_purge_preserves_malformed_history_and_concurrent_edits() {
 }
 
 #[test]
+fn project_reordering_is_scoped_and_skips_no_ops_between_interleaved_workspaces() {
+    let mut state = Workspace::empty();
+    let first = state.add_teamspace("First").unwrap();
+    let second = state.add_teamspace("Second").unwrap();
+    let a = state.add_project(first, "A", "A", "", 0).unwrap();
+    let x = state.add_project(second, "X", "X", "", 0).unwrap();
+    let b = state.add_project(first, "B", "B", "", 0).unwrap();
+    let y = state.add_project(second, "Y", "Y", "", 0).unwrap();
+    let c = state.add_project(first, "C", "C", "", 0).unwrap();
+    state.add_issue(issue(b, "Stable issue")).unwrap();
+    let mut expected = state.clone();
+    assert!(!state.move_project(b, a, true).unwrap());
+    assert!(!state.move_project(b, c, false).unwrap());
+    assert!(!state.move_project(b, b, true).unwrap());
+    assert!(state.move_project(b, x, true).is_err());
+    assert_eq!(state.projects, expected.projects);
+    assert!(state.move_project(a, c, true).unwrap());
+    expected.projects.rotate_left(1);
+    assert_eq!(state.projects, expected.projects);
+    assert_eq!(
+        state
+            .projects
+            .iter()
+            .filter(|p| p.teamspace_id == second)
+            .map(|p| p.id)
+            .collect::<Vec<_>>(),
+        [x, y]
+    );
+    assert_eq!(state.issues, expected.issues);
+    state.validate().unwrap();
+}
+
+#[test]
 fn copying_project_preserves_saved_content_and_numbers_with_fresh_ids() {
     let mut state = Workspace::demo();
     let source = state.projects[0].id;
