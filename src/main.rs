@@ -104,7 +104,9 @@ enum Dialog {
     EditProject {
         id: u64,
         name: String,
+        key: String,
         description: String,
+        color: usize,
     },
     CopyProject {
         id: u64,
@@ -1646,7 +1648,9 @@ impl Tackle {
             self.show_dialog(Dialog::EditProject {
                 id,
                 name: project.name.clone(),
+                key: project.key.clone(),
                 description: project.description.clone(),
+                color: project.color,
             });
         }
     }
@@ -1789,10 +1793,20 @@ impl Tackle {
                         save |= actions.save;
                     }
                     Dialog::EditProject {
-                        name, description, ..
+                        name,
+                        key,
+                        description,
+                        color,
+                        ..
                     } => {
-                        let actions =
-                            project_editor::edit_details(ui, name, description, &self.dialog_error);
+                        let actions = project_editor::edit_details(
+                            ui,
+                            name,
+                            key,
+                            description,
+                            color,
+                            &self.dialog_error,
+                        );
                         close |= actions.close;
                         save |= actions.save;
                     }
@@ -1969,8 +1983,12 @@ impl Tackle {
                 Dialog::EditProject {
                     id,
                     name,
+                    key,
                     description,
-                } => self.commit(|state| state.update_project_details(*id, name, description)),
+                    color,
+                } => self.commit(|state| {
+                    state.update_project_details(*id, name, key, description, *color)
+                }),
                 Dialog::Shortcuts => Ok(()),
                 Dialog::DeleteProject {
                     id, confirmation, ..

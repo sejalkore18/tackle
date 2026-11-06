@@ -96,20 +96,7 @@ impl ProjectEditor<'_> {
                     ui.add_space(16.0);
                     heading(ui, "Issue prefix");
                     ui.horizontal(|ui| {
-                        if ui
-                            .add_sized(
-                                [108.0, 38.0],
-                                egui::TextEdit::singleline(self.key)
-                                    .id(Id::new("project_key"))
-                                    .font(FontId::monospace(12.0))
-                                    .char_limit(8)
-                                    .hint_text(RichText::new("PRJ").color(colors.muted))
-                                    .margin(Vec2::new(11.0, 10.0)),
-                            )
-                            .changed()
-                        {
-                            self.key.make_ascii_uppercase();
-                        }
+                        prefix_input(ui, self.key, "project_key");
                         ui.add_space(8.0);
                         ui.vertical(|ui| {
                             ui.spacing_mut().item_spacing.y = 3.0;
@@ -174,58 +161,7 @@ impl ProjectEditor<'_> {
                         ui.spacing_mut().interact_size.y = 14.0;
                         heading(ui, "Project color");
                         ui.add_space(4.0);
-                        ui.horizontal(|ui| {
-                            ui.spacing_mut().item_spacing.x = 8.0;
-                            for (index, color) in colors.categories.iter().enumerate() {
-                                let (rect, _) =
-                                    ui.allocate_exact_size(Vec2::splat(25.0), egui::Sense::hover());
-                                let response = ui.interact(
-                                    rect,
-                                    Id::new(("project_color", index)),
-                                    egui::Sense::click(),
-                                );
-                                let selected = *self.color == index;
-                                ui.painter().circle_filled(rect.center(), 8.5, *color);
-                                if selected || response.hovered() || response.has_focus() {
-                                    ui.painter().circle_stroke(
-                                        rect.center(),
-                                        11.5,
-                                        Stroke::new(
-                                            if selected { 1.5_f32 } else { 1.0_f32 },
-                                            if selected { colors.text } else { colors.muted },
-                                        ),
-                                    );
-                                }
-                                if selected {
-                                    let c = rect.center();
-                                    ui.painter().line_segment(
-                                        [c + Vec2::new(-3.5, 0.0), c + Vec2::new(-1.0, 2.5)],
-                                        Stroke::new(1.5_f32, colors.bg),
-                                    );
-                                    ui.painter().line_segment(
-                                        [c + Vec2::new(-1.0, 2.5), c + Vec2::new(4.0, -2.5)],
-                                        Stroke::new(1.5_f32, colors.bg),
-                                    );
-                                }
-                                let label =
-                                    ["Violet", "Mint", "Amber", "Blue", "Rose", "Slate"][index];
-                                response.widget_info(|| {
-                                    egui::WidgetInfo::selected(
-                                        egui::WidgetType::RadioButton,
-                                        true,
-                                        selected,
-                                        label,
-                                    )
-                                });
-                                if response
-                                    .on_hover_text(label)
-                                    .on_hover_cursor(egui::CursorIcon::PointingHand)
-                                    .clicked()
-                                {
-                                    *self.color = index;
-                                }
-                            }
-                        });
+                        color_picker(ui, self.color);
                         ui.add_space(18.0);
                         ui.label(
                             RichText::new("PROJECT PREVIEW")
@@ -354,7 +290,9 @@ impl ProjectEditor<'_> {
 pub fn edit_details(
     ui: &mut egui::Ui,
     name: &mut String,
+    key: &mut String,
     description: &mut String,
+    color: &mut usize,
     error: &str,
 ) -> Actions {
     let colors = crate::theme::palette(ui.ctx());
@@ -370,7 +308,7 @@ pub fn edit_details(
                     ui.spacing_mut().item_spacing.y = 5.0;
                     ui.label(RichText::new("Edit project").font(design::semibold(18.0)));
                     ui.label(
-                        RichText::new("Update the project name and description.")
+                        RichText::new("Update the project’s details and appearance.")
                             .size(10.5)
                             .color(colors.muted),
                     );
@@ -427,6 +365,23 @@ pub fn edit_details(
                         );
                     });
             });
+        ui.add_space(9.0);
+        ui.horizontal_top(|ui| {
+            ui.vertical(|ui| {
+                ui.set_width(267.0);
+                heading(ui, "Issue prefix");
+                prefix_input(ui, key, "project_key");
+                ui.label(
+                    RichText::new("Changing the prefix updates issue references.")
+                        .size(10.0)
+                        .color(colors.muted),
+                );
+            });
+            ui.vertical(|ui| {
+                heading(ui, "Project color");
+                color_picker(ui, color);
+            });
+        });
         if !error.is_empty() {
             ui.add(
                 egui::Label::new(
@@ -518,19 +473,7 @@ pub fn copy(
         );
         ui.add_space(9.0);
         heading(ui, "Issue prefix");
-        if ui
-            .add_sized(
-                [108.0, 38.0],
-                egui::TextEdit::singleline(key)
-                    .id(Id::new("copy_project_key"))
-                    .font(FontId::monospace(12.0))
-                    .char_limit(8)
-                    .margin(Vec2::new(11.0, 10.0)),
-            )
-            .changed()
-        {
-            key.make_ascii_uppercase();
-        }
+        prefix_input(ui, key, "copy_project_key");
         if !error.is_empty() {
             ui.label(
                 RichText::new(error)
@@ -547,6 +490,73 @@ pub fn copy(
         });
     });
     actions
+}
+
+fn prefix_input(ui: &mut egui::Ui, key: &mut String, id: &str) {
+    let colors = crate::theme::palette(ui.ctx());
+    if ui
+        .add_sized(
+            [108.0, 38.0],
+            egui::TextEdit::singleline(key)
+                .id(Id::new(id))
+                .font(FontId::monospace(12.0))
+                .char_limit(8)
+                .hint_text(RichText::new("PRJ").color(colors.muted))
+                .margin(Vec2::new(11.0, 10.0)),
+        )
+        .changed()
+    {
+        key.make_ascii_uppercase();
+    }
+}
+
+fn color_picker(ui: &mut egui::Ui, selected_color: &mut usize) {
+    let colors = crate::theme::palette(ui.ctx());
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 8.0;
+        for (index, color) in colors.categories.iter().enumerate() {
+            let (rect, _) = ui.allocate_exact_size(Vec2::splat(25.0), egui::Sense::hover());
+            let response = ui.interact(
+                rect,
+                Id::new(("project_color", index)),
+                egui::Sense::click(),
+            );
+            let selected = *selected_color % colors.categories.len() == index;
+            ui.painter().circle_filled(rect.center(), 8.5, *color);
+            if selected || response.hovered() || response.has_focus() {
+                ui.painter().circle_stroke(
+                    rect.center(),
+                    11.5,
+                    Stroke::new(
+                        if selected { 1.5_f32 } else { 1.0_f32 },
+                        if selected { colors.text } else { colors.muted },
+                    ),
+                );
+            }
+            if selected {
+                let c = rect.center();
+                ui.painter().line_segment(
+                    [c + Vec2::new(-3.5, 0.0), c + Vec2::new(-1.0, 2.5)],
+                    Stroke::new(1.5_f32, colors.bg),
+                );
+                ui.painter().line_segment(
+                    [c + Vec2::new(-1.0, 2.5), c + Vec2::new(4.0, -2.5)],
+                    Stroke::new(1.5_f32, colors.bg),
+                );
+            }
+            let label = ["Violet", "Mint", "Amber", "Blue", "Rose", "Slate"][index];
+            response.widget_info(|| {
+                egui::WidgetInfo::selected(egui::WidgetType::RadioButton, true, selected, label)
+            });
+            if response
+                .on_hover_text(label)
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .clicked()
+            {
+                *selected_color = index;
+            }
+        }
+    });
 }
 
 fn preview_label(ui: &mut egui::Ui, text: &str, font: FontId, color: Color32, rows: usize) {

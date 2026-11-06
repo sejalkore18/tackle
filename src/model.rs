@@ -229,7 +229,7 @@ impl Workspace {
         if name.is_empty() {
             return Err("Give your project a name.".into());
         }
-        let key = self.project_key(teamspace_id, key)?;
+        let key = self.project_key(teamspace_id, key, None)?;
         let id = self.id();
         self.projects.push(Project {
             id,
@@ -243,7 +243,12 @@ impl Workspace {
         Ok(id)
     }
 
-    fn project_key(&self, teamspace_id: u64, key: &str) -> Result<String, String> {
+    fn project_key(
+        &self,
+        teamspace_id: u64,
+        key: &str,
+        editing: Option<u64>,
+    ) -> Result<String, String> {
         let key = key.trim().to_ascii_uppercase();
         if key.is_empty()
             || key.len() > 8
@@ -253,11 +258,11 @@ impl Workspace {
         {
             return Err("Use 1–8 letters or numbers for the project key.".into());
         }
-        if self
-            .projects
-            .iter()
-            .any(|p| p.teamspace_id == teamspace_id && p.key == key)
-        {
+        if self.projects.iter().any(|p| {
+            p.teamspace_id == teamspace_id
+                && Some(p.id) != editing
+                && p.key.eq_ignore_ascii_case(&key)
+        }) {
             return Err("This project key is already used in this teamspace.".into());
         }
         Ok(key)
@@ -277,7 +282,7 @@ impl Workspace {
         if !self.teamspaces.iter().any(|team| team.id == destination) {
             return Err("The destination workspace no longer exists.".into());
         }
-        project.key = self.project_key(destination, key)?;
+        project.key = self.project_key(destination, key, None)?;
         let issue_count = self
             .issues
             .iter()
@@ -315,19 +320,35 @@ impl Workspace {
         &mut self,
         id: u64,
         name: &str,
+        key: &str,
         description: &str,
+        color: usize,
     ) -> Result<(), String> {
         let name = name.trim();
         if name.is_empty() {
             return Err("Give your project a name.".into());
         }
-        let project = self
+        let index = self
             .projects
-            .iter_mut()
-            .find(|project| project.id == id)
+            .iter()
+            .position(|project| project.id == id)
             .ok_or("Project no longer exists.")?;
+        let original = &self.projects[index];
+        // Existing workspaces can contain keys accepted by an older build.
+        let updated_key = if key == original.key {
+            None
+        } else {
+            Some(self.project_key(original.teamspace_id, key, Some(id))?)
+        };
+        let project = &mut self.projects[index];
         project.name = name.into();
+        if let Some(key) = updated_key {
+            project.key = key;
+        }
         project.description = description.trim().into();
+        if color != project.color {
+            project.color = color % 6;
+        }
         Ok(())
     }
 

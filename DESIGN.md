@@ -443,12 +443,13 @@ row presentation. Keep priorities, identifiers, title, labels, dates, and avatar
 aligned; hide optional metadata when space is constrained.
 
 Roadmap cards show the project identity, short description, completion track,
-completed/total count, and active/done metrics. Each card has an explicit Edit action
-for its name and description; clicking the rest of the card opens its issues. Long
-names and descriptions truncate in the card with full-text hover hints. Edit
-opens a local draft, with the name focused and Tab moving to the description. The
-project key, color, and issue numbering remain stable. Use project color for completion
-fill and project identity; retain amber active and green done indicators.
+completed/total count, and active/done metrics. Each card has an explicit Edit
+action for the name, description, issue prefix, and color. Clicking the rest of
+the card opens its issues. Long names and descriptions truncate with full-text
+hover hints. Edit opens a local draft, with the name focused and Tab moving to
+the description. Saving a new prefix updates displayed issue references while
+preserving record IDs and issue numbers. Use project color for completion fill
+and project identity. Retain amber active and green done indicators.
 
 Copy opens a draft with a destination workspace picker and the source issue
 prefix. The destination must differ from the source, and the prefix must be

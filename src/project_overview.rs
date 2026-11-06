@@ -216,10 +216,7 @@ pub fn show(ui: &mut egui::Ui, workspace: &Workspace, teamspace: u64) -> Option<
                                         Id::new(("edit_project", p.id)),
                                         egui::Sense::hover(),
                                     );
-                                    if edit
-                                        .on_hover_text("Edit project name and description")
-                                        .clicked()
-                                    {
+                                    if edit.on_hover_text("Edit project details").clicked() {
                                         selected = Some(Action::Edit(p.id));
                                     }
                                     let copy = ui.add_enabled(

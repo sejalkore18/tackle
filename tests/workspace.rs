@@ -205,24 +205,35 @@ fn editing_project_details_preserves_identity_issues_and_numbering() {
     let mut expected = serde_json::to_value(&state).unwrap();
     assert!(
         state
-            .update_project_details(original.id, "  ", "Changed")
+            .update_project_details(original.id, "  ", "REN", "Changed", 4)
             .is_err()
     );
     assert!(
         state
-            .update_project_details(u64::MAX, "Unknown", "Changed")
+            .update_project_details(u64::MAX, "Unknown", "REN", "Changed", 4)
             .is_err()
     );
+    for invalid_key in ["web", "invalid!", ""] {
+        assert!(
+            state
+                .update_project_details(original.id, "Changed", invalid_key, "Changed", 4)
+                .is_err()
+        );
+    }
     assert_eq!(serde_json::to_value(&state).unwrap(), expected);
     state
         .update_project_details(
             original.id,
             "  Renamed platform  ",
+            "  ren  ",
             "  New context\n\nMore detail.  ",
+            4,
         )
         .unwrap();
     expected["projects"][0]["name"] = "Renamed platform".into();
+    expected["projects"][0]["key"] = "REN".into();
     expected["projects"][0]["description"] = "New context\n\nMore detail.".into();
+    expected["projects"][0]["color"] = 4.into();
     assert_eq!(serde_json::to_value(&state).unwrap(), expected);
     state.validate().unwrap();
     let next = state.add_issue(issue(original.id, "Next issue")).unwrap();
@@ -239,7 +250,23 @@ fn editing_project_details_preserves_identity_issues_and_numbering() {
         serde_json::from_value(serde_json::to_value(&state).unwrap()).unwrap();
     restored.validate().unwrap();
     assert_eq!(restored.projects[0].name, "Renamed platform");
-    assert_eq!(restored.projects[0].key, original.key);
+    assert_eq!(restored.projects[0].key, "REN");
+
+    let mut legacy = restored;
+    legacy.projects[0].key = "long-legacy-prefix".into();
+    legacy.projects[0].color = 7;
+    legacy.validate().unwrap();
+    legacy
+        .update_project_details(
+            original.id,
+            "Updated legacy",
+            "long-legacy-prefix",
+            "Notes",
+            7,
+        )
+        .unwrap();
+    assert_eq!(legacy.projects[0].key, "long-legacy-prefix");
+    assert_eq!(legacy.projects[0].color, 7);
 }
 
 #[test]
