@@ -104,30 +104,136 @@ fn permanent_purge_preserves_malformed_history_and_concurrent_edits() {
 }
 
 #[test]
+fn project_reordering_is_scoped_and_skips_no_ops_between_interleaved_workspaces() {
+    let mut state = Workspace::empty();
+    let first = state.add_teamspace("First").unwrap();
+    let second = state.add_teamspace("Second").unwrap();
+    let a = state.add_project(first, "A", "A", "", 0).unwrap();
+    let x = state.add_project(second, "X", "X", "", 0).unwrap();
+    let b = state.add_project(first, "B", "B", "", 0).unwrap();
+    let y = state.add_project(second, "Y", "Y", "", 0).unwrap();
+    let c = state.add_project(first, "C", "C", "", 0).unwrap();
+    state.add_issue(issue(b, "Stable issue")).unwrap();
+    let mut expected = state.clone();
+    assert!(!state.move_project(b, a, true).unwrap());
+    assert!(!state.move_project(b, c, false).unwrap());
+    assert!(!state.move_project(b, b, true).unwrap());
+    assert!(state.move_project(b, x, true).is_err());
+    assert_eq!(state.projects, expected.projects);
+    assert!(state.move_project(a, c, true).unwrap());
+    expected.projects.rotate_left(1);
+    assert_eq!(state.projects, expected.projects);
+    assert_eq!(
+        state
+            .projects
+            .iter()
+            .filter(|p| p.teamspace_id == second)
+            .map(|p| p.id)
+            .collect::<Vec<_>>(),
+        [x, y]
+    );
+    assert_eq!(state.issues, expected.issues);
+    state.validate().unwrap();
+}
+
+#[test]
+fn copying_project_preserves_saved_content_and_numbers_with_fresh_ids() {
+    let mut state = Workspace::demo();
+    let source = state.projects[0].id;
+    let destination = state.add_teamspace("Destination").unwrap();
+    state
+        .add_project(destination, "Existing", "PLT", "", 0)
+        .unwrap();
+    let original = state.projects[0].clone();
+    let first = state
+        .issues
+        .iter_mut()
+        .find(|issue| issue.project_id == source)
+        .unwrap();
+    first.created_at = None;
+    first.description = "## Notes\n\nPreserve *Markdown*.".into();
+    first
+        .pictures
+        .push(tackle::pictures::Picture::from_rgba(1, 1, &[1, 2, 3, 255]).unwrap());
+    first.subtasks.push(tackle::model::Subtask {
+        text: "Copied task".into(),
+        done: true,
+    });
+    state.version = 5;
+    let before = state.clone();
+    assert!(state.copy_project(source, destination, "plt").is_err());
+    assert!(
+        state
+            .copy_project(source, original.teamspace_id, "DUP")
+            .is_err()
+    );
+    assert_eq!(
+        serde_json::to_value(&state).unwrap(),
+        serde_json::to_value(&before).unwrap()
+    );
+
+    let copy = state.copy_project(source, destination, " dup ").unwrap();
+    state.validate().unwrap();
+    let mut expected = original;
+    expected.id = copy;
+    expected.teamspace_id = destination;
+    expected.key = "DUP".into();
+    assert_eq!(state.projects.last(), Some(&expected));
+    assert_eq!(&state.projects[..before.projects.len()], &before.projects);
+    assert_eq!(&state.issues[..before.issues.len()], &before.issues);
+    let expected_issues: Vec<_> = before
+        .issues
+        .into_iter()
+        .filter(|issue| issue.project_id == source)
+        .zip(copy + 1..)
+        .map(|(mut issue, id)| {
+            issue.id = id;
+            issue.project_id = copy;
+            issue
+        })
+        .collect();
+    assert_eq!(
+        &state.issues[state.issues.len() - expected_issues.len()..],
+        expected_issues
+    );
+}
+
+#[test]
 fn editing_project_details_preserves_identity_issues_and_numbering() {
     let mut state = Workspace::demo();
     let original = state.projects[0].clone();
     let mut expected = serde_json::to_value(&state).unwrap();
     assert!(
         state
-            .update_project_details(original.id, "  ", "Changed")
+            .update_project_details(original.id, "  ", "REN", "Changed", 4)
             .is_err()
     );
     assert!(
         state
-            .update_project_details(u64::MAX, "Unknown", "Changed")
+            .update_project_details(u64::MAX, "Unknown", "REN", "Changed", 4)
             .is_err()
     );
+    for invalid_key in ["web", "invalid!", ""] {
+        assert!(
+            state
+                .update_project_details(original.id, "Changed", invalid_key, "Changed", 4)
+                .is_err()
+        );
+    }
     assert_eq!(serde_json::to_value(&state).unwrap(), expected);
     state
         .update_project_details(
             original.id,
             "  Renamed platform  ",
+            "  ren  ",
             "  New context\n\nMore detail.  ",
+            4,
         )
         .unwrap();
     expected["projects"][0]["name"] = "Renamed platform".into();
+    expected["projects"][0]["key"] = "REN".into();
     expected["projects"][0]["description"] = "New context\n\nMore detail.".into();
+    expected["projects"][0]["color"] = 4.into();
     assert_eq!(serde_json::to_value(&state).unwrap(), expected);
     state.validate().unwrap();
     let next = state.add_issue(issue(original.id, "Next issue")).unwrap();
@@ -144,7 +250,23 @@ fn editing_project_details_preserves_identity_issues_and_numbering() {
         serde_json::from_value(serde_json::to_value(&state).unwrap()).unwrap();
     restored.validate().unwrap();
     assert_eq!(restored.projects[0].name, "Renamed platform");
-    assert_eq!(restored.projects[0].key, original.key);
+    assert_eq!(restored.projects[0].key, "REN");
+
+    let mut legacy = restored;
+    legacy.projects[0].key = "long-legacy-prefix".into();
+    legacy.projects[0].color = 7;
+    legacy.validate().unwrap();
+    legacy
+        .update_project_details(
+            original.id,
+            "Updated legacy",
+            "long-legacy-prefix",
+            "Notes",
+            7,
+        )
+        .unwrap();
+    assert_eq!(legacy.projects[0].key, "long-legacy-prefix");
+    assert_eq!(legacy.projects[0].color, 7);
 }
 
 #[test]

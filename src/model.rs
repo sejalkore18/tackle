@@ -223,28 +223,13 @@ impl Workspace {
         color: usize,
     ) -> Result<u64, String> {
         let name = name.trim();
-        let key = key.trim().to_ascii_uppercase();
         if !self.teamspaces.iter().any(|t| t.id == teamspace_id) {
             return Err("Teamspace no longer exists.".into());
         }
         if name.is_empty() {
             return Err("Give your project a name.".into());
         }
-        if key.is_empty()
-            || key.len() > 8
-            || !key
-                .bytes()
-                .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit())
-        {
-            return Err("Use 1–8 letters or numbers for the project key.".into());
-        }
-        if self
-            .projects
-            .iter()
-            .any(|p| p.teamspace_id == teamspace_id && p.key == key)
-        {
-            return Err("This project key is already used in this teamspace.".into());
-        }
+        let key = self.project_key(teamspace_id, key, None)?;
         let id = self.id();
         self.projects.push(Project {
             id,
@@ -257,24 +242,146 @@ impl Workspace {
         });
         Ok(id)
     }
+
+    fn project_key(
+        &self,
+        teamspace_id: u64,
+        key: &str,
+        editing: Option<u64>,
+    ) -> Result<String, String> {
+        let key = key.trim().to_ascii_uppercase();
+        if key.is_empty()
+            || key.len() > 8
+            || !key
+                .bytes()
+                .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit())
+        {
+            return Err("Use 1–8 letters or numbers for the project key.".into());
+        }
+        if self.projects.iter().any(|p| {
+            p.teamspace_id == teamspace_id
+                && Some(p.id) != editing
+                && p.key.eq_ignore_ascii_case(&key)
+        }) {
+            return Err("This project key is already used in this teamspace.".into());
+        }
+        Ok(key)
+    }
+
+    /// Copy a project's saved records into another workspace with fresh record IDs.
+    pub fn copy_project(&mut self, id: u64, destination: u64, key: &str) -> Result<u64, String> {
+        let mut project = self
+            .projects
+            .iter()
+            .find(|project| project.id == id)
+            .ok_or("Project no longer exists.")?
+            .clone();
+        if project.teamspace_id == destination {
+            return Err("Choose a different workspace.".into());
+        }
+        if !self.teamspaces.iter().any(|team| team.id == destination) {
+            return Err("The destination workspace no longer exists.".into());
+        }
+        project.key = self.project_key(destination, key, None)?;
+        let issue_count = self
+            .issues
+            .iter()
+            .filter(|issue| issue.project_id == id)
+            .count();
+        let record_count = u64::try_from(issue_count)
+            .ok()
+            .and_then(|count| count.checked_add(1))
+            .ok_or("There are no record identifiers available for this copy.")?;
+        let next_id = self
+            .next_id
+            .checked_add(record_count)
+            .ok_or("There are no record identifiers available for this copy.")?;
+        let project_id = self.next_id;
+        project.id = project_id;
+        project.teamspace_id = destination;
+        let copied_issues: Vec<_> = self
+            .issues
+            .iter()
+            .filter(|issue| issue.project_id == id)
+            .cloned()
+            .zip(self.next_id + 1..next_id)
+            .map(|(mut issue, new_id)| {
+                issue.id = new_id;
+                issue.project_id = project.id;
+                issue
+            })
+            .collect();
+        self.next_id = next_id;
+        self.projects.push(project);
+        self.issues.extend(copied_issues);
+        Ok(project_id)
+    }
     pub fn update_project_details(
         &mut self,
         id: u64,
         name: &str,
+        key: &str,
         description: &str,
+        color: usize,
     ) -> Result<(), String> {
         let name = name.trim();
         if name.is_empty() {
             return Err("Give your project a name.".into());
         }
-        let project = self
+        let index = self
             .projects
-            .iter_mut()
-            .find(|project| project.id == id)
+            .iter()
+            .position(|project| project.id == id)
             .ok_or("Project no longer exists.")?;
+        let original = &self.projects[index];
+        // Existing workspaces can contain keys accepted by an older build.
+        let updated_key = if key == original.key {
+            None
+        } else {
+            Some(self.project_key(original.teamspace_id, key, Some(id))?)
+        };
+        let project = &mut self.projects[index];
         project.name = name.into();
+        if let Some(key) = updated_key {
+            project.key = key;
+        }
         project.description = description.trim().into();
+        if color != project.color {
+            project.color = color % 6;
+        }
         Ok(())
+    }
+
+    /// Move a project alongside a project in the same workspace.
+    pub fn move_project(&mut self, id: u64, target: u64, after: bool) -> Result<bool, String> {
+        let from = self
+            .projects
+            .iter()
+            .position(|p| p.id == id)
+            .ok_or("Project no longer exists.")?;
+        let anchor = self
+            .projects
+            .iter()
+            .position(|p| p.id == target)
+            .ok_or("Drop target no longer exists.")?;
+        let teamspace = self.projects[from].teamspace_id;
+        if self.projects[anchor].teamspace_id != teamspace {
+            return Err("Projects can only be reordered within their workspace.".into());
+        }
+        if from == anchor {
+            return Ok(false);
+        }
+        let boundary = anchor + usize::from(after);
+        let to = boundary - usize::from(from < boundary);
+        if self.projects[from.min(to)..=from.max(to)]
+            .iter()
+            .all(|p| p.id == id || p.teamspace_id != teamspace)
+        {
+            return Ok(false);
+        }
+        let project = self.projects.remove(from);
+        self.projects.insert(to, project);
+        Ok(true)
     }
     pub fn add_issue(&mut self, mut issue: Issue) -> Result<u64, String> {
         if issue.title.trim().is_empty() {

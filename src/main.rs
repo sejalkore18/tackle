@@ -24,6 +24,7 @@ mod project_editor;
 mod project_overview;
 mod session;
 mod settings;
+mod sidebar_projects;
 mod sign_in;
 mod teamspace_editor;
 mod theme;
@@ -103,7 +104,15 @@ enum Dialog {
     EditProject {
         id: u64,
         name: String,
+        key: String,
         description: String,
+        color: usize,
+    },
+    CopyProject {
+        id: u64,
+        source: u64,
+        destination: Option<u64>,
+        key: String,
     },
     Issue {
         draft: Issue,
@@ -459,6 +468,15 @@ impl Tackle {
                     });
                 }
                 Ok("projects") => app.view = View::Projects,
+                Ok("project-order") => app.view = View::Projects,
+                Ok("project-copy") => {
+                    app.view = View::Projects;
+                    if let Some(id) = app.project
+                        && app.state.add_teamspace("Design Studio").is_ok()
+                    {
+                        app.copy_project_dialog(id);
+                    }
+                }
                 Ok(scene @ ("project-edit" | "project-edit-long")) => {
                     app.view = View::Projects;
                     if let Some(project) = app.state.projects.first_mut() {
@@ -485,6 +503,15 @@ impl Tackle {
         &mut self,
         change: impl FnOnce(&mut Workspace) -> Result<(), String>,
     ) -> Result<(), String> {
+        self.commit_if_changed(|state| {
+            change(state)?;
+            Ok(true)
+        })
+    }
+    fn commit_if_changed(
+        &mut self,
+        change: impl FnOnce(&mut Workspace) -> Result<bool, String>,
+    ) -> Result<(), String> {
         if self.account_refresh.busy() {
             return Err("Wait for data to finish reloading.".into());
         }
@@ -496,7 +523,9 @@ impl Tackle {
             return Err("Storage is unavailable. Your existing file has been preserved. Fix the data file or folder permissions and restart Tackle.".into());
         }
         let mut next = self.state.clone();
-        change(&mut next)?;
+        if !change(&mut next)? {
+            return Ok(());
+        }
         next.validate()?;
         self.workspace_accounts
             .prepare_change(&self.repo, &self.state, &next)?;
@@ -1115,7 +1144,10 @@ impl Tackle {
                             "Today",
                             self.view == View::Today,
                             Some((Color32::TRANSPARENT, today_count)),
-                        ) {
+                            None,
+                        )
+                        .clicked()
+                        {
                             self.open_today();
                         }
                         if nav(
@@ -1124,7 +1156,10 @@ impl Tackle {
                             "All issues",
                             self.project.is_none() && matches!(self.view, View::Board | View::List),
                             Some((Color32::TRANSPARENT, all_count)),
-                        ) {
+                            None,
+                        )
+                        .clicked()
+                        {
                             self.select_project(None);
                         }
                         if nav(
@@ -1133,7 +1168,10 @@ impl Tackle {
                             "Projects",
                             self.view == View::Projects,
                             None,
-                        ) {
+                            None,
+                        )
+                        .clicked()
+                        {
                             self.view = View::Projects;
                         }
                         ui.add_space(23.0);
@@ -1159,36 +1197,24 @@ impl Tackle {
                                 }
                             });
                         });
-                        let teamspace = self.teamspace;
-                        let counts = self.state.issue_counts_by_project();
-                        let mut selected = None;
-                        egui::ScrollArea::vertical()
-                            .id_salt("sidebar_projects")
-                            .max_height((ui.available_height() - 136.0).max(40.0))
-                            .show(ui, |ui| {
-                                for p in self
-                                    .state
-                                    .projects
-                                    .iter()
-                                    .filter(|p| p.teamspace_id == teamspace)
-                                {
-                                    let count = counts
-                                        .get(&p.id)
-                                        .map_or(0, |count| count.total - count.done);
-                                    if nav(
-                                        ui,
-                                        "project",
-                                        &p.name,
-                                        self.project == Some(p.id)
-                                            && matches!(self.view, View::Board | View::List),
-                                        Some((colors.categories[p.color % 6], count)),
-                                    ) {
-                                        selected = Some(p.id);
-                                    }
+                        let selected = self
+                            .project
+                            .filter(|_| matches!(self.view, View::Board | View::List));
+                        match sidebar_projects::show(ui, &self.state, self.teamspace, selected) {
+                            Some(sidebar_projects::Action::Open(id)) => {
+                                self.select_project(Some(id))
+                            }
+                            Some(sidebar_projects::Action::Move { id, target, after }) => {
+                                if self.workspace_accounts.storage(self.teamspace) == Storage::MovingToLocal {
+                                    self.error = "Finish moving this workspace to Local before reordering projects.".into();
+                                } else if let Err(error) = self.commit_if_changed(|state| {
+                                    state.move_project(id, target, after)
+                                }) {
+                                    self.error = error;
                                 }
-                            });
-                        if let Some(id) = selected {
-                            self.select_project(Some(id));
+                                ctx.request_repaint();
+                            }
+                            None => {}
                         }
                     });
                 ui.with_layout(Layout::bottom_up(Align::LEFT), |ui| {
@@ -1608,6 +1634,7 @@ impl Tackle {
         match project_overview::show(ui, &self.state, self.teamspace) {
             Some(project_overview::Action::Open(id)) => self.select_project(Some(id)),
             Some(project_overview::Action::Edit(id)) => self.edit_project(id),
+            Some(project_overview::Action::Copy(id)) => self.copy_project_dialog(id),
             None => {}
         }
     }
@@ -1621,9 +1648,40 @@ impl Tackle {
             self.show_dialog(Dialog::EditProject {
                 id,
                 name: project.name.clone(),
+                key: project.key.clone(),
                 description: project.description.clone(),
+                color: project.color,
             });
         }
+    }
+    fn copy_project_dialog(&mut self, id: u64) {
+        if let Some(project) = self
+            .state
+            .projects
+            .iter()
+            .find(|project| project.id == id && project.teamspace_id == self.teamspace)
+        {
+            self.show_dialog(Dialog::CopyProject {
+                id,
+                source: project.teamspace_id,
+                destination: None,
+                key: project.key.clone(),
+            });
+        }
+    }
+    fn copy_project(&mut self, id: u64, destination: Option<u64>, key: &str) -> Result<(), String> {
+        let destination = destination.ok_or("Choose a destination workspace.")?;
+        if self.workspace_accounts.storage(destination) == Storage::MovingToLocal {
+            return Err("Finish moving the destination workspace to Local before copying.".into());
+        }
+        let mut copied = None;
+        self.commit(|state| {
+            copied = Some(state.copy_project(id, destination, key)?);
+            Ok(())
+        })?;
+        self.teamspace = destination;
+        self.select_project(copied);
+        Ok(())
     }
     fn dialogs(&mut self, ctx: &egui::Context) {
         let colors = crate::theme::palette(ctx);
@@ -1687,6 +1745,7 @@ impl Tackle {
             Dialog::Teamspace { .. }
             | Dialog::LocalizeWorkspace { .. }
             | Dialog::DeleteWorkspace { .. }
+            | Dialog::CopyProject { .. }
             | Dialog::DeleteProject { .. } => 480.0,
         };
         let response = egui::Modal::new(Id::new("editor"))
@@ -1716,11 +1775,38 @@ impl Tackle {
                     ui.memory_mut(|memory| memory.request_focus(id));
                 }
                 match &mut dialog {
-                    Dialog::EditProject {
-                        name, description, ..
+                    Dialog::CopyProject {
+                        source,
+                        destination,
+                        key,
+                        ..
                     } => {
-                        let actions =
-                            project_editor::edit_details(ui, name, description, &self.dialog_error);
+                        let actions = project_editor::copy(
+                            ui,
+                            &self.state.teamspaces,
+                            *source,
+                            destination,
+                            key,
+                            &self.dialog_error,
+                        );
+                        close |= actions.close;
+                        save |= actions.save;
+                    }
+                    Dialog::EditProject {
+                        name,
+                        key,
+                        description,
+                        color,
+                        ..
+                    } => {
+                        let actions = project_editor::edit_details(
+                            ui,
+                            name,
+                            key,
+                            description,
+                            color,
+                            &self.dialog_error,
+                        );
                         close |= actions.close;
                         save |= actions.save;
                     }
@@ -1888,11 +1974,21 @@ impl Tackle {
             }
         } else if save {
             let result = match &dialog {
+                Dialog::CopyProject {
+                    id,
+                    destination,
+                    key,
+                    ..
+                } => self.copy_project(*id, *destination, key),
                 Dialog::EditProject {
                     id,
                     name,
+                    key,
                     description,
-                } => self.commit(|state| state.update_project_details(*id, name, description)),
+                    color,
+                } => self.commit(|state| {
+                    state.update_project_details(*id, name, key, description, *color)
+                }),
                 Dialog::Shortcuts => Ok(()),
                 Dialog::DeleteProject {
                     id, confirmation, ..
@@ -2015,6 +2111,7 @@ impl Tackle {
             && self.view != View::SignIn
             && self.dialog.is_none()
             && !self.board_state.is_dragging()
+            && !sidebar_projects::is_dragging(ctx)
             && !egui::Popup::is_any_open(ctx)
         {
             if ctx.input_mut(|i| {
@@ -2129,7 +2226,9 @@ impl Tackle {
         }
         if self.dialog.is_some() || !matches!(self.view, View::Board | View::Today) {
             self.board_state.cancel();
-            egui::DragAndDrop::clear_payload(ctx);
+            if self.dialog.is_some() || egui::DragAndDrop::has_payload_of_type::<u64>(ctx) {
+                egui::DragAndDrop::clear_payload(ctx);
+            }
         }
         egui::CentralPanel::default()
             .frame(Frame::new().fill(colors.bg).inner_margin(0))
@@ -2437,6 +2536,34 @@ impl eframe::App for Tackle {
         #[cfg(feature = "snapshots")]
         {
             let dropdown_scene = std::env::var("TACKLE_SNAPSHOT_SCENE").unwrap_or_default();
+            if dropdown_scene == "project-order" {
+                input.focused = true;
+                let mut rows = self
+                    .state
+                    .projects
+                    .iter()
+                    .filter(|p| p.teamspace_id == self.teamspace);
+                let row = match self.snapshot_frames {
+                    4 => rows.next(),
+                    6 => rows.next_back(),
+                    _ => None,
+                };
+                if let Some(row) = row
+                    && let Some(response) = ctx.read_response(Id::new(("sidebar_project", row.id)))
+                {
+                    let pos = response.rect.center() + Vec2::new(0.0, 8.0);
+                    input.events.push(egui::Event::PointerMoved(pos));
+                    if self.snapshot_frames == 4 {
+                        input.events.push(egui::Event::PointerButton {
+                            pos,
+                            button: egui::PointerButton::Primary,
+                            pressed: true,
+                            modifiers: egui::Modifiers::NONE,
+                        });
+                    }
+                }
+                return;
+            }
             if dropdown_scene == "create-user"
                 && matches!(self.snapshot_frames, 3 | 4)
                 && let Some(response) = ctx.read_response(Id::new("sign_in_create_user"))
@@ -2749,10 +2876,16 @@ fn nav(
     text: &str,
     selected: bool,
     project: Option<(Color32, usize)>,
-) -> bool {
+    project_id: Option<Id>,
+) -> egui::Response {
     let colors = crate::theme::palette(ui.ctx());
-    let (rect, response) =
-        ui.allocate_exact_size(Vec2::new(ui.available_width(), 32.0), egui::Sense::click());
+    let size = Vec2::new(ui.available_width(), 32.0);
+    let (rect, response) = if let Some(id) = project_id {
+        let (_, rect) = ui.allocate_space(size);
+        (rect, ui.interact(rect, id, egui::Sense::click_and_drag()))
+    } else {
+        ui.allocate_exact_size(size, egui::Sense::click())
+    };
     if kind == "today" {
         ui.interact(rect, Id::new("today_nav"), egui::Sense::hover());
     }
@@ -2817,9 +2950,7 @@ fn nav(
         );
     }
     keyboard::focus(ui, &response);
-    response
-        .on_hover_cursor(egui::CursorIcon::PointingHand)
-        .clicked()
+    response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 fn project_mark(ui: &mut egui::Ui, color: Color32, size: f32) {
     let colors = crate::theme::palette(ui.ctx());

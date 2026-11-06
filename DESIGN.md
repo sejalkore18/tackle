@@ -315,6 +315,9 @@ and description content where their existing components do.
 - Toolbar height: 56, with 20-point horizontal inset. It holds view tabs, filters,
   issue count, and search without becoming another page heading.
 - Sidebar navigation rows: 32 high, 5-point radius, 3 × 20 accent selection marker.
+  Drag a project row above or below another project in the same workspace to
+  change its saved order. The active row outline and insertion line use the
+  accent color. Escape or release outside the project rows to cancel.
 - Board content inset: 20 × 20. List content inset: 24 × 16. Roadmap page inset:
   70 horizontally and 28 vertically. Match the destination view's existing density.
 
@@ -440,12 +443,18 @@ row presentation. Keep priorities, identifiers, title, labels, dates, and avatar
 aligned; hide optional metadata when space is constrained.
 
 Roadmap cards show the project identity, short description, completion track,
-completed/total count, and active/done metrics. Each card has an explicit Edit action
-for its name and description; clicking the rest of the card opens its issues. Long
-names and descriptions truncate in the card with full-text hover hints. Edit
-opens a local draft, with the name focused and Tab moving to the description. The
-project key, color, and issue numbering remain stable. Use project color for completion
-fill and project identity; retain amber active and green done indicators.
+completed/total count, and active/done metrics. Each card has an explicit Edit
+action for the name, description, issue prefix, and color. Clicking the rest of
+the card opens its issues. Long names and descriptions truncate with full-text
+hover hints. Edit opens a local draft, with the name focused and Tab moving to
+the description. Saving a new prefix updates displayed issue references while
+preserving record IDs and issue numbers. Use project color for completion fill
+and project identity. Retain amber active and green done indicators.
+
+Copy opens a draft with a destination workspace picker and the source issue
+prefix. The destination must differ from the source, and the prefix must be
+available there. A successful copy opens the new project in its workspace and
+preserves the original issue numbers, order, and content.
 
 ### Editors, Markdown and attachments
 

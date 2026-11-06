@@ -3081,8 +3081,9 @@ fn projects_page_edits_the_clicked_project_with_keyboard_fields_and_persists_det
     assert!(app.view == View::Projects);
     assert_eq!(app.project, selected);
     assert!(
-        matches!(&app.dialog, Some(Dialog::EditProject { id, name, description })
-        if *id == project.id && name == &project.name && description == &project.description)
+        matches!(&app.dialog, Some(Dialog::EditProject { id, name, key, description, color })
+        if *id == project.id && name == &project.name && key == &project.key
+            && description == &project.description && *color == project.color)
     );
     assert!(ctx.memory(|memory| memory.has_focus(Id::new("project_name"))));
     press(&mut app, &ctx, egui::Key::A, egui::Modifiers::COMMAND);
@@ -3101,11 +3102,28 @@ fn projects_page_edits_the_clicked_project_with_keyboard_fields_and_persists_det
             "  Launch plan\n\nUpdated goals.  ".into(),
         )],
     );
+    press(&mut app, &ctx, egui::Key::Tab, egui::Modifiers::NONE);
+    assert!(ctx.memory(|memory| memory.has_focus(Id::new("project_key"))));
+    press(&mut app, &ctx, egui::Key::A, egui::Modifiers::COMMAND);
+    frame(&mut app, &ctx, vec![egui::Event::Text("ship".into())]);
+    let swatch = ctx
+        .read_response(Id::new(("project_color", 4_usize)))
+        .unwrap()
+        .rect
+        .center();
+    frame(
+        &mut app,
+        &ctx,
+        vec![egui::Event::PointerMoved(swatch), pointer(swatch, true)],
+    );
+    frame(&mut app, &ctx, vec![pointer(swatch, false)]);
     press(&mut app, &ctx, egui::Key::Enter, egui::Modifiers::COMMAND);
     assert!(app.dialog.is_none(), "{}", app.dialog_error);
     assert!(app.view == View::Projects);
     expected["projects"][1]["name"] = "Website launch".into();
     expected["projects"][1]["description"] = "Launch plan\n\nUpdated goals.".into();
+    expected["projects"][1]["key"] = "SHIP".into();
+    expected["projects"][1]["color"] = 4.into();
     assert_eq!(serde_json::to_value(&app.state).unwrap(), expected);
     assert_eq!(
         serde_json::to_value(app.repo.load().unwrap().unwrap()).unwrap(),
@@ -3113,8 +3131,8 @@ fn projects_page_edits_the_clicked_project_with_keyboard_fields_and_persists_det
     );
     app.edit_project(project.id);
     assert!(
-        matches!(&app.dialog, Some(Dialog::EditProject { name, description, .. })
-        if name == "Website launch" && description == "Launch plan\n\nUpdated goals.")
+        matches!(&app.dialog, Some(Dialog::EditProject { name, key, description, color, .. })
+        if name == "Website launch" && key == "SHIP" && description == "Launch plan\n\nUpdated goals." && *color == 4)
     );
     std::fs::remove_dir_all(dir).unwrap();
 }
@@ -3128,11 +3146,17 @@ fn cancelling_invalid_or_failed_project_edits_preserves_workspace_and_disk() {
     let disk = std::fs::read(&app.repo.path).unwrap();
     app.edit_project(id);
     if let Some(Dialog::EditProject {
-        name, description, ..
+        name,
+        key,
+        description,
+        color,
+        ..
     }) = &mut app.dialog
     {
         *name = "Unsaved name".into();
+        *key = "UNSAVED".into();
         *description = "Unsaved description".into();
+        *color = 5;
     }
     frame(&mut app, &ctx, vec![]);
     press(&mut app, &ctx, egui::Key::Escape, egui::Modifiers::NONE);
@@ -3146,18 +3170,34 @@ fn cancelling_invalid_or_failed_project_edits_preserves_workspace_and_disk() {
     assert!(app.dialog.is_some());
     assert_eq!(app.dialog_error, "Give your project a name.");
     if let Some(Dialog::EditProject {
-        name, description, ..
+        name,
+        key,
+        description,
+        color,
+        ..
     }) = &mut app.dialog
     {
         *name = "Keep this draft".into();
+        *key = "WEB".into();
         *description = "Recoverable details".into();
+        *color = 3;
+    }
+    save_dialog(&mut app, &ctx);
+    assert_eq!(
+        app.dialog_error,
+        "This project key is already used in this teamspace."
+    );
+    assert_eq!(std::fs::read(&app.repo.path).unwrap(), disk);
+    if let Some(Dialog::EditProject { key, .. }) = &mut app.dialog {
+        *key = "DRAFT".into();
     }
     std::fs::write(dir.join("blocked"), b"occupied").unwrap();
     app.repo = Repository::new(dir.join("blocked/workspace.json"));
     save_dialog(&mut app, &ctx);
     assert!(
-        matches!(&app.dialog, Some(Dialog::EditProject { id: draft_id, name, description })
-        if *draft_id == id && name == "Keep this draft" && description == "Recoverable details")
+        matches!(&app.dialog, Some(Dialog::EditProject { id: draft_id, name, key, description, color })
+        if *draft_id == id && name == "Keep this draft" && key == "DRAFT"
+            && description == "Recoverable details" && *color == 3)
     );
     assert!(!app.dialog_error.is_empty());
     assert_eq!(serde_json::to_value(&app.state).unwrap(), before);
@@ -3245,6 +3285,153 @@ fn project_edit_is_keyboard_reachable_and_long_details_fit_minimum_window() {
         assert!(name.bottom() < save.top());
         assert!(cancel.right() < save.left() && save.bottom() < modal.bottom());
     }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn sidebar_project_drag_persists_and_cancel_or_failed_save_preserves_order() {
+    let (mut app, ctx, dir) = fixture("sidebar_project_order");
+    let ids: Vec<_> = app
+        .state
+        .projects
+        .iter()
+        .map(|project| project.id)
+        .collect();
+    let original = std::fs::read(&app.repo.path).unwrap();
+    let order = |state: &Workspace| state.projects.iter().map(|p| p.id).collect::<Vec<_>>();
+    for _ in 0..4 {
+        frame(&mut app, &ctx, vec![]);
+    }
+    let drag = |app: &mut Tackle, id, target, after| {
+        let center = |id| {
+            ctx.read_response(Id::new(("sidebar_project", id)))
+                .unwrap()
+                .rect
+                .center()
+        };
+        let from = center(id);
+        let to = center(target) + Vec2::new(0.0, if after { 8.0 } else { -8.0 });
+        frame(
+            app,
+            &ctx,
+            vec![egui::Event::PointerMoved(from), pointer(from, true)],
+        );
+        frame(app, &ctx, vec![egui::Event::PointerMoved(to)]);
+        frame(app, &ctx, vec![]);
+        to
+    };
+    let target = drag(&mut app, ids[1], ids[0], false);
+    press(&mut app, &ctx, egui::Key::Escape, egui::Modifiers::NONE);
+    frame(&mut app, &ctx, vec![pointer(target, false)]);
+    assert_eq!(std::fs::read(&app.repo.path).unwrap(), original);
+
+    let target = drag(&mut app, ids[1], ids[0], false) + Vec2::new(400.0, 0.0);
+    frame(
+        &mut app,
+        &ctx,
+        vec![egui::Event::PointerMoved(target), pointer(target, false)],
+    );
+    assert_eq!(order(&app.state), ids);
+
+    let target = drag(&mut app, ids[1], ids[0], true);
+    frame(&mut app, &ctx, vec![pointer(target, false)]);
+    assert!(!dir.join("workspace-links.json").exists());
+    assert_eq!(order(&app.state), ids);
+    let target = drag(&mut app, ids[1], ids[0], false);
+    let repo = std::mem::replace(
+        &mut app.repo,
+        Repository::new(dir.join("workspace.json/blocked.json")),
+    );
+    frame(&mut app, &ctx, vec![pointer(target, false)]);
+    assert!(!app.error.is_empty());
+    assert_eq!(order(&app.state), ids);
+    assert_eq!(std::fs::read(&repo.path).unwrap(), original);
+    app.repo = repo;
+    app.view = View::Projects;
+    frame(&mut app, &ctx, vec![]);
+    let target = drag(&mut app, ids[1], ids[0], false);
+    frame(&mut app, &ctx, vec![pointer(target, false)]);
+    let expected = [ids[1], ids[0], ids[2]];
+    assert_eq!(order(&app.state), expected);
+    assert_eq!(order(&app.repo.load().unwrap().unwrap()), expected);
+    assert_eq!(app.project, Some(ids[0]));
+    for _ in 0..3 {
+        frame(&mut app, &ctx, vec![]);
+    }
+    let row = ctx
+        .read_response(Id::new(("sidebar_project", ids[1])))
+        .unwrap()
+        .rect
+        .center();
+    frame(
+        &mut app,
+        &ctx,
+        vec![egui::Event::PointerMoved(row), pointer(row, true)],
+    );
+    frame(&mut app, &ctx, vec![pointer(row, false)]);
+    assert_eq!(app.project, Some(ids[1]));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn project_copy_chooses_a_destination_and_only_navigates_after_save() {
+    let (mut app, ctx, dir) = fixture("copy_project");
+    let source = app.teamspace;
+    let project = app.state.projects[1].clone();
+    let destination = app.state.add_teamspace("Destination").unwrap();
+    app.repo.save(&app.state).unwrap();
+    let before = std::fs::read(&app.repo.path).unwrap();
+    app.view = View::Projects;
+    for _ in 0..4 {
+        frame(&mut app, &ctx, vec![]);
+    }
+    let click = |app: &mut Tackle, id| {
+        let pos = ctx
+            .read_response(id)
+            .unwrap_or_else(|| panic!("Missing {id:?}"))
+            .rect
+            .center();
+        frame(
+            app,
+            &ctx,
+            vec![egui::Event::PointerMoved(pos), pointer(pos, true)],
+        );
+        frame(app, &ctx, vec![pointer(pos, false)]);
+        frame(app, &ctx, vec![]);
+    };
+    click(&mut app, Id::new(("copy_project", project.id)));
+    assert!(
+        matches!(&app.dialog, Some(Dialog::CopyProject { id, key, .. }) if *id == project.id && key == &project.key)
+    );
+    for _ in 0..3 {
+        frame(&mut app, &ctx, vec![]);
+    }
+    click(&mut app, Id::new("copy_destination_picker"));
+    assert!(
+        ctx.read_response(Id::new(("copy_destination_choice", source)))
+            .is_none()
+    );
+    click(&mut app, Id::new(("copy_destination_choice", destination)));
+    let repo = std::mem::replace(
+        &mut app.repo,
+        Repository::new(dir.join("workspace.json/blocked.json")),
+    );
+    save_dialog(&mut app, &ctx);
+    assert!(app.dialog.is_some());
+    assert!(!app.dialog_error.is_empty());
+    assert_eq!(app.teamspace, source);
+    assert_eq!(app.state.projects.len(), 3);
+    assert_eq!(std::fs::read(&repo.path).unwrap(), before);
+    app.repo = repo;
+    save_dialog(&mut app, &ctx);
+    assert!(app.dialog.is_none(), "{}", app.dialog_error);
+    assert_eq!(app.teamspace, destination);
+    let saved = app.repo.load().unwrap().unwrap();
+    let copied = saved.projects.last().unwrap();
+    assert_eq!(app.project, Some(copied.id));
+    assert_eq!(copied.name, project.name);
+    assert_eq!(copied.teamspace_id, destination);
+    assert_eq!(saved.projects[1], project);
     std::fs::remove_dir_all(dir).unwrap();
 }
 

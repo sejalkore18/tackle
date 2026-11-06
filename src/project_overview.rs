@@ -7,6 +7,7 @@ use tackle::model::Workspace;
 pub enum Action {
     Open(u64),
     Edit(u64),
+    Copy(u64),
 }
 
 pub fn show(ui: &mut egui::Ui, workspace: &Workspace, teamspace: u64) -> Option<Action> {
@@ -215,11 +216,26 @@ pub fn show(ui: &mut egui::Ui, workspace: &Workspace, teamspace: u64) -> Option<
                                         Id::new(("edit_project", p.id)),
                                         egui::Sense::hover(),
                                     );
-                                    if edit
-                                        .on_hover_text("Edit project name and description")
+                                    if edit.on_hover_text("Edit project details").clicked() {
+                                        selected = Some(Action::Edit(p.id));
+                                    }
+                                    let copy = ui.add_enabled(
+                                        workspace.teamspaces.len() > 1,
+                                        egui::Button::new("Copy").min_size(Vec2::new(48.0, 25.0)),
+                                    );
+                                    ui.interact(
+                                        copy.rect,
+                                        Id::new(("copy_project", p.id)),
+                                        egui::Sense::hover(),
+                                    );
+                                    if copy
+                                        .on_hover_text("Copy project to another workspace")
+                                        .on_disabled_hover_text(
+                                            "Create another workspace to copy this project.",
+                                        )
                                         .clicked()
                                     {
-                                        selected = Some(Action::Edit(p.id));
+                                        selected = Some(Action::Copy(p.id));
                                     }
                                     ui.add_space(12.0);
                                     ui.label(
