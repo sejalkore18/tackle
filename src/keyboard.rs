@@ -1,4 +1,4 @@
-use eframe::egui::{self, Id, Key, Modifiers, Response, RichText};
+use eframe::egui::{self, Id, Key, Modifiers, Rect, Response, RichText};
 
 type ShortcutRow = (&'static str, &'static [&'static str]);
 
@@ -318,10 +318,14 @@ fn shortcut_row(ui: &mut egui::Ui, action: &str, keys: &[&str], divider: bool) {
 /// Painted controls use egui's built-in Tab and Enter/Space handling. Keep their
 /// focus visible and scroll the newly focused control into its containing viewport.
 pub fn focus(ui: &egui::Ui, response: &Response) {
+    focus_at(ui, response, response.rect);
+}
+
+pub fn focus_at(ui: &egui::Ui, response: &Response, rect: Rect) {
     let colors = crate::theme::palette(ui.ctx());
     if response.has_focus() {
         ui.painter().rect_stroke(
-            response.rect.shrink(1.0),
+            rect.shrink(1.0),
             5,
             egui::Stroke::new(1.0_f32, colors.accent),
             egui::StrokeKind::Inside,

@@ -472,7 +472,7 @@ impl Tackle {
                     });
                 }
                 Ok("projects") => app.view = View::Projects,
-                Ok("project-order") => app.view = View::Projects,
+                Ok("project-order" | "project-order-return") => app.view = View::Projects,
                 Ok("project-copy") => {
                     app.view = View::Projects;
                     if let Some(id) = app.project
@@ -1148,7 +1148,6 @@ impl Tackle {
                             "Today",
                             self.view == View::Today,
                             Some((Color32::TRANSPARENT, today_count)),
-                            None,
                         )
                         .clicked()
                         {
@@ -1160,7 +1159,6 @@ impl Tackle {
                             "All issues",
                             self.project.is_none() && matches!(self.view, View::Board | View::List),
                             Some((Color32::TRANSPARENT, all_count)),
-                            None,
                         )
                         .clicked()
                         {
@@ -1171,7 +1169,6 @@ impl Tackle {
                             "projects",
                             "Projects",
                             self.view == View::Projects,
-                            None,
                             None,
                         )
                         .clicked()
@@ -2561,32 +2558,18 @@ impl eframe::App for Tackle {
         #[cfg(feature = "snapshots")]
         {
             let dropdown_scene = std::env::var("TACKLE_SNAPSHOT_SCENE").unwrap_or_default();
-            if dropdown_scene == "project-order" {
-                input.focused = true;
-                let mut rows = self
-                    .state
-                    .projects
-                    .iter()
-                    .filter(|p| p.teamspace_id == self.teamspace);
-                let row = match self.snapshot_frames {
-                    4 => rows.next(),
-                    6 => rows.next_back(),
-                    _ => None,
-                };
-                if let Some(row) = row
-                    && let Some(response) = ctx.read_response(Id::new(("sidebar_project", row.id)))
-                {
-                    let pos = response.rect.center() + Vec2::new(0.0, 8.0);
-                    input.events.push(egui::Event::PointerMoved(pos));
-                    if self.snapshot_frames == 4 {
-                        input.events.push(egui::Event::PointerButton {
-                            pos,
-                            button: egui::PointerButton::Primary,
-                            pressed: true,
-                            modifiers: egui::Modifiers::NONE,
-                        });
-                    }
-                }
+            if matches!(
+                dropdown_scene.as_str(),
+                "project-order" | "project-order-return"
+            ) {
+                sidebar_projects::snapshot_input(
+                    ctx,
+                    input,
+                    &self.state,
+                    self.teamspace,
+                    self.snapshot_frames,
+                    dropdown_scene == "project-order-return",
+                );
                 return;
             }
             if dropdown_scene == "create-user"
@@ -2914,21 +2897,28 @@ fn nav(
     kind: &str,
     text: &str,
     selected: bool,
-    project: Option<(Color32, usize)>,
-    project_id: Option<Id>,
+    count: Option<(Color32, usize)>,
 ) -> egui::Response {
-    let colors = crate::theme::palette(ui.ctx());
     let size = Vec2::new(ui.available_width(), 32.0);
-    let (rect, response) = if let Some(id) = project_id {
-        let (_, rect) = ui.allocate_space(size);
-        (rect, ui.interact(rect, id, egui::Sense::click_and_drag()))
-    } else {
-        ui.allocate_exact_size(size, egui::Sense::click())
-    };
+    let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
     if kind == "today" {
         ui.interact(rect, Id::new("today_nav"), egui::Sense::hover());
     }
-    if selected || response.hovered() {
+    paint_nav(ui, kind, text, selected, count, rect, response.hovered());
+    keyboard::focus(ui, &response);
+    response.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+fn paint_nav(
+    ui: &egui::Ui,
+    kind: &str,
+    text: &str,
+    selected: bool,
+    project: Option<(Color32, usize)>,
+    rect: egui::Rect,
+    hovered: bool,
+) {
+    let colors = crate::theme::palette(ui.ctx());
+    if selected || hovered {
         ui.painter().rect_filled(
             rect,
             5,
@@ -2988,8 +2978,6 @@ fn nav(
             colors.subtle,
         );
     }
-    keyboard::focus(ui, &response);
-    response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 fn project_mark(ui: &mut egui::Ui, color: Color32, size: f32) {
     let colors = crate::theme::palette(ui.ctx());

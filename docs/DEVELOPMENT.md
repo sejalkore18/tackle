@@ -67,7 +67,7 @@ TACKLE_SNAPSHOT_TO=/tmp/tackle-motion-frames \
 cargo run --release --locked --features snapshots
 ```
 
-Use `drag-return` to review an outside drop returning to its source. The capture code is excluded from the regular app build.
+Use `drag-return` to review an issue card returning to its source. For the sidebar, use `project-order` to record a successful reorder and `project-order-return` to record an outside drop. The capture code is excluded from the regular app build.
 
 On macOS, add `TACKLE_NATIVE_CONTROLS_VERIFY=1` to a renderer snapshot command to check the inset AppKit buttons and the application header click regions. This verification runs only in snapshot builds.
 

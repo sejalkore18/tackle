@@ -2592,7 +2592,7 @@ fn searching_matches_all_text_fields_and_keeps_workspace_order() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
-fn rendered_text_center(app: &mut Tackle, ctx: &egui::Context, label: &str) -> egui::Pos2 {
+fn text_center(output: &egui::FullOutput, label: &str) -> egui::Pos2 {
     fn find(shape: &egui::Shape, label: &str) -> Option<egui::Pos2> {
         match shape {
             egui::Shape::Text(text) if text.galley.text() == label => {
@@ -2602,6 +2602,14 @@ fn rendered_text_center(app: &mut Tackle, ctx: &egui::Context, label: &str) -> e
             _ => None,
         }
     }
+    output
+        .shapes
+        .iter()
+        .find_map(|shape| find(&shape.shape, label))
+        .unwrap_or_else(|| panic!("text not rendered: {label}"))
+}
+
+fn rendered_text_center(app: &mut Tackle, ctx: &egui::Context, label: &str) -> egui::Pos2 {
     let output = ctx.run(
         egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
@@ -2612,11 +2620,7 @@ fn rendered_text_center(app: &mut Tackle, ctx: &egui::Context, label: &str) -> e
         },
         |ctx| app.render(ctx),
     );
-    output
-        .shapes
-        .iter()
-        .find_map(|shape| find(&shape.shape, label))
-        .unwrap_or_else(|| panic!("text not rendered: {label}"))
+    text_center(&output, label)
 }
 
 #[test]
@@ -3370,6 +3374,64 @@ fn sidebar_project_drag_persists_and_cancel_or_failed_save_preserves_order() {
     );
     frame(&mut app, &ctx, vec![pointer(row, false)]);
     assert_eq!(app.project, Some(ids[1]));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn sidebar_project_drag_reflows_rows_and_animates_back_on_escape() {
+    let (mut app, ctx, dir) = fixture("sidebar_project_motion");
+    let first = app.state.projects[0].id;
+    let last = app.state.projects[2].id;
+    let source = app.state.projects[0].name.clone();
+    let neighbor = app.state.projects[1].name.clone();
+    let render = |app: &mut Tackle, time, events| {
+        ctx.run(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    Vec2::new(1480.0, 940.0),
+                )),
+                time: Some(time),
+                events,
+                ..Default::default()
+            },
+            |ctx| app.render(ctx),
+        )
+    };
+    render(&mut app, 0.0, vec![]);
+    let before = render(&mut app, 0.02, vec![]);
+    let original = text_center(&before, &source).y;
+    let neighbor_original = text_center(&before, &neighbor).y;
+    let row = |id| {
+        ctx.read_response(Id::new(("sidebar_project", id)))
+            .unwrap()
+            .rect
+    };
+    let from = row(first).center();
+    let to = row(last).center() + Vec2::new(0.0, 8.0);
+    render(
+        &mut app,
+        0.04,
+        vec![egui::Event::PointerMoved(from), pointer(from, true)],
+    );
+    render(&mut app, 0.06, vec![egui::Event::PointerMoved(to)]);
+    let moving = render(&mut app, 0.10, vec![]);
+    assert!(text_center(&moving, &source).y > neighbor_original);
+    let neighbor_moving = text_center(&moving, &neighbor).y;
+    assert!(original < neighbor_moving && neighbor_moving < neighbor_original);
+    assert_eq!(row(first).center(), from);
+    let hovered = render(&mut app, 0.25, vec![]);
+    assert!((text_center(&hovered, &neighbor).y - original).abs() < 0.1);
+    let cancel = render(
+        &mut app,
+        0.26,
+        vec![key(egui::Key::Escape, egui::Modifiers::NONE)],
+    );
+    assert!((text_center(&cancel, &source).y - text_center(&hovered, &source).y).abs() < 0.1);
+    let settled = render(&mut app, 0.50, vec![pointer(to, false)]);
+    assert!((text_center(&settled, &source).y - original).abs() < 0.1);
+    assert!((text_center(&settled, &neighbor).y - neighbor_original).abs() < 0.1);
+    assert_eq!(app.repo.load().unwrap().unwrap().projects[0].id, first);
     std::fs::remove_dir_all(dir).unwrap();
 }
 
