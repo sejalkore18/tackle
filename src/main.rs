@@ -387,6 +387,10 @@ impl Tackle {
                     app.filters.priorities = vec![Priority::High];
                     app.filters.statuses = vec![Status::InProgress, Status::InReview];
                 }
+                Ok("filter-assignee") => {
+                    app.auth.username = Some("preview".into());
+                    app.collaborators = collaborators::Form::preview(app.teamspace, false);
+                }
                 Ok("filtered-history") | Ok("column-filter") => {
                     for issue in app
                         .state
@@ -468,7 +472,7 @@ impl Tackle {
                     });
                 }
                 Ok("projects") => app.view = View::Projects,
-                Ok("project-order") => app.view = View::Projects,
+                Ok("project-order" | "project-order-return") => app.view = View::Projects,
                 Ok("project-copy") => {
                     app.view = View::Projects;
                     if let Some(id) = app.project
@@ -1144,7 +1148,6 @@ impl Tackle {
                             "Today",
                             self.view == View::Today,
                             Some((Color32::TRANSPARENT, today_count)),
-                            None,
                         )
                         .clicked()
                         {
@@ -1156,7 +1159,6 @@ impl Tackle {
                             "All issues",
                             self.project.is_none() && matches!(self.view, View::Board | View::List),
                             Some((Color32::TRANSPARENT, all_count)),
-                            None,
                         )
                         .clicked()
                         {
@@ -1167,7 +1169,6 @@ impl Tackle {
                             "projects",
                             "Projects",
                             self.view == View::Projects,
-                            None,
                             None,
                         )
                         .clicked()
@@ -1430,7 +1431,12 @@ impl Tackle {
         ui.advance_cursor_after_rect(rect);
         design::hairline(ui.painter(), rect.left_bottom(), rect.right_bottom());
     }
-    fn toolbar(&mut self, ui: &mut egui::Ui, count: usize) {
+    fn toolbar(
+        &mut self,
+        ui: &mut egui::Ui,
+        count: usize,
+        request_members: &std::cell::Cell<bool>,
+    ) {
         let colors = crate::theme::palette(ui.ctx());
         let (rect, _) =
             ui.allocate_exact_size(Vec2::new(ui.available_width(), 56.0), egui::Sense::hover());
@@ -1520,13 +1526,19 @@ impl Tackle {
                     } else {
                         format!("Filters · {active}")
                     };
+                    let username = self.auth.username.as_deref().unwrap_or_default();
                     if let Some(filters) = issue_filters::popup(
                         ui,
                         Id::new("issue_filter"),
                         &label,
                         &self.filters,
-                        &self.state,
-                        self.teamspace,
+                        &issue_filters::Options {
+                            workspace: &self.state,
+                            teamspace: self.teamspace,
+                            username,
+                            members: self.collaborators.members_for(self.teamspace, username),
+                            request_members,
+                        },
                         None,
                     ) {
                         self.filters = filters;
@@ -2283,7 +2295,8 @@ impl Tackle {
                         .inner_margin(Margin::symmetric(24, 28))
                         .show(ui, |ui| self.projects(ui));
                 } else {
-                    self.toolbar(ui, self.filtered_issue_indices().len());
+                    let request_members = std::cell::Cell::new(false);
+                    self.toolbar(ui, self.filtered_issue_indices().len(), &request_members);
                     self.filter_badges(ui);
                     // Toolbar changes take effect in this frame, before borrowing issue records.
                     let indices = self.filtered_issue_indices();
@@ -2295,11 +2308,17 @@ impl Tackle {
                             [filter_preferences::status_index(self.state.issues[index].status)] +=
                             1;
                     }
+                    let username = self.auth.username.as_deref().unwrap_or_default();
                     let columns = issue_filters::Columns {
                         filters: &filters,
                         totals,
-                        workspace: &self.state,
-                        teamspace: self.teamspace,
+                        options: issue_filters::Options {
+                            workspace: &self.state,
+                            teamspace: self.teamspace,
+                            username,
+                            members: self.collaborators.members_for(self.teamspace, username),
+                            request_members: &request_members,
+                        },
                         scope: &scope,
                     };
                     let issues: Vec<_> = indices
@@ -2334,6 +2353,9 @@ impl Tackle {
                             .inner
                     };
                     self.apply_issue_actions(actions);
+                    if request_members.get() && !data_busy && self.dialog.is_none() {
+                        self.prepare_collaborators(self.teamspace, ctx);
+                    }
                 }
             });
         self.dialogs(ctx);
@@ -2536,32 +2558,18 @@ impl eframe::App for Tackle {
         #[cfg(feature = "snapshots")]
         {
             let dropdown_scene = std::env::var("TACKLE_SNAPSHOT_SCENE").unwrap_or_default();
-            if dropdown_scene == "project-order" {
-                input.focused = true;
-                let mut rows = self
-                    .state
-                    .projects
-                    .iter()
-                    .filter(|p| p.teamspace_id == self.teamspace);
-                let row = match self.snapshot_frames {
-                    4 => rows.next(),
-                    6 => rows.next_back(),
-                    _ => None,
-                };
-                if let Some(row) = row
-                    && let Some(response) = ctx.read_response(Id::new(("sidebar_project", row.id)))
-                {
-                    let pos = response.rect.center() + Vec2::new(0.0, 8.0);
-                    input.events.push(egui::Event::PointerMoved(pos));
-                    if self.snapshot_frames == 4 {
-                        input.events.push(egui::Event::PointerButton {
-                            pos,
-                            button: egui::PointerButton::Primary,
-                            pressed: true,
-                            modifiers: egui::Modifiers::NONE,
-                        });
-                    }
-                }
+            if matches!(
+                dropdown_scene.as_str(),
+                "project-order" | "project-order-return"
+            ) {
+                sidebar_projects::snapshot_input(
+                    ctx,
+                    input,
+                    &self.state,
+                    self.teamspace,
+                    self.snapshot_frames,
+                    dropdown_scene == "project-order-return",
+                );
                 return;
             }
             if dropdown_scene == "create-user"
@@ -2629,6 +2637,7 @@ impl eframe::App for Tackle {
             if [
                 "filter-dropdown",
                 "filter-dropdown-checked",
+                "filter-assignee",
                 "column-filter",
             ]
             .contains(&dropdown_scene.as_str())
@@ -2644,6 +2653,19 @@ impl eframe::App for Tackle {
                         Id::new("issue_filter")
                     };
                     ctx.data_mut(|data| data.insert_temp(id.with("request_open"), true));
+                }
+                if dropdown_scene == "filter-assignee"
+                    && matches!(self.snapshot_frames, 8 | 9)
+                    && let Some(row) = ctx.read_response(Id::new(("filter_choice", "Assignee")))
+                {
+                    let pos = row.rect.center();
+                    input.events.push(egui::Event::PointerMoved(pos));
+                    input.events.push(egui::Event::PointerButton {
+                        pos,
+                        button: egui::PointerButton::Primary,
+                        pressed: self.snapshot_frames == 8,
+                        modifiers: egui::Modifiers::NONE,
+                    });
                 }
                 return;
             }
@@ -2875,21 +2897,28 @@ fn nav(
     kind: &str,
     text: &str,
     selected: bool,
-    project: Option<(Color32, usize)>,
-    project_id: Option<Id>,
+    count: Option<(Color32, usize)>,
 ) -> egui::Response {
-    let colors = crate::theme::palette(ui.ctx());
     let size = Vec2::new(ui.available_width(), 32.0);
-    let (rect, response) = if let Some(id) = project_id {
-        let (_, rect) = ui.allocate_space(size);
-        (rect, ui.interact(rect, id, egui::Sense::click_and_drag()))
-    } else {
-        ui.allocate_exact_size(size, egui::Sense::click())
-    };
+    let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
     if kind == "today" {
         ui.interact(rect, Id::new("today_nav"), egui::Sense::hover());
     }
-    if selected || response.hovered() {
+    paint_nav(ui, kind, text, selected, count, rect, response.hovered());
+    keyboard::focus(ui, &response);
+    response.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+fn paint_nav(
+    ui: &egui::Ui,
+    kind: &str,
+    text: &str,
+    selected: bool,
+    project: Option<(Color32, usize)>,
+    rect: egui::Rect,
+    hovered: bool,
+) {
+    let colors = crate::theme::palette(ui.ctx());
+    if selected || hovered {
         ui.painter().rect_filled(
             rect,
             5,
@@ -2949,8 +2978,6 @@ fn nav(
             colors.subtle,
         );
     }
-    keyboard::focus(ui, &response);
-    response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 fn project_mark(ui: &mut egui::Ui, color: Color32, size: f32) {
     let colors = crate::theme::palette(ui.ctx());

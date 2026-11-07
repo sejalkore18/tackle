@@ -4,7 +4,7 @@ use super::{
     issue_date, keyboard, mix, primary, status_dot,
 };
 use eframe::egui::{self, Align, FontId, Frame, Id, Layout, Margin, RichText, Stroke, Vec2};
-use tackle::model::{AI_ASSIGNEE, assignee_label, member_assignee};
+use tackle::model::{AI_ASSIGNEE, assignee_label};
 
 #[derive(Default)]
 pub struct Actions {
@@ -861,16 +861,12 @@ fn assignee_menu(
     username: &str,
     collaborators: &super::collaborators::Form,
 ) {
-    let other_members = collaborators
-        .members()
+    let choices = [""]
         .into_iter()
-        .flat_map(|members| std::iter::once(&members.owner).chain(&members.collaborators))
-        .map(String::as_str)
-        .filter(|member| *member != username)
-        .map(member_assignee);
-    let choices = ["", member_assignee(username)]
-        .into_iter()
-        .chain(other_members)
+        .chain(super::collaborators::member_assignees(
+            username,
+            collaborators.members(),
+        ))
         .chain([AI_ASSIGNEE]);
     // The popup starts layout with its previous size. Give the list room to
     // grow when workspace members arrive while the menu is open.

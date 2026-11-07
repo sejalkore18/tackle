@@ -51,7 +51,7 @@ TACKLE_SNAPSHOT_TO="$PWD/board.png" \
 cargo run --locked --features snapshots
 ```
 
-Scenes: `keyboard` (keyboard-opened status menu and focus outline), `shortcuts`, `shortcuts-editor`, `shortcuts-controls`, `filter-badges`, `filter-dropdown-checked`, `filter-dropdown`, `column-filter`, `filtered-history`, `today`, `settings`, `delete-project`, `delete-workspace`, `delete-project-after-issue`, `delete-workspace-after-issue`, `board`, `image`, `workspace`, `drag`, `list`, `projects`, `issue`, `subtasks`, `cycle-dropdown`, `estimate-dropdown`, `splash`, `icons`, `label-dropdown`, `markdown`, `modal-long`, `new-issue`, `project`, `project-edit`, `project-edit-long`, `project-copy`, `project-order`, and `teamspace`. Add `TACKLE_SNAPSHOT_SMALL=1` to capture at the minimum 1000 × 600 window size. The snapshot build exits after saving a settled frame. Checked examples are in `assets/previews/`.
+Scenes: `keyboard` (keyboard-opened status menu and focus outline), `shortcuts`, `shortcuts-editor`, `shortcuts-controls`, `filter-badges`, `filter-dropdown-checked`, `filter-dropdown`, `filter-assignee`, `column-filter`, `filtered-history`, `today`, `settings`, `delete-project`, `delete-workspace`, `delete-project-after-issue`, `delete-workspace-after-issue`, `board`, `image`, `workspace`, `drag`, `list`, `projects`, `issue`, `subtasks`, `cycle-dropdown`, `estimate-dropdown`, `splash`, `icons`, `label-dropdown`, `markdown`, `modal-long`, `new-issue`, `project`, `project-edit`, `project-edit-long`, `project-copy`, `project-order`, and `teamspace`. Add `TACKLE_SNAPSHOT_SMALL=1` to capture at the minimum 1000 × 600 window size. The snapshot build exits after saving a settled frame. Checked examples are in `assets/previews/`.
 
 
 Collaborator settings scenes are `collaborators`, `collaborators-error`, and
@@ -67,7 +67,7 @@ TACKLE_SNAPSHOT_TO=/tmp/tackle-motion-frames \
 cargo run --release --locked --features snapshots
 ```
 
-Use `drag-return` to review an outside drop returning to its source. The capture code is excluded from the regular app build.
+Use `drag-return` to review an issue card returning to its source. For the sidebar, use `project-order` to record a successful reorder and `project-order-return` to record an outside drop. The capture code is excluded from the regular app build.
 
 On macOS, add `TACKLE_NATIVE_CONTROLS_VERIFY=1` to a renderer snapshot command to check the inset AppKit buttons and the application header click regions. This verification runs only in snapshot builds.
 

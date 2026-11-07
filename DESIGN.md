@@ -316,8 +316,11 @@ and description content where their existing components do.
   issue count, and search without becoming another page heading.
 - Sidebar navigation rows: 32 high, 5-point radius, 3 × 20 accent selection marker.
   Drag a project row above or below another project in the same workspace to
-  change its saved order. The active row outline and insertion line use the
-  accent color. Escape or release outside the project rows to cancel.
+  change its saved order. The lifted row follows the pointer within the sidebar
+  and neighboring rows slide aside using the shared 180 ms easing. The lifted
+  row outline and insertion line use the accent color. On release, rows settle
+  into the saved order. Escape, focus loss, an outside drop, or a failed save
+  returns them to their original slots.
 - Board content inset: 20 × 20. List content inset: 24 × 16. Roadmap page inset:
   70 horizontally and 28 vertically. Match the destination view's existing density.
 
@@ -430,6 +433,8 @@ of the issue's workspace, and AI. The menu grows when members load and scrolls
 when the list exceeds 260 points.
 New issues default to Unassigned. An existing assignment remains
 visible even after the assignee loses workspace access.
+Page and column Assignee filters include the same workspace members, AI, and
+Unassigned. They also retain historical assignees on issues in that workspace.
 
 ### Cards, lists and roadmap
 
