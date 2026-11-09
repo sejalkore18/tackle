@@ -1,0 +1,192 @@
+import type { Document } from "mongodb";
+import { AppError } from "../lib/errors";
+import type { Mutation } from "../lib/model";
+import { integer, nextId, restore, type Records } from "./records";
+
+// Mutate an isolated snapshot. The caller persists it transactionally before
+// exposing the returned state. Unknown fields and native picture records survive.
+export function applyMutation(
+  workspaceId: string,
+  source: Records,
+  operation: Mutation,
+  now: number,
+): Records {
+  const r: Records = {
+    metadata: { ...source.metadata },
+    projects: source.projects.map((p) => ({ ...p })),
+    issues: source.issues.map((i) => ({ ...i })),
+    pictures: source.pictures,
+  };
+  const m = r.metadata;
+  const find = (items: Document[], id: string) => {
+    const record = items.find((i) => i._id === id);
+    if (!record)
+      throw new AppError(
+        "This record no longer exists. Reload and try again.",
+        409,
+      );
+    return record;
+  };
+  const allocate = () => {
+    const id = nextId(r);
+    m.next_id = (id + 1n).toString();
+    return id;
+  };
+  const completion = (i: Document, status: string) => {
+    if (status !== "Done") delete i.completed_at;
+    else if (i.status !== "Done") i.completed_at = BigInt(now);
+    i.status = status;
+  };
+  const reorder = (field: string, id: string, before: string | null) => {
+    const order = [...m[field]] as string[];
+    if (!order.includes(id) || (before !== null && !order.includes(before)))
+      throw new AppError("The saved order changed. Reload and try again.", 409);
+    if (before === id) return;
+    const remaining = order.filter((v) => v !== id);
+    remaining.splice(
+      before === null ? remaining.length : remaining.indexOf(before),
+      0,
+      id,
+    );
+    m[field] = remaining;
+  };
+  switch (operation.type) {
+    case "saveIssue": {
+      const input = operation.issue,
+        project = find(r.projects, input.projectId);
+      let i: Document;
+      if (input.id) {
+        i = find(r.issues, input.id);
+        completion(i, input.status);
+      } else {
+        const id = allocate();
+        const number = integer(project.next_issue);
+        if (number >= 9223372036854775807n)
+          throw new AppError("No issue numbers remain.");
+        i = {
+          _id: id.toString(),
+          id,
+          project_id: integer(project.id),
+          number,
+          created_at: BigInt(now),
+          picture_ids: [],
+        };
+        completion(i, input.status);
+        project.next_issue = number + 1n;
+        r.issues.push(i);
+        m.issue_order = [...m.issue_order, i._id];
+      }
+      if (integer(i.project_id).toString() !== input.projectId)
+        throw new AppError(
+          "An issue cannot be moved to another project while editing.",
+        );
+      Object.assign(i, {
+        title: input.title,
+        description: input.description,
+        status: input.status,
+        priority: input.priority,
+        assignee: input.assignee,
+        label: input.label,
+        estimate: BigInt(input.estimate),
+        starred: input.starred,
+        cycle: input.cycle,
+        subtasks: input.subtasks,
+      });
+      m.format_version = 5;
+      break;
+    }
+    case "deleteIssue": {
+      find(r.issues, operation.id);
+      r.issues = r.issues.filter((i) => i._id !== operation.id);
+      r.pictures = r.pictures.filter((p) => p.issue_id !== operation.id);
+      m.issue_order = m.issue_order.filter((id: string) => id !== operation.id);
+      break;
+    }
+    case "saveProject": {
+      const p = operation.project;
+      if (
+        r.projects.some(
+          (other) =>
+            other._id !== p.id &&
+            other.key.toLowerCase() === p.key.toLowerCase(),
+        )
+      )
+        throw new AppError("This project key is already in use.");
+      const fields = {
+        name: p.name,
+        key: p.key,
+        description: p.description.trim(),
+        color: BigInt(p.color),
+      };
+      if (p.id) Object.assign(find(r.projects, p.id), fields);
+      else {
+        const id = allocate();
+        r.projects.push({
+          _id: id.toString(),
+          id,
+          teamspace_id: integer(m.local_id),
+          next_issue: 1n,
+          ...fields,
+        });
+        m.project_order = [...m.project_order, id.toString()];
+      }
+      break;
+    }
+    case "moveIssue": {
+      const i = find(r.issues, operation.id);
+      const changedStatus =
+        (i.status === "Todo" ? "Backlog" : i.status) !== operation.status;
+      if (operation.before === operation.id) break;
+      const statusOf = (id: string) => {
+        const value = find(r.issues, id).status;
+        return value === "Todo" ? "Backlog" : value;
+      };
+      if (operation.before && statusOf(operation.before) !== operation.status)
+        throw new AppError(
+          "The destination changed. Reload and try again.",
+          409,
+        );
+      const order: string[] = [...m.issue_order];
+      const index = order.indexOf(operation.id);
+      const next =
+        order
+          .slice(index + 1)
+          .find((id) => statusOf(id) === operation.status) ?? null;
+      if (!changedStatus && next === operation.before) break;
+      if (changedStatus) completion(i, operation.status);
+      const remaining = order.filter((id) => id !== operation.id);
+      const destination =
+        operation.before === null
+          ? (() => {
+              const last = remaining.findLastIndex(
+                (id) => statusOf(id) === operation.status,
+              );
+              return last < 0 ? remaining.length : last + 1;
+            })()
+          : remaining.indexOf(operation.before);
+      remaining.splice(destination, 0, operation.id);
+      m.issue_order = remaining;
+      if (changedStatus)
+        m.format_version = Math.max(Number(integer(m.format_version)), 4);
+      break;
+    }
+    case "moveProject":
+      find(r.projects, operation.id);
+      reorder("project_order", operation.id, operation.before);
+      break;
+    case "renameWorkspace":
+      m.name = operation.name;
+      break;
+    case "addMember":
+      throw new AppError(
+        "Membership changes must use the authorized account transaction.",
+      );
+  }
+  restore(workspaceId, r);
+  return r;
+}
+export function equalRecords(a: Records, b: Records) {
+  const encode = (r: Records) =>
+    JSON.stringify(r, (_, v) => (typeof v === "bigint" ? v.toString() : v));
+  return encode(a) === encode(b);
+}

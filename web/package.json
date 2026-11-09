@@ -1,0 +1,42 @@
+{
+  "name": "tackle-web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.9.0"
+  },
+  "scripts": {
+    "dev": "next dev --hostname 127.0.0.1",
+    "build": "next build --webpack",
+    "start": "next start --hostname 127.0.0.1",
+    "typecheck": "tsc --noEmit",
+    "format:check": "prettier --check src test scripts *.ts *.mjs *.json public/sw.js public/offline.html",
+    "test": "tsx --test test/*.test.ts",
+    "test:e2e": "playwright test",
+    "icons": "node scripts/generate-icons.mjs && python3 ../scripts/optimize-icons.py public/icons/icon-192.png public/icons/icon-512.png public/icons/maskable-512.png public/icons/apple-touch-icon.png"
+  },
+  "dependencies": {
+    "@node-rs/argon2": "2.2.2",
+    "@tailwindcss/postcss": "4.3.5",
+    "mongodb": "7.8.0",
+    "next": "16.4.5",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "react-markdown": "10.1.0",
+    "remark-gfm": "4.0.1",
+    "tailwindcss": "4.3.5",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.0",
+    "@types/node": "26.6.6",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "mongodb-memory-server": "11.3.0",
+    "prettier": "3.9.10",
+    "sharp": "0.35.5",
+    "tsx": "4.23.15",
+    "typescript": "7.0.2"
+  }
+}
