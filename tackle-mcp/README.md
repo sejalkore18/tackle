@@ -1,8 +1,8 @@
 # Tackle MCP server
 
 A local TypeScript MCP server that connects Codex or another stdio MCP client to
-MongoDB-backed Tackle workspaces. Look up backlog tickets by project name or key
-across the workspaces linked to your Tackle account.
+MongoDB-backed Tackle workspaces. Find projects and issues, manage tickets,
+and process the AI backlog across the workspaces linked to your account.
 
 ## Set up
 
@@ -21,8 +21,10 @@ Set the following values in the local `.env` file.
 - `TACKLE_MONGODB_URI` is the connection string for Tackle's MongoDB deployment.
   Grant the MongoDB login read access to `tackle_users.user_workspaces` and
   `tackle_users.workspace_lifecycle` for discovery. In the accessible workspace
-  databases, grant read access to `projects` and `pictures` and read and update access to
-  `issues` and `workspace_metadata`.
+  databases, grant read access to `projects`, `pictures`, `issues`, and
+  `workspace_metadata`. Issue edits and AI backlog actions also need update
+  access to `issues` and `workspace_metadata`. Issue creation needs insert
+  access to `issues` and update access to `projects`.
 - `TACKLE_USERNAME` is your exact Tackle sign-in username. It selects your
   workspace memberships. MongoDB authenticates the connection using the URI.
 - `TACKLE_WORKSPACE_ID` is an optional restriction to one workspace. Leave it
@@ -40,6 +42,32 @@ codex mcp list
 
 Open a new Codex session in the project repository. See the
 [official OpenAI documentation for MCP setup](https://learn.chatgpt.com/docs/extend/mcp?surface=cli).
+
+## Manage projects and issues
+
+Install the [tackle-pm skill](skills/tackle-pm/SKILL.md) after building the
+server. Run these commands from the `tackle-mcp` directory.
+
+```sh
+npm run build
+mkdir -p ~/.agents/skills
+cp -R skills/tackle-pm ~/.agents/skills/
+```
+
+In a new Codex session with the Tackle MCP server connected, try
+`$tackle-pm find high-priority issues in Website assigned to AI` or
+`$tackle-pm move WEB-42 to In Review`. The skill can also select automatically
+for Tackle project and issue management requests.
+
+- `search_projects` finds projects and returns workspace IDs and assignee options.
+- `search_issues` lists a project's issues with text and field filters. Pass
+  `nextAfterNumber` as `afterNumber` to continue a search.
+- `get_issue` reads a ticket by its public issue number and returns its
+  internal ID and the current workspace revision.
+- `create_issue` assigns the next project issue number and appends the issue
+  to the workspace's saved order in the same transaction.
+- `update_issue` patches the specified fields, including status, using the
+  revision from `get_issue` to detect intervening changes.
 
 ## Work through a project's AI backlog
 
@@ -62,7 +90,7 @@ Codex submits verified work to **In Review**. When a ticket is blocked, Codex
 appends a blocker note to its description, leaves it **In Progress**, and
 continues with independent tickets.
 
-## MCP tools
+## AI backlog MCP tools
 
 1. Call `list_ai_backlog` with `projectName` or `projectKey`. It lists tickets
    assigned to the built-in `AI` assignee in Backlog, sorted by ticket number.
@@ -84,8 +112,8 @@ continues with independent tickets.
    appends the note to the existing description and keeps the ticket **In Progress**.
 
 The MCP server handles the ticket workflow when called by the client. Tackle
-loads updates on its next account refresh. Each update keeps the saved issue
-order and writes the issue and workspace revision in the same transaction, so a
+loads updates on its next account refresh. Edits preserve the saved issue order and write the issue and workspace
+revision in the same transaction, so a
 stale desktop save triggers Tackle's existing sync conflict handling.
 
 ## Verify

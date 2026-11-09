@@ -1,6 +1,6 @@
 import { McpServer, type CallToolResult } from "@modelcontextprotocol/server";
 import * as z from "zod/v4";
-import { WorkflowError, workspaceIdPattern, type Tackle } from "./tackle.js";
+import { priorities, statuses, WorkflowError, workspaceIdPattern, type Tackle } from "./tackle.js";
 
 const projectKey = z.string().trim().regex(/^[a-zA-Z0-9]{1,8}$/).toUpperCase()
   .describe("Tackle project key, for example WEB.");
@@ -13,13 +13,37 @@ const issueInput = z.object({
   issueId: decimalId.describe("The issueId returned by list_ai_backlog."),
 }).strict();
 
+const workspaceId = z.string().regex(workspaceIdPattern)
+  .describe("Workspace ID from search_projects. Required outside single-workspace mode.").optional();
+const targetProject = z.object({ projectKey, workspaceId }).strict();
+const query = z.string().trim().min(1).max(256).optional();
+const title = z.string().trim().min(1);
+const issueFields = z.object({
+  title,
+  description: z.string().describe("Markdown description."),
+  status: z.enum(statuses),
+  priority: z.enum(priorities),
+  assignee: z.string().describe('Exact assignee value from search_projects. "" clears it.'),
+  label: z.string(),
+  estimate: z.number().int().min(0).max(4294967295),
+  cycle: z.string(),
+  starred: z.boolean(),
+  subtasks: z.array(z.object({ text: title, done: z.boolean() }).strict())
+    .describe("Complete replacement subtask list. An empty list clears it."),
+}).strict();
+const filters = issueFields.pick({
+  status: true, priority: true, assignee: true, label: true, estimate: true, cycle: true, starred: true,
+}).partial().extend({ query });
+const readOnly = { readOnlyHint: true, openWorldHint: false };
+const write = { destructiveHint: false, openWorldHint: false };
+
 async function withToolErrors(run: () => Promise<CallToolResult>): Promise<CallToolResult> {
   try {
     return await run();
   } catch (error) {
     const message = error instanceof WorkflowError
       ? error.message
-      : "Tackle could not confirm the database operation. Check MongoDB connectivity, workspace permissions, and transaction support. Verify the ticket status before retrying.";
+      : "Tackle could not confirm the database operation. Check MongoDB connectivity, workspace permissions, and transaction support. Check the saved state before retrying a write.";
     return { isError: true, content: [{ type: "text" as const, text: message }] };
   }
 }
@@ -33,8 +57,48 @@ function result(run: () => Promise<Record<string, unknown>>) {
 
 export function createServer(tackle: Tackle) {
   const server = new McpServer({ name: "tackle-mcp", version: "0.1.0" }, {
-    instructions: "List AI backlog issues for the project and claim each issue before starting work on it. Submit verified work to In Review. If work or verification is blocked, record the blocker in the description and leave the issue In Progress.",
+    instructions: "Use project and issue management tools for Tackle PM requests. The AI backlog tools support implementing AI-assigned tickets and submitting verified work for review.",
   });
+  server.registerTool("search_projects", {
+    description: "Find accessible Tackle projects by case-insensitive text in the key, name, or description. Returns workspace IDs and valid assignee values.",
+    inputSchema: z.object({ query, workspace: z.string().trim().min(1).optional() }).strict(),
+    annotations: readOnly,
+  }, ({ query, workspace }) => result(() => tackle.searchProjects(query, workspace)));
+
+  server.registerTool("search_issues", {
+    description: "List or search issues in one Tackle project. Filters combine with AND. Text matches the title or description. Results are sorted by issue number.",
+    inputSchema: targetProject.extend({
+      filters: filters.default({}),
+      limit: z.number().int().min(1).max(50).default(20),
+      afterNumber: decimalId.describe("Pass nextAfterNumber from the preceding page with the same filters.").optional(),
+    }),
+    annotations: readOnly,
+  }, ({ projectKey, workspaceId, filters, limit, afterNumber }) => result(() =>
+    tackle.searchIssues(projectKey, workspaceId, filters, limit, afterNumber ? BigInt(afterNumber) : undefined)));
+
+  server.registerTool("get_issue", {
+    description: "Fetch a Tackle issue by its public project key and issue number. Returns the internal issue ID and workspace revision needed for edits.",
+    inputSchema: targetProject.extend({ number: decimalId.describe("Number in the public reference. For WEB-12, pass 12 as a string.") }),
+    annotations: readOnly,
+  }, ({ projectKey, workspaceId, number }) => result(() => tackle.getIssue(projectKey, BigInt(number), workspaceId)));
+
+  server.registerTool("create_issue", {
+    description: "Create an issue in a Tackle project. Defaults to Backlog, Medium priority, and Unassigned. The server allocates its reference.",
+    inputSchema: targetProject.extend({ fields: issueFields.partial().required({ title: true }) }),
+    annotations: write,
+  }, ({ projectKey, workspaceId, fields }) => result(() => tackle.createIssue(projectKey, fields, workspaceId)));
+
+  server.registerTool("update_issue", {
+    description: "Edit selected fields on an existing issue, including moving it to another status. Omitted fields stay as saved.",
+    inputSchema: targetProject.extend({
+      issueId: decimalId.describe("Internal issue ID returned by get_issue."),
+      revision: z.string().nullable().describe("Workspace revision from get_issue. Pass null if that call returned null."),
+      changes: issueFields.partial().refine((changes) => Object.keys(changes).length > 0, "Provide at least one field to update."),
+    }),
+    annotations: write,
+  }, ({ projectKey, workspaceId, issueId, revision, changes }) => result(() =>
+    tackle.updateIssue(projectKey, issueId, revision, changes, workspaceId)));
+
   server.registerTool("list_ai_backlog", {
     description: "Find a project by key or name across accessible Tackle workspaces and list its AI backlog. Use the returned workspace.id and project.key for subsequent calls.",
     inputSchema: z.object({
