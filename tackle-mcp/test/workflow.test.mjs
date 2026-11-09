@@ -23,12 +23,12 @@ async function connect(t, uri, scope) {
   return client;
 }
 
-test("stdio exposes the backlog, claim, image, review, and blocker tools", { timeout: 10_000 }, async (t) => {
+test("stdio exposes the PM and AI backlog tools", { timeout: 10_000 }, async (t) => {
   const client = await connect(t, "mongodb://127.0.0.1:1", new ObjectId().toHexString());
   const { tools } = await client.listTools();
   assert.deepEqual(tools.map(({ name }) => name).sort(), [
-    "claim_ai_issue", "get_ai_issue_image", "list_ai_backlog", "record_ai_issue_blocker",
-    "submit_ai_issue_for_review",
+    "claim_ai_issue", "create_issue", "get_ai_issue_image", "get_issue", "list_ai_backlog",
+    "record_ai_issue_blocker", "search_issues", "search_projects", "submit_ai_issue_for_review", "update_issue",
   ]);
   const invalid = await client.callTool({
     name: "claim_ai_issue",
@@ -215,6 +215,8 @@ test("account mode finds shared workspaces and scopes writes to the selected wor
 
   const client = await connect(t, testUri, { TACKLE_USERNAME: username });
   const call = (name, args) => client.callTool({ name, arguments: args });
+  const projects = await call("search_projects", { query: "WEB" });
+  assert.deepEqual(projects.structuredContent.projects.map(({ workspace }) => workspace.id).sort(), [owned, shared].sort());
   const list = "list_ai_backlog";
   const claim = "claim_ai_issue";
   const firstPage = await call(list, { projectName: "sm-tracker" });
@@ -234,9 +236,118 @@ test("account mode finds shared workspaces and scopes writes to the selected wor
   assert.equal((await call(claim, { ...ticket, workspaceId: shared })).structuredContent.issue.status,
     "InProgress");
   assert.equal((await mongo.db(owned).collection("issues").findOne({ _id: "3" })).status, "Backlog");
+  const target = { projectKey: "WEB", workspaceId: shared };
+  const fetched = (await call("get_issue", { ...target, number: "1" })).structuredContent;
   await mongo.db(shared).collection("workspace_metadata")
     .updateOne({ _id: shared }, { $set: { collaborators: [] } });
+  const edit = await call("update_issue", {
+    ...target, issueId: fetched.issue.issueId, revision: fetched.revision, changes: { status: "Done" },
+  });
+  assert.equal(edit.isError, true);
   const review = await call("submit_ai_issue_for_review", { ...ticket, workspaceId: shared });
   assert.equal(review.isError, true);
   assert.equal((await mongo.db(shared).collection("issues").findOne({ _id: "3" })).status, "InProgress");
+});
+
+test("PM tools search legacy records and atomically create and edit issues", {
+  skip: !testUri && "Set TACKLE_TEST_MONGODB_URI to a disposable replica set.",
+  timeout: 30_000,
+}, async (t) => {
+  const mongo = new MongoClient(testUri, { useBigInt64: true, serverSelectionTimeoutMS: 5_000 });
+  const workspaceId = new ObjectId().toHexString();
+  const db = mongo.db(workspaceId);
+  t.after(async () => {
+    try {
+      await db.dropDatabase();
+    } finally {
+      await mongo.close();
+    }
+  });
+
+  const projectId = 9007199254740993n;
+  const legacyId = String(projectId + 1n);
+  const metadata = db.collection("workspace_metadata");
+  const projects = db.collection("projects");
+  const issues = db.collection("issues");
+  await metadata.insertOne({
+    _id: workspaceId, workspace_id: workspaceId, name: "Personal", local_id: "1",
+    username: "owner", collaborators: ["AI", "reviewer"], format_version: 2n,
+    project_order: [String(projectId)], issue_order: [legacyId],
+  });
+  await projects.insertOne({
+    _id: String(projectId), id: projectId, key: "WEB", name: "Website [EU]", next_issue: 3n,
+    teamspace_id: 1n, description: "", color: 0,
+  });
+  await issues.insertOne({
+    _id: legacyId, id: BigInt(legacyId), project_id: projectId, number: 1n, status: "Todo",
+    title: "Fix [form]", description: "Original **Markdown**", assignee: "AI", label: "Bug",
+    priority: "High", picture_ids: [`${legacyId}:1`],
+  });
+
+  await db.collection("pictures").insertOne({
+    _id: `${legacyId}:1`, id: 1n, issue_id: legacyId,
+    png_base64: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC",
+  });
+
+  const client = await connect(t, testUri, workspaceId);
+  const other = await connect(t, testUri, workspaceId);
+  const call = (name, args, connection = client) => connection.callTool({ name, arguments: args });
+  const target = { workspaceId, projectKey: "WEB" };
+  const found = await call("search_projects", { query: "[eu]", workspace: "personal" });
+  assert.deepEqual(found.structuredContent.projects.map(({ key, assignees }) => [key, assignees]),
+    [["WEB", ["", "AI", "owner", "AI ", "reviewer"]]]);
+  const legacy = await call("search_issues", {
+    ...target, filters: { query: "[form]", status: "Backlog", assignee: "AI", starred: false, estimate: 0, cycle: "" },
+  });
+  assert.deepEqual(legacy.structuredContent.issues.map(({ reference, status }) => [reference, status]), [["WEB-1", "Backlog"]]);
+  const fetch = (number) => call("get_issue", { ...target, number });
+  const before = (await fetch("1")).structuredContent;
+  assert.equal(before.issue.createdAt, null);
+  assert.equal(before.revision, null);
+
+  const rejected = await call("create_issue", { ...target, fields: { title: "Invalid", assignee: "unknown" } });
+  assert.equal(rejected.isError, true);
+  assert.equal((await metadata.findOne({ _id: workspaceId })).next_id, undefined);
+  const created = await Promise.all([
+    call("create_issue", { ...target, fields: { title: "First", status: "Done", estimate: 4294967295, assignee: "AI " } }),
+    call("create_issue", { ...target, fields: { title: "Second" } }, other),
+  ]);
+  assert.ok(created.every((result) => !result.isError), JSON.stringify(created));
+  const saved = created.map((result) => result.structuredContent.issue);
+  assert.deepEqual(saved.map(({ reference }) => reference).sort(), ["WEB-3", "WEB-4"]);
+  assert.equal(saved[0].completedAt, saved[0].createdAt);
+  assert.equal(saved[1].status, "Backlog");
+  assert.equal(saved[1].priority, "Medium");
+  const afterCreate = await metadata.findOne({ _id: workspaceId });
+  assert.equal(afterCreate.next_id, String(projectId + 4n));
+  assert.deepEqual(afterCreate.issue_order, [legacyId, String(projectId + 2n), String(projectId + 3n)]);
+  assert.equal(afterCreate.format_version, 5);
+  assert.equal((await projects.findOne({ key: "WEB" })).next_issue, 5n);
+  assert.equal((await issues.findOne({ _id: saved[0].issueId })).estimate, 4294967295n);
+  const first = (await call("search_issues", { ...target, limit: 2 })).structuredContent;
+  assert.equal(first.issues.length, 2);
+  const next = (await call("search_issues", { ...target, afterNumber: first.nextAfterNumber })).structuredContent;
+  assert.deepEqual(next.issues.map(({ reference }) => reference), ["WEB-4"]);
+
+  const edit = (revision, changes) => call("update_issue", { ...target, issueId: legacyId, revision, changes });
+  assert.equal((await edit(before.revision, { status: "Done" })).isError, true);
+  const current = (await fetch("1")).structuredContent;
+  assert.equal((await edit(current.revision, { status: "Backlog" })).structuredContent.updated, false);
+  const moved = (await edit(current.revision, {
+    status: "Done", priority: "Low", subtasks: [{ text: "Verify", done: true }],
+  })).structuredContent.issue;
+  assert.ok(moved.completedAt > 0);
+  assert.equal(moved.createdAt, null);
+  assert.equal(moved.description, before.issue.description);
+  assert.equal(moved.attachmentCount, 1);
+  const done = (await fetch("1")).structuredContent;
+  const edited = (await edit(done.revision, { label: "" })).structuredContent.issue;
+  assert.equal(edited.completedAt, moved.completedAt);
+  const reopen = (await fetch("1")).structuredContent;
+  assert.equal((await edit(reopen.revision, { status: "InProgress" })).structuredContent.issue.completedAt, null);
+  assert.deepEqual((await metadata.findOne({ _id: workspaceId })).issue_order, afterCreate.issue_order);
+  const stored = await issues.findOne({ _id: legacyId });
+  assert.equal(stored.completed_at, undefined);
+  assert.equal(stored.number, 1n);
+  assert.deepEqual(stored.picture_ids, [`${legacyId}:1`]);
 });
