@@ -1,0 +1,143 @@
+# Tackle web application
+
+Next.js App Router, TypeScript, and Tailwind CSS application for **TAC-11**.
+Route Handlers run in the same Vercel deployment; there is no separate API server.
+
+## Design
+
+- Host the application on Vercel.
+- Match the native application's UI as closely as practical. Use
+  [DESIGN.md](../DESIGN.md), current Rust UI components, and renderer captures as
+  references for branding, themes, typography, colors, spacing, icons, components,
+  and interaction behavior.
+- Adapt navigation, board/list views, and editors for mobile screens while
+  retaining the same visual identity and core workflows.
+- Support use as an installed PWA on iPhone 15, including standalone launch,
+  safe-area handling, touch controls, and layouts that remain usable with the
+  on-screen keyboard open.
+- Define offline behavior and reliable persistence without silently losing drafts
+  or saved changes. Keep authentication and workspace access secure.
+- Preserve the native application and existing saved-data compatibility.
+
+## Develop
+
+Use Node.js 22.9 or newer. From this directory:
+
+```sh
+npm ci
+cp .env.example .env.local
+# Set TACKLE_MONGODB_URI and TACKLE_APP_ORIGIN in .env.local.
+npm run dev
+```
+
+Open <http://127.0.0.1:3000>. Sign in with your existing Tackle username/password,
+or create an account. Only MongoDB-backed workspaces linked to that account appear.
+Native device-only workspaces remain on the Mac; promote them to MongoDB in the
+native application to access them on the web.
+
+Keep connection strings out of source control and `NEXT_PUBLIC_` variables. The
+application never reads native application data, backup folders, or local MongoDB
+configuration files. Development uses exactly the URI you explicitly set.
+
+## Persistence and compatibility
+
+- Use the existing MongoDB Atlas deployment or a replica set. Transactions are
+  required; a standalone `mongod` is insufficient.
+- Native Argon2id password hashes in `tackle_users.user_auth` and memberships in
+  `user_workspaces` are shared. Web sessions and login throttling use separate
+  `web_sessions` and `web_login_limits` collections with TTL indexes. Sessions are
+  random and revocable; only token hashes are stored in MongoDB.
+- The database login needs reads/writes and index creation in those account
+  collections, lifecycle receipt access, and reads/writes in linked workspace
+  databases. Creating workspaces needs collection creation. Credentials stay on
+  the server.
+- Native metadata, IDs, issue numbers, saved order, unknown dates, Markdown, and
+  existing pictures are preserved. Formats 1–5 load; editing richer issue details
+  deliberately upgrades the format to 5, which native supports.
+- Transactions validate records, membership, and revision before saving. Invalid
+  or unsupported data blocks writes. Native permanent-deletion receipts fence
+  writes so stale clients cannot recreate deleted workspaces.
+- Stable issue-draft request IDs prevent duplicate creations after a lost save
+  response. Content-free `web_mutations` receipts retain those IDs in the workspace
+  database. Conflicts preserve the draft, fetch the latest workspace, and require
+  explicit review in the editor before retrying with the new revision.
+
+## Mobile, drafts, and offline behavior
+
+Mobile navigation uses a drawer, the board scrolls within its own region, lists
+hide secondary metadata, and the full-screen editor keeps actions visible while
+its body scrolls. Safe-area padding, dynamic viewport units, and mobile-sized input
+text account for device chrome. Status selection is the touch/keyboard alternative
+to dragging.
+
+The service worker caches **public assets only**. API results, authenticated
+pictures, and workspace records never enter Cache Storage. An offline reload
+shows a reconnect page. An already-open workspace remains in memory and can be
+edited, but saving requires a connection. There is no offline mutation replay.
+
+Issue drafts are saved to browser local storage by account/workspace/issue, with
+one new-issue draft per workspace. Reopen that editor after reconnecting/signing
+in to recover it. Save or Cancel removes the recovery copy. Logout clears visible
+state while retaining account-scoped drafts. Malformed copies are preserved.
+Storage failures appear in the editor; keep it open or copy the draft. Private
+browsing, site-data clearing, or browser eviction can remove browser storage.
+PWA updates wait for an explicit action while no editor is open.
+
+Desktop shortcuts: N/Command-N for new issue, Command-F for search, Command-comma
+for Settings, Command-1/2 for Board/List, Command-Return to save, and Escape to
+cancel a dialog. Control also works for modifier shortcuts.
+
+## Deploy to Vercel
+
+1. Import this repository into Vercel. Set **Root Directory** to `web`, framework
+   to Next.js, and Node.js to 24. `vercel.json` uses `npm ci` and `npm run build`.
+   Webpack is selected explicitly to support restricted local build environments.
+2. Set server-only `TACKLE_MONGODB_URI` to the managed replica-set/Atlas URI and
+   `TACKLE_APP_ORIGIN` to the exact HTTPS origin without a trailing slash, such as
+   `https://your-tackle.vercel.app`. Set the right origin for each deployment
+   environment and configure database network access for the deployment.
+3. Deploy and verify sign-in, workspace load, issue save/reload, and access
+   isolation. No dedicated backend host or local filesystem persistence is needed.
+   Prefer an isolated database for preview deployments.
+4. On iPhone 15, open the URL in Safari, tap **Share → Add to Home Screen**, and
+   launch from the icon. The manifest uses standalone display and bundled icons,
+   including an opaque maskable icon and Apple touch icon.
+
+## Verify
+
+```sh
+npm run typecheck
+npm test
+npm run build
+npx playwright install chromium webkit
+npm run test:e2e
+```
+
+Tests **always start a disposable MongoDB replica set and override inherited URI
+configuration**. They never use the user's application database. MongoDB test
+binaries download to `/tmp/tackle-mongodb-binaries`. Browser tests use an isolated
+fixture account, Chromium desktop, and an iPhone 15 WebKit profile. Captures and
+failure traces are written to ignored `test-results/`.
+
+Run native checks from [AGENTS.md](../AGENTS.md) too. Browser emulation does not
+replace physical iPhone checks for Home Screen installation, keyboard occlusion,
+standalone safe areas, storage eviction, or a deployed PWA update. Verify those
+on the deployed HTTPS app before closing TAC-11.
+
+`npm run icons` regenerates web PWA icons from the editable native mark and runs
+the repository's lossless optimizer. Native artwork remains untouched. Font
+licenses are retained in `public/fonts/`.
+
+## Current platform differences
+
+The web app provides account/workspace creation and switching, project creation
+and editing, board/list/Today views, search and basic filters, issue creation,
+editing, deletion, status/order changes, subtasks, Markdown preview, themes, and
+collaborator invitations. Existing native pictures can be viewed/downloaded at
+full resolution and survive edits.
+
+Native controls, device-local storage/backups, project copying, project/workspace
+deletion, collaborator removal, advanced date/column filters, and new picture
+uploads are not exposed by this initial web implementation. Use native Tackle for
+those flows. The browser does not expose a partial deletion flow that bypasses
+native workspace/project deletion safety rules.

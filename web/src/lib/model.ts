@@ -1,0 +1,168 @@
+import { z } from "zod";
+
+export const statuses = ["Backlog", "InProgress", "InReview", "Done"] as const;
+export const priorities = ["Urgent", "High", "Medium", "Low", "None"] as const;
+export type Status = (typeof statuses)[number];
+export const statusLabels: Record<Status, string> = {
+  Backlog: "Backlog",
+  InProgress: "In progress",
+  InReview: "In review",
+  Done: "Done",
+};
+export const colors = [
+  "#818cf8",
+  "#2dd49b",
+  "#fbbf24",
+  "#22d3ee",
+  "#fb7185",
+  "#c4c5cf",
+];
+export const recordId = z
+  .string()
+  .regex(/^[1-9][0-9]{0,18}$/)
+  .refine(
+    (v) => BigInt(v) <= 9223372036854775807n,
+    "Record ID is out of range.",
+  );
+export const workspaceId = z.string().regex(/^[a-f0-9]{24}$/);
+const title = z.string().trim().min(1, "Enter a title.").max(4000);
+export const issueInput = z
+  .object({
+    id: recordId.optional(),
+    projectId: recordId,
+    title,
+    description: z.string().max(1_000_000),
+    status: z.enum(statuses),
+    priority: z.enum(priorities),
+    assignee: z.string().max(256),
+    label: z.string().max(256),
+    estimate: z.number().int().min(0).max(4294967295),
+    cycle: z.string().max(1000),
+    starred: z.boolean(),
+    subtasks: z
+      .array(
+        z
+          .object({
+            text: z.string().trim().min(1).max(4000),
+            done: z.boolean(),
+          })
+          .strict(),
+      )
+      .max(1000),
+  })
+  .strict();
+export type IssueInput = z.infer<typeof issueInput>;
+export interface Picture {
+  id: string;
+  width: number;
+  height: number;
+}
+export interface Issue extends IssueInput {
+  id: string;
+  number: string;
+  createdAt: number | null;
+  completedAt: number | null;
+  pictures: Picture[];
+}
+export const projectInput = z
+  .object({
+    id: recordId.optional(),
+    name: title,
+    key: z
+      .string()
+      .trim()
+      .toUpperCase()
+      .regex(/^[A-Z0-9]{1,8}$/, "Use 1–8 letters or numbers."),
+    description: z.string().max(100_000),
+    color: z.number().int().min(0).max(5),
+  })
+  .strict();
+export type ProjectInput = z.infer<typeof projectInput>;
+export interface Project extends ProjectInput {
+  id: string;
+  nextIssue: string;
+}
+export interface WorkspaceSummary {
+  id: string;
+  name: string;
+}
+export interface Workspace extends WorkspaceSummary {
+  revision: string | null;
+  owner: string;
+  members: string[];
+  projects: Project[];
+  issues: Issue[];
+}
+export const mutation = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("saveIssue"), issue: issueInput }).strict(),
+  z.object({ type: z.literal("deleteIssue"), id: recordId }).strict(),
+  z.object({ type: z.literal("saveProject"), project: projectInput }).strict(),
+  z
+    .object({
+      type: z.literal("moveIssue"),
+      id: recordId,
+      status: z.enum(statuses),
+      before: recordId.nullable(),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("moveProject"),
+      id: recordId,
+      before: recordId.nullable(),
+    })
+    .strict(),
+  z.object({ type: z.literal("renameWorkspace"), name: title }).strict(),
+  z
+    .object({
+      type: z.literal("addMember"),
+      username: z.string().trim().min(1).max(256),
+    })
+    .strict(),
+]);
+export type Mutation = z.infer<typeof mutation>;
+export const mutationRequest = z
+  .object({
+    revision: z.string().nullable(),
+    operation: mutation,
+    requestId: z.string().uuid(),
+  })
+  .strict();
+export const memberAssignee = (name: string) => (name === "AI" ? "AI " : name);
+export const assigneeLabel = (value: string) =>
+  value === "AI " ? "AI (member)" : value || "Unassigned";
+export const labelColor = (value: string) =>
+  ({
+    Design: colors[4],
+    Bug: colors[4],
+    Feature: "var(--accent)",
+    Improvement: colors[3],
+    Docs: colors[2],
+  })[value] ?? "var(--muted)";
+export function inToday(issue: Issue, now = new Date()) {
+  return (
+    issue.status === "InProgress" ||
+    issue.status === "InReview" ||
+    (issue.status === "Done" &&
+      issue.completedAt !== null &&
+      new Date(issue.completedAt * 1000).toDateString() === now.toDateString())
+  );
+}
+export function blankIssue(
+  projectId: string,
+  status: Status = "Backlog",
+): IssueInput {
+  return {
+    projectId,
+    title: "",
+    description: "",
+    status,
+    priority: "Medium",
+    assignee: "",
+    label: "",
+    estimate: 0,
+    cycle: "",
+    starred: false,
+    subtasks: [],
+  };
+}

@@ -721,3 +721,24 @@ when relevant. Native header changes additionally require
 Run the code checks in [AGENTS.md](AGENTS.md) for implementation changes, and keep
 checked-in reference previews unchanged for behavior-preserving cleanup unless
 there is an intentional visual update.
+
+## 11. Web and mobile application
+
+The Next.js application in `web/` follows the same palette, bundled typography,
+branding, semantic colors, surface treatments, and draft/Save/Cancel hierarchy.
+Its CSS variables map to `Palette` roles; Dark and Light retain their existing
+blue-black appearance. Keep mobile adaptations within this visual language.
+
+On narrow screens, navigation uses a dismissible drawer, touch controls have
+larger hit regions, and board columns scroll horizontally inside the board.
+Issue editors become full-screen with a scrollable body and persistent actions;
+safe-area padding and dynamic viewport height account for browser/device chrome.
+Status selection provides a touch/keyboard alternative to dragging. Preserve
+content size and hide secondary metadata before shrinking issue titles.
+
+Connectivity, failed saves, and revision conflicts stay visible without discarding
+an editor. A pending PWA update waits until the user finishes editing and
+explicitly activates it. Do not put private workspace data in service-worker caches.
+
+See [web/README.md](web/README.md) for platform differences, browser verification,
+and the physical iPhone/installed-PWA checks required before release.

@@ -1,0 +1,184 @@
+"use client";
+import { useState } from "react";
+import {
+  assigneeLabel,
+  labelColor,
+  statusLabels,
+  statuses,
+  type Issue,
+  type Project,
+  type Status,
+} from "../lib/model";
+import { Icon, PriorityIcon, StatusIcon } from "./icons";
+export function Avatar({ name }: { name: string }) {
+  return (
+    <span
+      className={`avatar ${name ? "" : "unassigned"}`}
+      title={assigneeLabel(name)}
+    >
+      {name ? name[0].toUpperCase() : <Icon name="person" size={12} />}
+    </span>
+  );
+}
+export function IssueViews({
+  issues,
+  projects,
+  view,
+  busy,
+  onOpen,
+  onAdd,
+  onMove,
+}: {
+  issues: Issue[];
+  projects: Project[];
+  view: "board" | "list";
+  busy: boolean;
+  onOpen: (issue: Issue) => void;
+  onAdd: (status: Status) => void;
+  onMove: (id: string, status: Status, before: string | null) => void;
+}) {
+  const [drag, setDrag] = useState<string | null>(null),
+    [over, setOver] = useState<string | null>(null);
+  return (
+    <div className={view === "board" ? "board" : "issue-groups"}>
+      {statuses.map((status) => {
+        const group = issues.filter((i) => i.status === status);
+        return (
+          <section
+            key={status}
+            className={`${view === "board" ? "board-column" : "issue-group"} ${over === status ? "drag-over" : ""}`}
+            onDragOver={(e) => {
+              if (drag && !busy) {
+                e.preventDefault();
+                setOver(status);
+              }
+            }}
+            onDragLeave={(e) => {
+              if (!e.currentTarget.contains(e.relatedTarget as Node))
+                setOver(null);
+            }}
+            onDrop={(e) => {
+              e.preventDefault();
+              if (drag && !busy) {
+                onMove(drag, status, null);
+                setDrag(null);
+                setOver(null);
+              }
+            }}
+          >
+            <div className={`column-accent status-${status}`} />
+            <header className="group-heading">
+              <StatusIcon status={status} />
+              <h2>{statusLabels[status]}</h2>
+              <span className="count mono">{group.length}</span>
+              <button
+                className="icon-button"
+                aria-label={`New issue in ${statusLabels[status]}`}
+                onClick={() => onAdd(status)}
+                disabled={busy}
+              >
+                <Icon name="plus" />
+              </button>
+            </header>
+            <div className="group-issues">
+              {group.map((issue) => {
+                const project = projects.find((p) => p.id === issue.projectId),
+                  done = issue.subtasks.filter((t) => t.done).length;
+                return (
+                  <button
+                    key={issue.id}
+                    className={`${view === "board" ? "issue-card" : "issue-row"} ${drag === issue.id ? "dragging" : ""}`}
+                    draggable={!busy}
+                    onDragStart={(e) => {
+                      setDrag(issue.id);
+                      e.dataTransfer.effectAllowed = "move";
+                      e.dataTransfer.setData("text/plain", issue.id);
+                    }}
+                    onDragEnd={() => {
+                      setDrag(null);
+                      setOver(null);
+                    }}
+                    onDrop={(e) => {
+                      if (drag && !busy) {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        onMove(drag, status, issue.id);
+                        setDrag(null);
+                        setOver(null);
+                      }
+                    }}
+                    onClick={() => onOpen(issue)}
+                  >
+                    <span className="card-top">
+                      <StatusIcon status={status} />
+                      <span className="issue-reference mono">
+                        {project?.key}-{issue.number}
+                      </span>
+                      {issue.starred && (
+                        <Icon name="star" size={12} className="starred" />
+                      )}
+                      <span className="card-priority">
+                        <PriorityIcon priority={issue.priority} />
+                      </span>
+                    </span>
+                    <span className="card-title">{issue.title}</span>
+                    {view === "board" &&
+                      (issue.subtasks.length ? (
+                        <span className="subtask-progress">
+                          <StatusIcon status="InReview" />
+                          <span className="mono">
+                            {done}/{issue.subtasks.length} subtasks
+                          </span>
+                          <span className="mini-track">
+                            <span
+                              style={{
+                                width: `${(done / issue.subtasks.length) * 100}%`,
+                              }}
+                            />
+                          </span>
+                        </span>
+                      ) : (
+                        issue.description && (
+                          <span className="card-description">
+                            {issue.description.replace(/[#*_`]/g, "")}
+                          </span>
+                        )
+                      ))}
+                    <span className="card-footer">
+                      {issue.label && (
+                        <span
+                          className="label-chip"
+                          style={{
+                            color: labelColor(issue.label),
+                            borderColor: `color-mix(in srgb, ${labelColor(issue.label)} 25%, transparent)`,
+                            background: `color-mix(in srgb, ${labelColor(issue.label)} 9%, var(--card))`,
+                          }}
+                        >
+                          <span className="label-dot" />
+                          {issue.label}
+                        </span>
+                      )}
+                      {issue.estimate > 0 && (
+                        <span className="estimate mono">
+                          {issue.estimate} pts
+                        </span>
+                      )}
+                      <Avatar name={issue.assignee} />
+                    </span>
+                  </button>
+                );
+              })}
+              <button
+                className="add-in-column"
+                onClick={() => onAdd(status)}
+                disabled={busy}
+              >
+                <Icon name="plus" size={12} /> New issue
+              </button>
+            </div>
+          </section>
+        );
+      })}
+    </div>
+  );
+}

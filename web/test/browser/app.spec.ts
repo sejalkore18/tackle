@@ -1,0 +1,350 @@
+import { test, expect, type Page } from "@playwright/test";
+async function signIn(page: Page) {
+  await page.goto("/");
+  await page
+    .getByLabel("Username", { exact: true })
+    .fill(
+      test.info().project.name === "iphone" ? "test-user-mobile" : "test-user",
+    );
+  await page.getByLabel("Password", { exact: true }).fill("test-password-only");
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(
+    page.getByRole("button", { name: /Explore keyboard-first/ }),
+  ).toBeVisible();
+}
+async function navigate(page: Page, name: string) {
+  const toggle = page.getByRole("button", { name: "Open navigation" });
+  if (await toggle.isVisible()) await toggle.click();
+  await page.getByRole("button", { name, exact: true }).click();
+}
+test("native-style views and themes fit desktop and mobile widths", async ({
+  page,
+}, info) => {
+  await signIn(page);
+  await expect(page.locator("html")).toHaveJSProperty(
+    "scrollWidth",
+    await page.locator("html").evaluate((el) => el.clientWidth),
+  );
+  await page.screenshot({
+    path: `test-results/${info.project.name}-board.png`,
+  });
+  await page.getByRole("button", { name: "List", exact: true }).click();
+  await page.screenshot({ path: `test-results/${info.project.name}-list.png` });
+  await navigate(page, "Projects");
+  await expect(
+    page.getByRole("heading", { name: "Projects", exact: true, level: 1 }),
+  ).toBeVisible();
+  await page.screenshot({
+    path: `test-results/${info.project.name}-projects.png`,
+  });
+  await navigate(page, "Settings");
+  await page.screenshot({
+    path: `test-results/${info.project.name}-settings-dark.png`,
+  });
+  await page.getByRole("button", { name: "Light", exact: true }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+  await page.screenshot({
+    path: `test-results/${info.project.name}-settings-light.png`,
+  });
+  await navigate(page, "Projects");
+  await page.screenshot({
+    path: `test-results/${info.project.name}-projects-light.png`,
+  });
+  await page.getByRole("button", { name: /^Platform PLT/ }).click();
+  await page.getByRole("button", { name: "Board", exact: true }).click();
+  await page.screenshot({
+    path: `test-results/${info.project.name}-board-light.png`,
+  });
+  await page.getByRole("button", { name: "List", exact: true }).click();
+  await page.screenshot({
+    path: `test-results/${info.project.name}-list-light.png`,
+  });
+  await page.getByRole("button", { name: /Explore keyboard-first/ }).click();
+  await expect(page.getByLabel("Issue title", { exact: true })).toBeFocused();
+  await page.screenshot({
+    path: `test-results/${info.project.name}-issue-light.png`,
+  });
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  await page.keyboard.press("Control+1");
+  await expect(
+    page.getByRole("button", { name: "Board", exact: true }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await page.keyboard.press("Control+2");
+  await expect(
+    page.getByRole("button", { name: "List", exact: true }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await page.keyboard.press("Control+f");
+  await expect(
+    page.getByRole("textbox", { name: "Search issues", exact: true }),
+  ).toBeFocused();
+  await page
+    .getByRole("textbox", { name: "Search issues", exact: true })
+    .press("n");
+  await expect(page.getByRole("dialog")).not.toBeVisible();
+  await page
+    .getByRole("textbox", { name: "Search issues", exact: true })
+    .fill("");
+  await page.keyboard.press("Control+n");
+  await expect(page.getByLabel("Issue title", { exact: true })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).not.toBeVisible();
+  await page.reload();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+});
+test("issue drafts cancel locally, persist across reload, and save the original issue", async ({
+  page,
+}, info) => {
+  await signIn(page);
+  await page.getByRole("button", { name: /Explore keyboard-first/ }).click();
+  await page.getByLabel("Issue title", { exact: true }).fill("Cancelled title");
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(
+    page.getByRole("button", { name: /Explore keyboard-first/ }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: /Explore keyboard-first/ }).click();
+  await page
+    .getByLabel("Description", { exact: true })
+    .fill("# Mobile draft\n\n**Kept safely**");
+  await page.screenshot({
+    path: `test-results/${info.project.name}-issue.png`,
+  });
+  await page.reload();
+  await page.getByRole("button", { name: /Explore keyboard-first/ }).click();
+  await expect(page.getByLabel("Description", { exact: true })).toHaveValue(
+    "# Mobile draft\n\n**Kept safely**",
+  );
+  await page.getByLabel("Status", { exact: true }).selectOption("InReview");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByRole("dialog")).not.toBeVisible();
+  await page.getByRole("button", { name: /Explore keyboard-first/ }).click();
+  await expect(page.getByLabel("Status", { exact: true })).toHaveValue(
+    "InReview",
+  );
+  await expect(page.getByRole("dialog")).toHaveAccessibleName("PLT-1");
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+});
+test("offline and failed saves keep drafts; retries create one issue", async ({
+  page,
+  context,
+}) => {
+  await signIn(page);
+  await page
+    .getByRole("button", { name: "New issue in Backlog", exact: true })
+    .click();
+  const title = `Mobile capture ${Date.now()}`;
+  await page.getByLabel("Issue title", { exact: true }).fill(title);
+  await context.setOffline(true);
+  await page.getByRole("button", { name: "Create issue", exact: true }).click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await expect(page.getByRole("dialog").getByRole("alert")).toContainText(
+    "offline",
+  );
+  await context.setOffline(false);
+  await page.getByRole("button", { name: "Create issue", exact: true }).click();
+  await expect(page.getByRole("dialog")).not.toBeVisible();
+  await page.reload();
+  await expect(
+    page
+      .getByRole("button")
+      .filter({ has: page.locator(".card-title", { hasText: title }) }),
+  ).toHaveCount(1);
+});
+test("mobile landscape and short keyboard-like viewports keep save actions reachable", async ({
+  page,
+}, info) => {
+  await signIn(page);
+  await page.setViewportSize({
+    width: info.project.name === "iphone" ? 852 : 1024,
+    height: 393,
+  });
+  await page
+    .getByRole("button", { name: "New issue in Backlog", exact: true })
+    .click();
+  await page.getByLabel("Description", { exact: true }).focus();
+  const save = page.getByRole("button", { name: "Create issue", exact: true });
+  await expect(save).toBeInViewport();
+  await expect(page.locator("html")).toHaveJSProperty(
+    "scrollWidth",
+    await page.locator("html").evaluate((el) => el.clientWidth),
+  );
+  await page.screenshot({
+    path: `test-results/${info.project.name}-landscape-editor.png`,
+  });
+});
+
+test("revision conflicts keep the draft until the user reviews the current version", async ({
+  page,
+}) => {
+  await signIn(page);
+  await page.getByRole("button", { name: /Explore keyboard-first/ }).click();
+  await page
+    .getByLabel("Description", { exact: true })
+    .fill("Draft preserved through a conflict");
+  const path = "/api/workspaces/0123456789abcdef01234567";
+  const snapshot = await (await page.request.get(path)).json();
+  const changed = await page.request.post(path, {
+    headers: { origin: "http://127.0.0.1:3100" },
+    data: {
+      revision: snapshot.revision,
+      operation: { type: "renameWorkspace", name: "Studio" },
+      requestId: crypto.randomUUID(),
+    },
+  });
+  expect(changed.ok()).toBeTruthy();
+  // A real mutation advances the revision even if a prior test used this name.
+  const latest = await changed.json();
+  await page.request.post(path, {
+    headers: { origin: "http://127.0.0.1:3100" },
+    data: {
+      revision: latest.revision,
+      operation: { type: "renameWorkspace", name: "Studio updated" },
+      requestId: crypto.randomUUID(),
+    },
+  });
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(
+    page.getByText("This workspace changed on another device.", {
+      exact: true,
+    }),
+  ).toBeVisible();
+  await expect(page.getByLabel("Description", { exact: true })).toHaveValue(
+    "Draft preserved through a conflict",
+  );
+  await expect(
+    page.getByRole("button", { name: "Save", exact: true }),
+  ).toBeDisabled();
+  await page
+    .getByRole("button", {
+      name: "I reviewed it · Use latest revision",
+      exact: true,
+    })
+    .click();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByRole("dialog")).not.toBeVisible();
+});
+
+test("PWA caches only public assets and serves an offline landing page", async ({
+  page,
+  context,
+}) => {
+  await signIn(page);
+  const manifest = await (
+    await page.request.get("/manifest.webmanifest")
+  ).json();
+  expect(manifest.display).toBe("standalone");
+  expect(
+    manifest.icons.some((i: { purpose: string }) => i.purpose === "maskable"),
+  ).toBeTruthy();
+  await page.evaluate(async () => {
+    await navigator.serviceWorker.ready;
+  });
+  await page.reload();
+  await expect(
+    page.getByRole("button", { name: /Explore keyboard-first/ }),
+  ).toBeVisible();
+  const privateResponse = await page.request.get("/api/workspaces");
+  expect(privateResponse.headers()["cache-control"]).toContain("no-store");
+  const cached = await page.evaluate(async () => {
+    const names = await caches.keys();
+    const urls: string[] = [];
+    for (const name of names)
+      for (const request of await (await caches.open(name)).keys())
+        urls.push(new URL(request.url).pathname);
+    return urls;
+  });
+  expect(cached).toContain("/offline.html");
+  expect(cached.some((url) => url.startsWith("/api/"))).toBeFalsy();
+  await context.setOffline(true);
+  await page.reload();
+  await expect(
+    page.getByRole("heading", { name: "You’re offline" }),
+  ).toBeVisible();
+  await context.setOffline(false);
+  await page.getByRole("link", { name: "Try again" }).click();
+  await expect(
+    page.getByRole("button", { name: /Explore keyboard-first/ }),
+  ).toBeVisible();
+});
+
+test.describe("saved-data failure", () => {
+  test.use({ serviceWorkers: "block" });
+  test("invalid persisted data leaves the editor read-only and preserves its draft", async ({
+    page,
+  }) => {
+    await signIn(page);
+    await page.getByRole("button", { name: /Explore keyboard-first/ }).click();
+    await page
+      .getByLabel("Description", { exact: true })
+      .fill("Preserved while read-only");
+    await page.route("**/api/workspaces/0123456789abcdef01234567", (route) =>
+      route.request().method() === "POST"
+        ? route.fulfill({
+            status: 422,
+            contentType: "application/json",
+            body: JSON.stringify({
+              error: "Invalid saved data. Nothing was changed.",
+            }),
+          })
+        : route.continue(),
+    );
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(
+      page.getByRole("button", { name: "Save", exact: true }),
+    ).toBeDisabled();
+    await expect(
+      page.getByRole("button", { name: "Delete issue", exact: true }),
+    ).toBeDisabled();
+    await expect(page.getByLabel("Description", { exact: true })).toHaveValue(
+      "Preserved while read-only",
+    );
+  });
+});
+
+test("workspace and project creation persist through reload", async ({
+  page,
+}, info) => {
+  await signIn(page);
+  const toggle = page.getByRole("button", { name: "Open navigation" });
+  if (await toggle.isVisible()) await toggle.click();
+  await page
+    .getByRole("button", { name: "Create workspace", exact: true })
+    .click();
+  await page
+    .getByRole("dialog")
+    .getByLabel("Name", { exact: true })
+    .fill(`Web verification ${info.project.name}`);
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Create workspace", exact: true })
+    .click();
+  await expect(page.getByRole("dialog")).not.toBeVisible();
+  // Close the mobile drawer after the create flow if it is still open.
+  const close = page.getByRole("button", {
+    name: "Close navigation",
+    exact: true,
+  });
+  if (await close.count()) await close.last().click();
+  await page.getByRole("button", { name: "New project", exact: true }).click();
+  await page
+    .getByRole("dialog")
+    .getByLabel("Name", { exact: true })
+    .fill("Mobile project");
+  await page.getByLabel("Issue prefix", { exact: true }).fill("MOB");
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Create project", exact: true })
+    .click();
+  await expect(page.getByRole("dialog")).not.toBeVisible();
+  await page.reload();
+  // Explicitly select the newly created workspace after refresh.
+  await expect(page.locator(".app-shell")).toBeVisible();
+  if (await toggle.isVisible()) await toggle.click();
+  await page
+    .getByLabel("Workspace", { exact: true })
+    .selectOption({ label: `Web verification ${info.project.name}` });
+  if (await close.count()) await close.last().click();
+  await navigate(page, "Projects");
+  await expect(
+    page.getByRole("button", { name: /Mobile project MOB/ }),
+  ).toBeVisible();
+});
