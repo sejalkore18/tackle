@@ -104,7 +104,7 @@ fn show_with(
         });
     let (label, color) = match feedback.as_ref().map(|feedback| &feedback.result) {
         Some(Ok(())) => ("Prompt copied", colors.categories[1]),
-        Some(Err(_)) => ("Copy failed · Retry", ui.visuals().error_fg_color),
+        Some(Err(_)) => ("Retry copy", colors.danger),
         None => ("Copy agent prompt", colors.muted),
     };
     let (_, rect) = ui.allocate_space(Vec2::new(145.0, 32.0));
@@ -146,7 +146,18 @@ fn show_with(
         },
     );
     response.widget_info(|| {
-        egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Copy agent prompt")
+        egui::WidgetInfo::labeled(
+            egui::WidgetType::Button,
+            true,
+            if feedback
+                .as_ref()
+                .is_some_and(|feedback| feedback.result.is_err())
+            {
+                "Couldn’t copy prompt. Activate to retry."
+            } else {
+                "Copy agent prompt"
+            },
+        )
     });
     let tooltip = feedback.as_ref().and_then(|feedback| feedback.result.as_ref().err()).map_or(
         "Copy the current draft as a prompt for your AI agent. Includes the description, subtasks, priority, estimate, and issue context. Images must be attached separately. This does not save the issue.",

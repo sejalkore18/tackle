@@ -87,14 +87,7 @@ pub fn show(
                     .color(colors.muted),
             );
         } else {
-            ui.add(
-                egui::Label::new(
-                    RichText::new(error)
-                        .size(10.5)
-                        .color(ui.visuals().error_fg_color),
-                )
-                .wrap(),
-            );
+            super::feedback::error(ui, "teamspace_error", "Couldn’t create workspace", error);
         }
         ui.add_space(13.0);
         ui.label(RichText::new("Storage").size(11.0));

@@ -35,6 +35,7 @@ fn fixture(name: &str) -> (Tackle, egui::Context, std::path::PathBuf) {
         error: String::new(),
         focus_search: false,
         focus_dialog: false,
+        dialog_base: None,
         dialog_return_focus: None,
         board_state: board::State::default(),
         picture_editor: description_images::Editor::default(),
@@ -1583,7 +1584,7 @@ fn description_pictures_wrap_and_close_button_removes_only_the_draft_picture() {
     let (mut app, ctx, dir) = fixture("picture_wrap");
     let mut draft = app.state.issues[0].clone();
     draft.description.clear();
-    for _ in 0..4 {
+    for _ in 0..5 {
         draft.pictures.push(
             tackle::pictures::Picture::from_rgba(2, 1, &[255, 0, 0, 255, 0, 255, 0, 255]).unwrap(),
         );
@@ -1607,8 +1608,11 @@ fn description_pictures_wrap_and_close_button_removes_only_the_draft_picture() {
         .collect();
     assert!((rects[0].top() - rects[1].top()).abs() < 1.0);
     assert!(rects[1].left() > rects[0].right());
-    assert!(rects[3].top() > rects[0].bottom());
-    assert!((rects[3].left() - rects[0].left()).abs() < 1.0);
+    let wrapped = rects
+        .iter()
+        .find(|rect| rect.top() > rects[0].bottom())
+        .expect("Pictures should wrap onto a second row");
+    assert!((wrapped.left() - rects[0].left()).abs() < 1.0);
     let remove = ctx
         .read_response(Id::new(("remove_issue_picture", &ids[0])))
         .unwrap()
@@ -1642,7 +1646,7 @@ fn description_pictures_wrap_and_close_button_removes_only_the_draft_picture() {
     assert!(app.dialog.is_none(), "{}", app.dialog_error);
     assert_eq!(
         app.repo.load().unwrap().unwrap().issues[0].pictures.len(),
-        3
+        ids.len() - 1
     );
     std::fs::remove_dir_all(dir).unwrap();
 }
@@ -2092,6 +2096,8 @@ fn remembered_account_purges_pending_deleted_workspace_and_backups_without_netwo
             id_map: Default::default(),
             remote_next_id: loaded.state.next_id,
             remote_revision: None,
+            base: None,
+            conflicts: vec![],
             revision: 0,
         }])
         .unwrap();
@@ -4880,5 +4886,331 @@ fn cloud_to_local_requires_owner_and_confirmation_and_cancel_keeps_mongo() {
     assert_eq!(app.workspace_accounts.storage(id), Storage::Local);
     assert!(app.dialog.is_none());
     assert_eq!(std::fs::read(&app.repo.path).unwrap(), original);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn agent_sync_during_active_issue_draft_merges_fields_without_clobbering_unsaved_text() {
+    let (mut app, ctx, dir) = fixture("agent_during_draft");
+    app.workspace_accounts
+        .prepare(&app.repo, app.teamspace, "alice", Storage::Mongo)
+        .unwrap();
+    for _ in 0..2 {
+        app.workspace_accounts
+            .update(&app.repo, &mut app.state, Some("alice"), &ctx);
+    }
+    let original = app.state.issues[0].clone();
+    app.show_dialog(Dialog::Issue {
+        draft: original.clone(),
+        is_new: false,
+        confirm_delete: false,
+    });
+    if let Some(Dialog::Issue { draft, .. }) = &mut app.dialog {
+        draft.title = "Unsaved local title".into();
+    }
+    let mut remote = app.state.clone();
+    remote.issues[0].description = "Agent changed description".into();
+    app.workspace_accounts.receive_remote(&app.state, remote);
+    frame(&mut app, &ctx, vec![]);
+    assert!(
+        matches!(&app.dialog, Some(Dialog::Issue { draft, .. }) if draft.title == "Unsaved local title" && draft.description == original.description)
+    );
+    assert_eq!(app.state.issues[0].description, "Agent changed description");
+    press(&mut app, &ctx, egui::Key::Enter, egui::Modifiers::COMMAND);
+    assert!(app.dialog.is_none(), "{}", app.dialog_error);
+    assert_eq!(app.state.issues[0].id, original.id);
+    assert_eq!(app.state.issues[0].title, "Unsaved local title");
+    assert_eq!(app.state.issues[0].description, "Agent changed description");
+    assert_eq!(
+        app.repo.load().unwrap().unwrap().issues[0],
+        app.state.issues[0]
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn concurrent_same_field_issue_draft_reports_conflict_and_keeps_draft_and_saved_data() {
+    let (mut app, ctx, dir) = fixture("issue_draft_conflict");
+    app.show_dialog(Dialog::Issue {
+        draft: app.state.issues[0].clone(),
+        is_new: false,
+        confirm_delete: false,
+    });
+    if let Some(Dialog::Issue { draft, .. }) = &mut app.dialog {
+        draft.title = "My title".into();
+    }
+    app.commit(|state| {
+        state.issues[0].title = "Agent title".into();
+        Ok(())
+    })
+    .unwrap();
+    let disk = std::fs::read(&app.repo.path).unwrap();
+    press(&mut app, &ctx, egui::Key::Enter, egui::Modifiers::COMMAND);
+    assert!(app.dialog_error.contains("409 Conflict"));
+    assert!(app.dialog_error.contains("Agent title"));
+    assert!(matches!(&app.dialog, Some(Dialog::Issue { draft, .. }) if draft.title == "My title"));
+    assert_eq!(app.state.issues[0].title, "Agent title");
+    assert_eq!(std::fs::read(&app.repo.path).unwrap(), disk);
+    // A fresh edit after the review must conflict again, rather than treating the
+    // second Save as unconditional last-write-wins.
+    app.commit(|state| {
+        state.issues[0].title = "Second agent title".into();
+        state.issues[0].description = "Independent remote change".into();
+        Ok(())
+    })
+    .unwrap();
+    press(&mut app, &ctx, egui::Key::Enter, egui::Modifiers::COMMAND);
+    assert!(app.dialog_error.contains("Second agent title"));
+    assert_eq!(app.state.issues[0].title, "Second agent title");
+    if let Some(Dialog::Issue { draft, .. }) = &mut app.dialog {
+        draft.title = "Reviewed merged title".into();
+    }
+    press(&mut app, &ctx, egui::Key::Enter, egui::Modifiers::COMMAND);
+    assert!(app.dialog.is_none(), "{}", app.dialog_error);
+    assert_eq!(app.state.issues[0].title, "Reviewed merged title");
+    assert_eq!(app.state.issues[0].description, "Independent remote change");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn project_drafts_merge_independent_fields_and_reject_conflicting_fields() {
+    let (mut app, ctx, dir) = fixture("project_draft_conflict");
+    let id = app.state.projects[0].id;
+    app.edit_project(id);
+    if let Some(Dialog::EditProject { name, .. }) = &mut app.dialog {
+        *name = "Local project name".into();
+    }
+    app.commit(|state| {
+        state.projects[0].description = "Remote project description".into();
+        Ok(())
+    })
+    .unwrap();
+    press(&mut app, &ctx, egui::Key::Enter, egui::Modifiers::COMMAND);
+    assert!(app.dialog.is_none(), "{}", app.dialog_error);
+    assert_eq!(app.state.projects[0].name, "Local project name");
+    assert_eq!(
+        app.state.projects[0].description,
+        "Remote project description"
+    );
+    app.edit_project(id);
+    if let Some(Dialog::EditProject { description, .. }) = &mut app.dialog {
+        *description = "Local description".into();
+    }
+    app.commit(|state| {
+        state.projects[0].description = "New remote description".into();
+        Ok(())
+    })
+    .unwrap();
+    let disk = std::fs::read(&app.repo.path).unwrap();
+    press(&mut app, &ctx, egui::Key::Enter, egui::Modifiers::COMMAND);
+    assert!(app.dialog_error.contains("409 Conflict"));
+    assert!(app.dialog_error.contains("New remote description"));
+    assert!(
+        matches!(&app.dialog, Some(Dialog::EditProject { description, .. }) if description == "Local description")
+    );
+    assert_eq!(std::fs::read(&app.repo.path).unwrap(), disk);
+    if let Some(Dialog::EditProject { description, .. }) = &mut app.dialog {
+        *description = "Reviewed merged description".into();
+    }
+    press(&mut app, &ctx, egui::Key::Enter, egui::Modifiers::COMMAND);
+    assert!(app.dialog.is_none(), "{}", app.dialog_error);
+    assert_eq!(
+        app.state.projects[0].description,
+        "Reviewed merged description"
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn conflict_banner_requires_explicit_retry_and_preserves_local_choices() {
+    let (mut app, ctx, dir) = fixture("conflict_banner_retry");
+    app.auth.username = Some("alice".into());
+    app.workspace_accounts
+        .prepare(&app.repo, app.teamspace, "alice", Storage::Mongo)
+        .unwrap();
+    for _ in 0..2 {
+        app.workspace_accounts
+            .update(&app.repo, &mut app.state, Some("alice"), &ctx);
+    }
+    let mut remote = app.state.clone();
+    app.commit(|state| {
+        state.issues[0].title = "My local choice".into();
+        Ok(())
+    })
+    .unwrap();
+    remote.issues[0].title = "Agent's choice".into();
+    remote.issues[0].description = "Independent agent change".into();
+    app.workspace_accounts.receive_remote(&app.state, remote);
+    frame(&mut app, &ctx, vec![]);
+    frame(&mut app, &ctx, vec![]);
+    assert!(
+        app.workspace_accounts
+            .conflict_message()
+            .unwrap()
+            .contains("Agent's choice")
+    );
+    assert_eq!(app.state.issues[0].title, "My local choice");
+    click_control(&mut app, &ctx, Id::new("retry_workspace_sync"));
+    frame(&mut app, &ctx, vec![]);
+    assert!(app.workspace_accounts.conflict_message().is_none());
+    assert_eq!(app.state.issues[0].title, "My local choice");
+    assert_eq!(app.state.issues[0].description, "Independent agent change");
+    assert_eq!(
+        app.repo.load().unwrap().unwrap().issues[0],
+        app.state.issues[0]
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn error_details_preserve_the_draft_fit_small_windows_and_support_keyboard_copy() {
+    fn render(app: &mut Tackle, ctx: &egui::Context, events: Vec<egui::Event>) -> egui::FullOutput {
+        ctx.run(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    Vec2::new(1000.0, 600.0),
+                )),
+                events,
+                ..Default::default()
+            },
+            |ctx| app.render(ctx),
+        )
+    }
+    let (mut app, ctx, dir) = fixture("error_details_keyboard");
+    let disk = std::fs::read(&app.repo.path).unwrap();
+    app.show_dialog(Dialog::Issue {
+        draft: app.state.issues[0].clone(),
+        is_new: false,
+        confirm_delete: false,
+    });
+    if let Some(Dialog::Issue { draft, .. }) = &mut app.dialog {
+        draft.title = "My unsaved draft".into();
+    }
+    let diagnostic = format!(
+        "409 Conflict: Issue PLT-1 · description: remote value “{}”",
+        "Complete remote notes café ☕\n".repeat(80)
+    );
+    app.dialog_error = diagnostic.clone();
+    for selected in [theme::Theme::Dark, theme::Theme::Light] {
+        app.appearance.selected = selected;
+        for _ in 0..4 {
+            render(&mut app, &ctx, vec![]);
+        }
+        let notice = ctx.read_response(Id::new("issue_error")).unwrap().rect;
+        assert!(
+            ctx.content_rect().contains_rect(notice),
+            "Error notice outside the viewport: {notice:?}"
+        );
+        assert!(
+            notice.height() < 145.0,
+            "Long diagnostics expanded the form: {notice:?}"
+        );
+        let modal = ctx
+            .memory(|memory| memory.area_rect(Id::new("editor")))
+            .unwrap();
+        assert!(
+            ctx.content_rect().contains_rect(modal),
+            "Modal outside viewport: {modal:?}"
+        );
+    }
+    let details = Id::new("issue_error").with("details");
+    let pos = ctx.read_response(details).unwrap().rect.center();
+    render(
+        &mut app,
+        &ctx,
+        vec![egui::Event::PointerMoved(pos), pointer(pos, true)],
+    );
+    render(&mut app, &ctx, vec![pointer(pos, false)]);
+    render(&mut app, &ctx, vec![]);
+    assert!(egui::Popup::is_any_open(&ctx));
+    for _ in 0..4 {
+        render(&mut app, &ctx, vec![]);
+    }
+    let copy = ctx
+        .read_response(Id::new("issue_error").with("copy_details"))
+        .unwrap()
+        .rect;
+    assert!(
+        ctx.content_rect().contains_rect(copy),
+        "Copy details outside viewport: {copy:?}"
+    );
+    render(
+        &mut app,
+        &ctx,
+        vec![key(egui::Key::Tab, egui::Modifiers::NONE)],
+    );
+    let focused = ctx.memory(|memory| memory.focused()).unwrap();
+    let focused_rect = ctx.read_response(focused).unwrap().rect;
+    assert!(
+        focused_rect.center().distance(copy.center()) < 0.5
+            && (focused_rect.height() - copy.height()).abs() < 0.5,
+        "Focus left Copy details: {focused_rect:?} vs {copy:?}"
+    );
+    let output = render(
+        &mut app,
+        &ctx,
+        vec![key(egui::Key::Enter, egui::Modifiers::NONE)],
+    );
+    assert!(output.platform_output.commands.iter().any(|command| matches!(command, egui::OutputCommand::CopyText(text) if text == diagnostic.strip_prefix("409 Conflict: ").unwrap())));
+    assert!(!egui::Popup::is_any_open(&ctx));
+    assert!(
+        matches!(&app.dialog, Some(Dialog::Issue { draft, .. }) if draft.title == "My unsaved draft")
+    );
+    assert_eq!(std::fs::read(&app.repo.path).unwrap(), disk);
+    assert_eq!(app.dialog_error, diagnostic);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn long_sign_in_errors_and_protected_storage_notices_keep_recovery_controls_visible() {
+    let (mut app, ctx, dir) = fixture("error_recovery_layout");
+    let disk = std::fs::read(&app.repo.path).unwrap();
+    let error = format!(
+        "The request couldn’t finish. {}",
+        "Detailed diagnostic context.\n".repeat(80)
+    );
+    app.view = View::SignIn;
+    app.sign_in.set_error(error.clone());
+    for _ in 0..4 {
+        let _ = ctx.run(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    Vec2::new(1000.0, 600.0),
+                )),
+                ..Default::default()
+            },
+            |ctx| app.render(ctx),
+        );
+    }
+    for id in [
+        "sign_in_username",
+        "sign_in_password",
+        "sign_in_submit",
+        "sign_in_error",
+    ] {
+        let rect = ctx.read_response(Id::new(id)).unwrap().rect;
+        assert!(
+            ctx.content_rect().contains_rect(rect),
+            "{id} outside viewport: {rect:?}"
+        );
+    }
+    app.view = View::Board;
+    app.error = error;
+    app.storage_blocked = true;
+    for _ in 0..4 {
+        frame(&mut app, &ctx, vec![]);
+    }
+    assert!(
+        ctx.read_response(Id::new("workspace_error").with("details"))
+            .is_some()
+    );
+    assert!(
+        ctx.read_response(Id::new("dismiss_workspace_error"))
+            .is_none()
+    );
+    assert!(app.storage_blocked);
+    assert_eq!(std::fs::read(&app.repo.path).unwrap(), disk);
     std::fs::remove_dir_all(dir).unwrap();
 }

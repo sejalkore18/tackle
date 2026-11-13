@@ -193,6 +193,7 @@ pub fn popup(
                 .ctx()
                 .data_mut(|data| data.get_temp::<Draft>(draft_id))
                 .unwrap_or_else(|| Draft::new(current.clone()));
+            let error_space = if draft.validate().is_err() { 60.0 } else { 0.0 };
             panel_header(ui, id, column, draft.filter.active_count());
             divider(ui);
             Frame::new()
@@ -200,7 +201,10 @@ pub fn popup(
                 .show(ui, |ui| {
                     egui::ScrollArea::vertical()
                         .id_salt(id.with("scroll"))
-                        .max_height((ui.ctx().content_rect().height() - 280.0).clamp(180.0, 520.0))
+                        .max_height(
+                            (ui.ctx().content_rect().height() - 280.0 - error_space)
+                                .clamp(120.0, 520.0),
+                        )
                         .auto_shrink([false, true])
                         .show(ui, |ui| {
                             ui.push_id(id, |ui| {
@@ -220,10 +224,11 @@ pub fn popup(
                 .show(ui, |ui| {
                     ui.spacing_mut().item_spacing.y = 8.0;
                     if let Err(error) = draft.validate() {
-                        ui.label(
-                            RichText::new(error)
-                                .size(11.0)
-                                .color(ui.visuals().error_fg_color),
+                        crate::feedback::error(
+                            ui,
+                            id.with("validation_error"),
+                            "Check your filters",
+                            &error,
                         );
                     }
                     ui.horizontal(|ui| {

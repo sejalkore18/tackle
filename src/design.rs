@@ -22,6 +22,7 @@ pub enum Icon {
     Copy,
     Filter,
     Reload,
+    Alert,
 }
 
 pub fn mix(a: Color32, b: Color32, weight: f32) -> Color32 {
@@ -54,6 +55,11 @@ pub fn draw(p: &egui::Painter, rect: Rect, icon: Icon, color: Color32) {
         );
     };
     match icon {
+        Icon::Alert => {
+            p.circle_stroke(c, 6.0 * s, stroke);
+            line([0.0, -3.0], [0.0, 0.5]);
+            p.circle_filled(point(0.0, 3.2), 0.8 * s, color);
+        }
         Icon::Reload => {
             let points = (0..=24)
                 .map(|step| {

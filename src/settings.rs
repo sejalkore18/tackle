@@ -48,15 +48,7 @@ pub fn button(ui: &mut egui::Ui, selected: bool) -> bool {
         .clicked()
 }
 
-pub fn show(
-    ui: &mut egui::Ui,
-    state: &Workspace,
-    current: u64,
-    writable: bool,
-    message: &str,
-    collaborators: &mut super::collaborators::Form,
-    storage: StorageControl,
-) -> Option<Action> {
+pub fn header(ui: &mut egui::Ui) -> Option<Action> {
     let colors = crate::theme::palette(ui.ctx());
     let mut action = None;
     let (header, _) = ui.allocate_exact_size(
@@ -91,13 +83,28 @@ pub fn show(
         }
     }
     design::hairline(ui.painter(), header.left_bottom(), header.right_bottom());
+    action
+}
+
+pub fn show(
+    ui: &mut egui::Ui,
+    state: &Workspace,
+    current: u64,
+    writable: bool,
+    message: &str,
+    collaborators: &mut super::collaborators::Form,
+    storage: StorageControl,
+) -> Option<Action> {
+    let colors = crate::theme::palette(ui.ctx());
+    let mut action = None;
+    let content_top = ui.cursor().min.y;
     egui::ScrollArea::vertical()
         .id_salt("settings_page")
         .auto_shrink([false, true])
         .show(ui, |ui| {
             // ScrollArea's clip margin can otherwise extend into the header.
             let mut clip = ui.clip_rect();
-            clip.min.y = clip.min.y.max(header.bottom());
+            clip.min.y = clip.min.y.max(content_top);
             ui.set_clip_rect(clip);
             Frame::new()
                 .inner_margin(Margin::symmetric(24, 24))
@@ -509,9 +516,12 @@ fn confirm_delete(
             response.request_focus();
             *focus = false;
         }
-        if !error.is_empty() {
-            ui.add(egui::Label::new(RichText::new(error).size(11.0).color(colors.danger)).wrap());
-        }
+        super::feedback::error(
+            ui,
+            "confirmation_error",
+            "Couldn’t complete this action",
+            error,
+        );
     });
     rule(ui);
     Frame::new()

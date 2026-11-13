@@ -245,14 +245,14 @@ impl ProjectEditor<'_> {
         });
         if !self.error.is_empty() {
             Frame::new()
-                .fill(mix(colors.card, ui.visuals().error_fg_color, 0.08))
                 .inner_margin(Margin::symmetric(24, 10))
                 .show(ui, |ui| {
                     ui.set_width(612.0);
-                    ui.label(
-                        RichText::new(self.error)
-                            .size(11.0)
-                            .color(ui.visuals().error_fg_color),
+                    super::feedback::error(
+                        ui,
+                        "project_create_error",
+                        "Couldn’t create project",
+                        self.error,
                     );
                 });
         }
@@ -347,7 +347,7 @@ pub fn edit_details(
                 ui.set_width(490.0);
                 egui::ScrollArea::vertical()
                     .id_salt("project_details_description_scroll")
-                    .max_height(132.0)
+                    .max_height(if error.is_empty() { 132.0 } else { 80.0 })
                     .show(ui, |ui| {
                         ui.add(
                             egui::TextEdit::multiline(description)
@@ -382,16 +382,7 @@ pub fn edit_details(
                 color_picker(ui, color);
             });
         });
-        if !error.is_empty() {
-            ui.add(
-                egui::Label::new(
-                    RichText::new(error)
-                        .size(11.0)
-                        .color(ui.visuals().error_fg_color),
-                )
-                .wrap(),
-            );
-        }
+        super::feedback::error(ui, "project_details_error", "Couldn’t save project", error);
     });
     rule(ui);
     Frame::new()
@@ -474,13 +465,7 @@ pub fn copy(
         ui.add_space(9.0);
         heading(ui, "Issue prefix");
         prefix_input(ui, key, "copy_project_key");
-        if !error.is_empty() {
-            ui.label(
-                RichText::new(error)
-                    .size(11.0)
-                    .color(ui.visuals().error_fg_color),
-            );
-        }
+        super::feedback::error(ui, "project_copy_error", "Couldn’t copy project", error);
         ui.add_space(12.0);
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             actions.save = primary(ui, "Copy project").clicked();

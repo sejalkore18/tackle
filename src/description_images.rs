@@ -27,6 +27,12 @@ pub struct Editor {
 }
 
 impl Editor {
+    #[cfg(feature = "snapshots")]
+    pub fn preview_error(&mut self) {
+        self.copy_error =
+            "The clipboard is temporarily unavailable. Try copying the image again.".into();
+    }
+
     pub fn new(ctx: &egui::Context) -> Self {
         let mut editor = Self::default();
         #[cfg(target_os = "macos")]
@@ -296,7 +302,12 @@ impl Editor {
             self.preview = None;
             return true;
         }
-        let available = ctx.content_rect().size() - Vec2::new(100.0, 150.0);
+        let error_space = if self.copy_error.is_empty() {
+            0.0
+        } else {
+            110.0
+        };
+        let available = ctx.content_rect().size() - Vec2::new(100.0, 150.0 + error_space);
         let original = texture.size_vec2();
         let scale = (available.x.max(200.0) / original.x)
             .min(available.y.max(100.0) / original.y)
@@ -342,7 +353,12 @@ impl Editor {
                     });
                 });
                 if !self.copy_error.is_empty() {
-                    ui.colored_label(ui.visuals().error_fg_color, &self.copy_error);
+                    super::feedback::error(
+                        ui,
+                        "preview_copy_error",
+                        "Couldn’t copy image",
+                        &self.copy_error,
+                    );
                 }
                 if self.recently_copied(&picture.id) {
                     ctx.request_repaint_after(std::time::Duration::from_secs(2));
@@ -377,15 +393,23 @@ impl Editor {
             .show(ui, |ui| {
                 let width = ui.available_width();
                 ui.set_width(width);
+                let error_space = if self.copy_error.is_empty() && self.error.is_empty() {
+                    0.0
+                } else {
+                    80.0
+                };
                 egui::ScrollArea::vertical()
                     .id_salt("issue_description_scroll")
-                    .max_height(if self.markdown_preview {
-                        236.0
-                    } else if draft.pictures.is_empty() {
-                        118.0
-                    } else {
-                        190.0
-                    })
+                    .max_height(
+                        ((if self.markdown_preview {
+                            236.0_f32
+                        } else if draft.pictures.is_empty() {
+                            118.0
+                        } else {
+                            190.0
+                        }) - error_space)
+                            .max(64.0),
+                    )
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
                         if self.markdown_preview {
@@ -455,11 +479,20 @@ impl Editor {
                                             .paint_at(ui, image_rect);
                                     }
                                     Err(error) => {
+                                        super::design::draw(
+                                            ui.painter(),
+                                            egui::Rect::from_center_size(
+                                                tile.center() - Vec2::new(0.0, 10.0),
+                                                Vec2::splat(16.0),
+                                            ),
+                                            Icon::Alert,
+                                            colors.danger,
+                                        );
                                         ui.painter().text(
-                                            tile.center(),
+                                            tile.center() + Vec2::new(0.0, 10.0),
                                             egui::Align2::CENTER_CENTER,
-                                            "Preview unavailable",
-                                            FontId::proportional(9.0),
+                                            "Can’t preview",
+                                            FontId::proportional(10.5),
                                             colors.muted,
                                         );
                                         ui.interact(
@@ -611,18 +644,24 @@ impl Editor {
                             self.textures.remove(&draft.pictures.remove(index).id);
                             self.error.clear();
                         }
-                        if !self.copy_error.is_empty() {
-                            ui.colored_label(ui.visuals().error_fg_color, &self.copy_error);
-                        }
-                        if !self.error.is_empty() {
-                            ui.add_space(7.0);
-                            ui.label(
-                                RichText::new(&self.error)
-                                    .size(10.0)
-                                    .color(ui.visuals().error_fg_color),
-                            );
-                        }
                     });
+                if !self.copy_error.is_empty() {
+                    super::feedback::error(
+                        ui,
+                        "attachment_copy_error",
+                        "Couldn’t copy image",
+                        &self.copy_error,
+                    );
+                }
+                if !self.error.is_empty() {
+                    ui.add_space(7.0);
+                    super::feedback::error(
+                        ui,
+                        "attachment_error",
+                        "Couldn’t add image",
+                        &self.error,
+                    );
+                }
                 if !draft.pictures.is_empty() {
                     ui.add_space(4.0);
                     let copied = self.copied.as_ref().is_some_and(|(_, time)| {
@@ -689,6 +728,36 @@ mod tests {
         editor.copy_with(&picture, |_, _| Err("Clipboard is unavailable".into()));
         assert!(editor.copied.is_none());
         assert!(editor.copy_error.contains("Clipboard"));
+        let ctx = egui::Context::default();
+        super::super::configure(&ctx);
+        let mut draft = tackle::model::Workspace::demo().issues[0].clone();
+        draft.pictures = (0..5)
+            .map(|index| Picture::from_rgba(1, 1, &[index, 0, 0, 255]).unwrap())
+            .collect();
+        let before = serde_json::to_value(&draft).unwrap();
+        for _ in 0..3 {
+            let _ = ctx.run(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        Vec2::new(1000.0, 600.0),
+                    )),
+                    ..Default::default()
+                },
+                |ctx| {
+                    egui::CentralPanel::default().show(ctx, |ui| {
+                        ui.set_width(400.0);
+                        editor.description(ui, &mut draft);
+                    });
+                },
+            );
+        }
+        let notice = ctx.read_response(Id::new("attachment_copy_error")).unwrap();
+        assert!(
+            notice.interact_rect.height() >= notice.rect.height() - 0.5,
+            "Copy failure is clipped by the attachment scroll area: {notice:?}"
+        );
+        assert_eq!(serde_json::to_value(&draft).unwrap(), before);
         let mut broken = picture.clone();
         broken.png_base64 = "invalid".into();
         editor.copy_with(&broken, |_, _| {

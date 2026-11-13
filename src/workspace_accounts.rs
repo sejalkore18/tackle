@@ -30,6 +30,10 @@ pub(super) struct Link {
     pub remote_next_id: u64,
     #[serde(default)]
     pub remote_revision: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base: Option<Workspace>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub conflicts: Vec<String>,
     #[serde(skip)]
     pub revision: u64,
 }
@@ -38,7 +42,8 @@ struct Pending {
     id: String,
     revision: u64,
     removing: bool,
-    receiver: mpsc::Receiver<Result<Option<String>, String>>,
+    snapshot: Option<Workspace>,
+    receiver: mpsc::Receiver<Result<Option<super::workspace_database::Reconciled>, String>>,
 }
 
 #[derive(Default)]
@@ -50,6 +55,33 @@ pub(super) struct Registry {
 }
 
 impl Registry {
+    #[cfg(test)]
+    pub fn receive_remote(&mut self, state: &Workspace, remote: Workspace) {
+        let link = &self.links[0];
+        let sent = super::account_loading::owned_scope(state, link.local_id).unwrap();
+        let merged =
+            super::workspace_merge::workspace(link.base.as_ref().unwrap(), &sent, &remote).unwrap();
+        let base = if merged.conflicts.is_empty() {
+            merged.state.clone()
+        } else {
+            remote
+        };
+        let (tx, rx) = mpsc::channel();
+        tx.send(Ok(Some(super::workspace_database::Reconciled {
+            state: merged.state,
+            base,
+            revision: Some(ObjectId::new().to_hex()),
+            conflicts: merged.conflicts,
+        })))
+        .unwrap();
+        self.pending = Some(Pending {
+            id: link.workspace_id.clone(),
+            revision: link.revision,
+            removing: false,
+            snapshot: Some(sent),
+            receiver: rx,
+        });
+    }
     pub fn busy(&self) -> bool {
         self.pending.is_some()
     }
@@ -62,7 +94,11 @@ impl Registry {
             let mut local = std::collections::HashSet::new();
             let mut remote = std::collections::HashSet::new();
             if links.iter().any(|link| {
-                link.local_id == 0
+                link.base.as_ref().is_some_and(|base| {
+                    base.validate().is_err()
+                        || base.teamspaces.len() != 1
+                        || base.teamspaces[0].id != link.local_id
+                }) || link.local_id == 0
                     || link.username.trim().is_empty()
                     || ObjectId::parse_str(&link.workspace_id).is_err()
                     || !local.insert(link.local_id)
@@ -105,8 +141,25 @@ impl Registry {
             id_map: Default::default(),
             remote_next_id: 0,
             remote_revision: None,
+            base: None,
+            conflicts: vec![],
             revision: 0,
         }])
+    }
+    #[cfg(feature = "snapshots")]
+    pub fn preview_conflict(local_id: u64) -> Self {
+        let mut registry = Self::preview(local_id, "preview");
+        registry.links[0].synced = false;
+        registry.links[0].conflicts =
+            vec!["Issue WEB-1 · title: remote value “Agent updated the title”".into()];
+        registry
+    }
+    #[cfg(feature = "snapshots")]
+    pub fn preview_failure(local_id: u64) -> Self {
+        let mut registry = Self::preview(local_id, "preview");
+        registry.failed = true;
+        registry.links[0].synced = false;
+        registry
     }
     pub fn shareable_id(&self, local_id: u64, username: &str) -> Option<&str> {
         self.links
@@ -180,6 +233,8 @@ impl Registry {
                 link.id_map.clear();
                 link.remote_next_id = 0;
                 link.remote_revision = None;
+                link.base = None;
+                link.conflicts.clear();
             }
             (Storage::Mongo, Storage::MovingToLocal) => {}
             _ => return Err("This workspace storage change is not available.".into()),
@@ -206,6 +261,9 @@ impl Registry {
             }
             if super::workspace_identity::same_scope(before, state, link.local_id) {
                 continue;
+            }
+            if link.synced && link.base.is_none() {
+                link.base = Some(super::account_loading::owned_scope(before, link.local_id)?);
             }
             super::workspace_identity::prepare(link, state)?;
             link.synced = false;
@@ -244,6 +302,8 @@ impl Registry {
             id_map: Default::default(),
             remote_next_id: 0,
             remote_revision: None,
+            base: None,
+            conflicts: vec![],
             revision: 0,
         });
         repo.save_workspace_links(&next)?;
@@ -260,10 +320,134 @@ impl Registry {
     pub fn retry(&mut self) {
         self.failed = false;
     }
+    pub fn needs_retry(&self) -> bool {
+        self.failed || self.links.iter().any(|link| !link.conflicts.is_empty())
+    }
+    pub fn has_conflicts(&self) -> bool {
+        self.links.iter().any(|link| !link.conflicts.is_empty())
+    }
+    pub fn conflict_fields(&self) -> impl Iterator<Item = &str> {
+        self.links
+            .iter()
+            .flat_map(|link| link.conflicts.iter().map(String::as_str))
+    }
+    pub fn conflict_message(&self) -> Option<String> {
+        let fields: Vec<_> = self.conflict_fields().collect();
+        (!fields.is_empty()).then(|| format!("409 Conflict: {}. Local edits are preserved. Review the remote values above and edit the saved item to merge, or keep your local choices and retry sync.", fields.join("; ")))
+    }
+    pub fn confirm_local_and_retry(&mut self, repo: &Repository) -> Result<(), String> {
+        let mut next = self.links.clone();
+        for link in &mut next {
+            link.conflicts.clear();
+        }
+        repo.save_workspace_links(&next)?;
+        self.links = next;
+        self.retry();
+        Ok(())
+    }
+    fn accept_sync(
+        &mut self,
+        repo: &Repository,
+        state: &mut Workspace,
+        id: &str,
+        sent: &Workspace,
+        mut result: super::workspace_database::Reconciled,
+    ) -> Result<(), String> {
+        let mut next = self.links.clone();
+        let link = next
+            .iter_mut()
+            .find(|link| link.workspace_id == id)
+            .ok_or("Workspace link is missing.")?;
+        let mut reserved = state
+            .teamspaces
+            .iter()
+            .map(|t| t.id)
+            .chain(state.projects.iter().map(|p| p.id))
+            .chain(state.issues.iter().map(|i| i.id))
+            .collect();
+        let mut next_id = state.next_id;
+        let remote_next_id = result.base.next_id;
+        link.id_map = super::workspace_identity::import(
+            &mut result.state,
+            Some(link),
+            Some(state),
+            &mut reserved,
+            &mut next_id,
+        )?;
+        super::workspace_identity::translate(&mut result.base, &link.id_map)?;
+        result.base.next_id = next_id;
+        let current = super::account_loading::owned_scope(state, link.local_id)?;
+        let merged = super::workspace_merge::workspace(sent, &current, &result.state)?;
+        result.conflicts.extend(merged.conflicts);
+        result.conflicts.sort();
+        result.conflicts.dedup();
+        let mut combined = state.clone();
+        let project_ids: std::collections::HashSet<_> = combined
+            .projects
+            .iter()
+            .filter(|p| p.teamspace_id == link.local_id)
+            .map(|p| p.id)
+            .collect();
+        fn replace_scope<T>(items: &mut Vec<T>, incoming: Vec<T>, belongs: impl Fn(&T) -> bool) {
+            let count = items.iter().filter(|item| belongs(item)).count();
+            let mut incoming = incoming.into_iter();
+            let mut remaining = count;
+            let mut result = Vec::with_capacity(items.len());
+            for item in std::mem::take(items) {
+                if belongs(&item) {
+                    remaining -= 1;
+                    if let Some(next) = incoming.next() {
+                        result.push(next);
+                    }
+                    if remaining == 0 {
+                        result.extend(incoming.by_ref());
+                    }
+                } else {
+                    result.push(item);
+                }
+            }
+            result.extend(incoming);
+            *items = result;
+        }
+        replace_scope(&mut combined.projects, merged.state.projects, |p| {
+            p.teamspace_id == link.local_id
+        });
+        replace_scope(&mut combined.issues, merged.state.issues, |i| {
+            project_ids.contains(&i.project_id)
+        });
+        let team = combined
+            .teamspaces
+            .iter_mut()
+            .find(|t| t.id == link.local_id)
+            .ok_or("Workspace no longer exists.")?;
+        *team = merged.state.teamspaces[0].clone();
+        combined.next_id = combined.next_id.max(merged.state.next_id);
+        combined.version = combined.version.max(merged.state.version);
+        combined.validate()?;
+        link.remote_revision = result.revision;
+        link.remote_next_id = remote_next_id.max(link.remote_next_id);
+        link.registered = true;
+        link.synced = result.conflicts.is_empty()
+            && super::workspace_identity::same_scope(&combined, &result.base, link.local_id);
+        link.base = Some(result.base);
+        link.conflicts = result.conflicts;
+        // Write content before advancing the merge ancestor. If the receipt fails,
+        // retain the old ancestor: the already-saved merge is safe to retry.
+        if state.version != combined.version
+            || state.next_id != combined.next_id
+            || !super::workspace_identity::same_scope(state, &combined, link.local_id)
+        {
+            repo.save(&combined)?;
+            *state = combined;
+        }
+        repo.save_workspace_links(&next)?;
+        self.links = next;
+        Ok(())
+    }
     pub fn update(
         &mut self,
         repo: &Repository,
-        state: &Workspace,
+        state: &mut Workspace,
         username: Option<&str>,
         ctx: &eframe::egui::Context,
     ) -> Option<String> {
@@ -271,6 +455,7 @@ impl Registry {
             id,
             revision,
             removing,
+            snapshot: sent,
             receiver: rx,
         }) = &self.pending
         {
@@ -282,30 +467,37 @@ impl Registry {
                 }
             };
             if let Some(result) = result {
-                let result = result.and_then(|remote_revision| {
-                    let mut next = self.links.clone();
-                    if *removing {
-                        next.retain(|link| {
-                            !(link.workspace_id == *id && link.revision == *revision)
-                        });
-                    } else if let Some(link) = next.iter_mut().find(|link| link.workspace_id == *id)
-                    {
-                        link.registered = true;
-                        link.remote_revision = remote_revision;
-                        if link.revision == *revision {
-                            link.synced = true;
-                        }
-                    }
-                    repo.save_workspace_links(&next)?;
-                    self.links = next;
-                    Ok(())
-                });
+                let id = id.clone();
+                let revision = *revision;
+                let removing = *removing;
+                let sent = sent.clone();
                 self.pending = None;
+                let result = result.and_then(|result| {
+                    if removing {
+                        let mut next = self.links.clone();
+                        next.retain(|link| !(link.workspace_id == id && link.revision == revision));
+                        repo.save_workspace_links(&next)?;
+                        self.links = next;
+                        Ok(())
+                    } else {
+                        self.accept_sync(
+                            repo,
+                            state,
+                            &id,
+                            &sent.ok_or("Upload snapshot is missing.")?,
+                            result.ok_or("Upload result is missing.")?,
+                        )
+                    }
+                });
                 if let Err(error) = result {
                     self.failed = true;
                     return Some(format!(
-                        "Workspace saved locally, but its database sync is pending. {error} Sign out and sign in to retry."
+                        "Workspace saved locally, but its database sync is pending. {error} Retry sync when ready."
                     ));
+                }
+                if let Some(message) = self.conflict_message() {
+                    self.failed = true;
+                    return Some(message);
                 }
             }
         }
@@ -324,6 +516,7 @@ impl Registry {
             .find(|link| {
                 link.storage == Storage::Mongo
                     && !link.synced
+                    && link.conflicts.is_empty()
                     && Some(link.username.as_str()) == username
                     && (link.registered
                         || state.teamspaces.iter().any(|team| team.id == link.local_id))
@@ -341,12 +534,22 @@ impl Registry {
             id: link.workspace_id.clone(),
             revision: link.revision,
             removing: snapshot.is_none(),
+            snapshot: super::account_loading::owned_scope(state, link.local_id).ok(),
             receiver: rx,
         });
         #[cfg(test)]
         {
             let _ = snapshot;
-            let _ = tx.send(Ok(Some(ObjectId::new().to_hex())));
+            let result = snapshot.map(|_| {
+                let state = super::account_loading::owned_scope(state, link.local_id).unwrap();
+                super::workspace_database::Reconciled {
+                    base: state.clone(),
+                    state,
+                    revision: Some(ObjectId::new().to_hex()),
+                    conflicts: vec![],
+                }
+            });
+            let _ = tx.send(Ok(result));
             ctx.request_repaint();
         }
         #[cfg(not(test))]
@@ -356,10 +559,11 @@ impl Registry {
                 .name("tackle-workspace-account".into())
                 .spawn(move || {
                     let result = match snapshot {
-                        Some(snapshot) => super::workspace_database::sync(
+                        Some(snapshot) => super::workspace_database::reconcile(
                             &link.username,
                             &link.workspace_id,
                             snapshot,
+                            link.registered,
                         )
                         .map(Some),
                         None => unregister(&link.username, &link.workspace_id).map(|()| None),
@@ -453,19 +657,22 @@ mod tests {
             id: first_id.clone(),
             revision: registry.links[0].revision,
             removing: false,
+            snapshot: Some(state.clone()),
             receiver: rx,
         });
-        let error = registry.update(&repo, &state, Some("alice"), &ctx).unwrap();
+        let error = registry
+            .update(&repo, &mut state, Some("alice"), &ctx)
+            .unwrap();
         assert!(error.contains("pending"));
         let reloaded = Registry::load(&repo);
         assert_eq!(reloaded.links[0].workspace_id, first_id);
         assert!(!reloaded.links[0].synced);
         assert!(registry.failed);
         registry.retry();
-        registry.update(&repo, &state, Some("bob"), &ctx);
+        registry.update(&repo, &mut state, Some("bob"), &ctx);
         assert!(registry.pending.is_none());
-        registry.update(&repo, &state, Some("alice"), &ctx);
-        registry.update(&repo, &state, Some("alice"), &ctx);
+        registry.update(&repo, &mut state, Some("alice"), &ctx);
+        registry.update(&repo, &mut state, Some("alice"), &ctx);
         assert!(Registry::load(&repo).links[0].synced);
         assert_eq!(std::fs::read(&repo.path).unwrap(), before);
         std::fs::remove_dir_all(repo.path.parent().unwrap()).unwrap();
@@ -484,7 +691,7 @@ mod tests {
         registry.prepare(&repo, 1, "alice", Storage::Mongo).unwrap();
         registry.update(
             &repo,
-            &Workspace::empty(),
+            &mut Workspace::empty(),
             Some("alice"),
             &eframe::egui::Context::default(),
         );
@@ -502,14 +709,14 @@ mod tests {
         registry
             .prepare(&repo, id, "alice", Storage::Mongo)
             .unwrap();
-        registry.update(&repo, &state, Some("alice"), &ctx);
+        registry.update(&repo, &mut state, Some("alice"), &ctx);
         state.teamspaces[0].name = "Newer name".into();
         repo.save(&state).unwrap();
         registry.changed();
-        registry.update(&repo, &state, Some("alice"), &ctx);
+        registry.update(&repo, &mut state, Some("alice"), &ctx);
         assert!(!Registry::load(&repo).links[0].synced);
         assert!(registry.pending.is_some());
-        registry.update(&repo, &state, Some("alice"), &ctx);
+        registry.update(&repo, &mut state, Some("alice"), &ctx);
         assert!(Registry::load(&repo).links[0].synced);
         std::fs::remove_dir_all(repo.path.parent().unwrap()).unwrap();
     }
@@ -517,15 +724,15 @@ mod tests {
     #[test]
     fn completed_workspace_removal_clears_the_local_link() {
         let repo = repo("deleted-workspace");
-        let state = Workspace::empty();
+        let mut state = Workspace::empty();
         repo.save(&state).unwrap();
         let mut registry = Registry::load(&repo);
         registry.prepare(&repo, 1, "alice", Storage::Mongo).unwrap();
         registry.links[0].registered = true;
         let ctx = eframe::egui::Context::default();
-        registry.update(&repo, &state, Some("alice"), &ctx);
+        registry.update(&repo, &mut state, Some("alice"), &ctx);
         assert!(registry.pending.as_ref().unwrap().removing);
-        registry.update(&repo, &state, Some("alice"), &ctx);
+        registry.update(&repo, &mut state, Some("alice"), &ctx);
         assert!(Registry::read_links(&repo).unwrap().is_empty());
         std::fs::remove_dir_all(repo.path.parent().unwrap()).unwrap();
     }
@@ -587,7 +794,7 @@ mod tests {
         repo.save(&after).unwrap();
         let ctx = eframe::egui::Context::default();
         let mut registry = Registry::load(&repo);
-        registry.update(&repo, &after, Some("alice"), &ctx);
+        registry.update(&repo, &mut after, Some("alice"), &ctx);
         assert!(!registry.busy());
         assert!(registry.remote_ids().is_empty());
         assert!(registry.shareable_id(id, "alice").is_none());
@@ -599,9 +806,9 @@ mod tests {
                 .unwrap()
                 .is_some()
         );
-        registry.update(&repo, &after, Some("alice"), &ctx);
+        registry.update(&repo, &mut after, Some("alice"), &ctx);
         assert!(registry.busy());
-        registry.update(&repo, &after, Some("alice"), &ctx);
+        registry.update(&repo, &mut after, Some("alice"), &ctx);
         assert!(Registry::read_links(&repo).unwrap()[0].synced);
         assert_eq!(
             serde_json::to_value(repo.load().unwrap().unwrap()).unwrap(),
@@ -632,6 +839,115 @@ mod tests {
             std::fs::read(repo.path.with_file_name("workspace-links.json")).unwrap(),
             saved
         );
+        std::fs::remove_dir_all(repo.path.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn sync_merges_remote_fields_and_preserves_saves_made_during_upload() {
+        let repo = repo("concurrent-sync");
+        let mut state = Workspace::demo();
+        repo.save(&state).unwrap();
+        let mut registry = Registry::default();
+        registry
+            .prepare(&repo, state.teamspaces[0].id, "alice", Storage::Mongo)
+            .unwrap();
+        let ctx = eframe::egui::Context::default();
+        registry.update(&repo, &mut state, Some("alice"), &ctx);
+        registry.update(&repo, &mut state, Some("alice"), &ctx);
+        let base = state.clone();
+        state.issues[0].title = "Saved locally".into();
+        registry.prepare_change(&repo, &base, &state).unwrap();
+        repo.save(&state).unwrap();
+        let mut remote = base.clone();
+        remote.issues[0].description = "Agent update".into();
+        registry.receive_remote(&state, remote);
+        let before = state.clone();
+        state.issues[0].label = "Saved while upload runs".into();
+        let mut new_issue = state.issues[0].clone();
+        new_issue.title = "Created while upload runs".into();
+        let created_id = state.add_issue(new_issue).unwrap();
+        registry.prepare_change(&repo, &before, &state).unwrap();
+        repo.save(&state).unwrap();
+        assert!(
+            registry
+                .update(&repo, &mut state, Some("alice"), &ctx)
+                .is_none()
+        );
+        assert_eq!(state.issues[0].title, "Saved locally");
+        assert_eq!(state.issues[0].description, "Agent update");
+        assert_eq!(state.issues[0].label, "Saved while upload runs");
+        assert_eq!(repo.load().unwrap().unwrap().issues[0], state.issues[0]);
+        assert!(!Registry::load(&repo).links[0].synced);
+        assert!(
+            registry.busy(),
+            "Newly allocated remote IDs must remain valid for the next upload"
+        );
+        assert!(state.issues.iter().any(|issue| issue.id == created_id));
+        std::fs::remove_dir_all(repo.path.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn sync_conflicts_survive_restart_and_failed_merge_save_preserves_content() {
+        let repo = repo("sync-conflict");
+        let mut state = Workspace::demo();
+        repo.save(&state).unwrap();
+        let mut registry = Registry::default();
+        registry
+            .prepare(&repo, state.teamspaces[0].id, "alice", Storage::Mongo)
+            .unwrap();
+        let ctx = eframe::egui::Context::default();
+        registry.update(&repo, &mut state, Some("alice"), &ctx);
+        registry.update(&repo, &mut state, Some("alice"), &ctx);
+        let base = state.clone();
+        state.issues[0].title = "My title".into();
+        registry.prepare_change(&repo, &base, &state).unwrap();
+        repo.save(&state).unwrap();
+        let mut remote = base.clone();
+        remote.issues[0].title = "Agent title".into();
+        remote.issues[0].description = "Independent update".into();
+        registry.receive_remote(&state, remote.clone());
+        let disk = std::fs::read(&repo.path).unwrap();
+        let links = std::fs::read(repo.path.with_file_name("workspace-links.json")).unwrap();
+        std::fs::create_dir(repo.path.with_extension("json.tmp")).unwrap();
+        assert!(
+            registry
+                .update(&repo, &mut state, Some("alice"), &ctx)
+                .unwrap()
+                .contains("pending")
+        );
+        assert_eq!(state.issues[0].description, base.issues[0].description);
+        assert_eq!(std::fs::read(&repo.path).unwrap(), disk);
+        assert_eq!(
+            std::fs::read(repo.path.with_file_name("workspace-links.json")).unwrap(),
+            links
+        );
+        std::fs::remove_dir(repo.path.with_extension("json.tmp")).unwrap();
+        registry.receive_remote(&state, remote);
+        assert!(
+            registry
+                .update(&repo, &mut state, Some("alice"), &ctx)
+                .unwrap()
+                .contains("Agent title")
+        );
+        assert_eq!(state.issues[0].title, "My title");
+        assert_eq!(state.issues[0].description, "Independent update");
+        let mut restarted = Registry::load(&repo);
+        assert!(
+            restarted
+                .conflict_message()
+                .unwrap()
+                .contains("Agent title")
+        );
+        restarted.retry();
+        restarted.update(&repo, &mut state, Some("alice"), &ctx);
+        assert!(
+            !restarted.busy(),
+            "A generic retry cannot acknowledge unresolved conflicts"
+        );
+        restarted.confirm_local_and_retry(&repo).unwrap();
+        assert!(restarted.conflict_message().is_none());
+        restarted.update(&repo, &mut state, Some("alice"), &ctx);
+        assert!(restarted.busy());
         std::fs::remove_dir_all(repo.path.parent().unwrap()).unwrap();
     }
 

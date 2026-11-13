@@ -132,8 +132,10 @@ impl IssueEditor<'_> {
                 });
             });
         rule(ui);
-        let body_height = (ui.ctx().content_rect().height() - 160.0).clamp(330.0, 491.0);
-        let left = width * 2.0 / 3.0;
+        let error_height = if self.error.is_empty() { 0.0 } else { 134.0 };
+        let body_height =
+            (ui.ctx().content_rect().height() - 160.0 - error_height).clamp(280.0, 576.0);
+        let left = width - (width / 3.0).min(300.0);
         ui.horizontal_top(|ui| {
             Frame::new().inner_margin(24).show(ui, |ui| {
                 ui.vertical(|ui| {
@@ -246,155 +248,124 @@ impl IssueEditor<'_> {
                 .fill(colors.header)
                 .inner_margin(24)
                 .show(ui, |ui| {
-                    ui.vertical(|ui| {
-                        ui.set_width(width - left - 49.0);
-                        ui.set_min_height(body_height - 48.0);
-                        ui.spacing_mut().item_spacing = Vec2::new(7.0, 0.0);
-                        let inspector_start = ui.cursor().min.y;
-                        ui.label(
-                            RichText::new("PROPERTIES")
-                                .extra_letter_spacing(1.0)
-                                .monospace()
-                                .size(10.0)
-                                .color(colors.subtle),
-                        );
-                        ui.add_space(18.0);
-                        let status = self.draft.status;
-                        property(ui, "Status", |ui| {
-                            picker(
-                                ui,
-                                "status",
-                                92.0,
-                                |ui| {
-                                    status_dot(ui, status);
-                                    ui.add(egui::Label::new(status.label()).truncate());
-                                },
-                                |ui| {
-                                    for status in Status::ALL {
-                                        if keyboard::menu_value(
-                                            ui,
-                                            &mut self.draft.status,
-                                            status,
-                                            status.label(),
-                                        )
-                                        .clicked()
-                                        {
-                                            ui.close();
+                    let has_error = !self.error.is_empty();
+                    let mut contents = |ui: &mut egui::Ui| {
+                        ui.vertical(|ui| {
+                            ui.set_width(width - left - 49.0);
+                            ui.set_min_height(body_height - 48.0);
+                            ui.spacing_mut().item_spacing = Vec2::new(7.0, 0.0);
+                            let inspector_start = ui.cursor().min.y;
+                            ui.label(
+                                RichText::new("PROPERTIES")
+                                    .extra_letter_spacing(1.0)
+                                    .monospace()
+                                    .size(10.0)
+                                    .color(colors.subtle),
+                            );
+                            ui.add_space(18.0);
+                            let status = self.draft.status;
+                            property(ui, "Status", |ui| {
+                                picker(
+                                    ui,
+                                    "status",
+                                    92.0,
+                                    |ui| {
+                                        status_dot(ui, status);
+                                        ui.add(egui::Label::new(status.label()).truncate());
+                                    },
+                                    |ui| {
+                                        for status in Status::ALL {
+                                            if keyboard::menu_value(
+                                                ui,
+                                                &mut self.draft.status,
+                                                status,
+                                                status.label(),
+                                            )
+                                            .clicked()
+                                            {
+                                                ui.close();
+                                            }
                                         }
-                                    }
-                                },
-                            );
-                        });
-                        ui.add_space(16.0);
-                        let priority = self.draft.priority;
-                        property(ui, "Priority", |ui| {
-                            picker(
-                                ui,
-                                "priority",
-                                92.0,
-                                |ui| {
-                                    design::priority(ui, priority);
-                                    ui.add(egui::Label::new(priority.label()).truncate());
-                                },
-                                |ui| {
-                                    for priority in Priority::ALL {
-                                        if keyboard::menu_value(
-                                            ui,
-                                            &mut self.draft.priority,
-                                            priority,
-                                            priority.label(),
-                                        )
-                                        .clicked()
-                                        {
-                                            ui.close();
-                                        }
-                                    }
-                                },
-                            );
-                        });
-                        ui.add_space(16.0);
-                        let assignee = self.draft.assignee.clone();
-                        property(ui, "Assignee", |ui| {
-                            let label = assignee_label(&assignee);
-                            let width = if assignee.is_empty() {
-                                128.0
-                            } else {
-                                ui.painter()
-                                    .layout_no_wrap(
-                                        label.into(),
-                                        FontId::proportional(13.0),
-                                        colors.text,
-                                    )
-                                    .size()
-                                    .x
-                                    + 44.0
-                            };
-                            picker(
-                                ui,
-                                "issue_assignee_picker",
-                                width,
-                                |ui| {
-                                    avatar(ui, &assignee, 19.0);
-                                    ui.add(egui::Label::new(label).truncate());
-                                },
-                                |ui| {
-                                    assignee_menu(
-                                        ui,
-                                        &mut self.draft.assignee,
-                                        self.username,
-                                        self.collaborators,
-                                    );
-                                },
-                            );
-                        });
-                        ui.add_space(16.0);
-                        let label = self.draft.label.clone();
-                        property(ui, "Label", |ui| {
-                            let response = label_badge(ui, &label);
-                            keyboard::property_menu(ui, &response, 200.0, |ui| {
-                                ui.set_min_width(188.0);
-                                design::dropdown_heading(ui, "LABEL");
-                                for label in ["Design", "Feature", "Improvement", "Docs", "Bug", ""]
-                                {
-                                    if keyboard::menu_value(
-                                        ui,
-                                        &mut self.draft.label,
-                                        label.into(),
-                                        if label.is_empty() { "No label" } else { label },
-                                    )
-                                    .clicked()
-                                    {
-                                        ui.close();
-                                    }
-                                }
+                                    },
+                                );
                             });
-                        });
-                        ui.add_space(16.0);
-                        property(ui, "Project", |ui| {
-                            let name = project.map_or("Project", |p| p.name.as_str());
-                            let color =
-                                project.map_or(colors.accent, |p| colors.categories[p.color % 6]);
-                            let response = project_badge(
-                                ui,
-                                "issue_project",
-                                name,
-                                color,
-                                ui.available_width(),
-                                self.is_new,
-                            );
-                            if self.is_new {
-                                keyboard::property_menu(ui, &response, 240.0, |ui| {
-                                    design::dropdown_heading(ui, "PROJECT");
-                                    for project in
-                                        self.workspace.projects.iter().filter(|project| {
-                                            project.teamspace_id == self.teamspace
-                                        })
+                            ui.add_space(12.0);
+                            let priority = self.draft.priority;
+                            property(ui, "Priority", |ui| {
+                                picker(
+                                    ui,
+                                    "priority",
+                                    92.0,
+                                    |ui| {
+                                        design::priority(ui, priority);
+                                        ui.add(egui::Label::new(priority.label()).truncate());
+                                    },
+                                    |ui| {
+                                        for priority in Priority::ALL {
+                                            if keyboard::menu_value(
+                                                ui,
+                                                &mut self.draft.priority,
+                                                priority,
+                                                priority.label(),
+                                            )
+                                            .clicked()
+                                            {
+                                                ui.close();
+                                            }
+                                        }
+                                    },
+                                );
+                            });
+                            ui.add_space(12.0);
+                            let assignee = self.draft.assignee.clone();
+                            property(ui, "Assignee", |ui| {
+                                let label = assignee_label(&assignee);
+                                let width = if assignee.is_empty() {
+                                    128.0
+                                } else {
+                                    ui.painter()
+                                        .layout_no_wrap(
+                                            label.into(),
+                                            FontId::proportional(13.0),
+                                            colors.text,
+                                        )
+                                        .size()
+                                        .x
+                                        + 44.0
+                                };
+                                picker(
+                                    ui,
+                                    "issue_assignee_picker",
+                                    width,
+                                    |ui| {
+                                        avatar(ui, &assignee, 19.0);
+                                        ui.add(egui::Label::new(label).truncate());
+                                    },
+                                    |ui| {
+                                        assignee_menu(
+                                            ui,
+                                            &mut self.draft.assignee,
+                                            self.username,
+                                            self.collaborators,
+                                        );
+                                    },
+                                );
+                            });
+                            ui.add_space(12.0);
+                            let label = self.draft.label.clone();
+                            property(ui, "Label", |ui| {
+                                let response = label_badge(ui, &label);
+                                keyboard::property_menu(ui, &response, 200.0, |ui| {
+                                    ui.set_min_width(188.0);
+                                    design::dropdown_heading(ui, "LABEL");
+                                    for label in
+                                        ["Design", "Feature", "Improvement", "Docs", "Bug", ""]
                                     {
                                         if keyboard::menu_value(
                                             ui,
-                                            &mut self.draft.project_id,
-                                            project.id,
-                                            &project.name,
+                                            &mut self.draft.label,
+                                            label.into(),
+                                            if label.is_empty() { "No label" } else { label },
                                         )
                                         .clicked()
                                         {
@@ -402,152 +373,208 @@ impl IssueEditor<'_> {
                                         }
                                     }
                                 });
-                            }
-                        });
-                        ui.add_space(
-                            (body_height - 48.0 - (ui.cursor().min.y - inspector_start) - 124.0)
-                                .max(8.0),
-                        );
-                        ui.separator();
-                        ui.add_space(8.0);
-                        let cycle = self.draft.cycle.clone();
-                        property(ui, "Cycle", |ui| {
-                            value_picker(
-                                ui,
-                                "issue_cycle",
-                                if cycle.is_empty() { "No cycle" } else { &cycle },
-                                cycle.is_empty(),
-                                |ui| {
-                                    let no_cycle =
-                                        keyboard::menu_label(ui, cycle.is_empty(), "No cycle");
-                                    ui.interact(
-                                        no_cycle.rect,
-                                        Id::new("issue_no_cycle"),
-                                        egui::Sense::hover(),
-                                    );
-                                    if no_cycle.clicked() {
-                                        self.draft.cycle.clear();
-                                        ui.close();
-                                    }
-                                    let mut cycles: std::collections::BTreeSet<&str> = self
-                                        .workspace
-                                        .issues
-                                        .iter()
-                                        .filter(|issue| {
-                                            self.workspace.projects.iter().any(|project| {
-                                                project.id == issue.project_id
-                                                    && project.teamspace_id == self.teamspace
+                            });
+                            ui.add_space(12.0);
+                            property(ui, "Project", |ui| {
+                                let name = project.map_or("Project", |p| p.name.as_str());
+                                let color = project
+                                    .map_or(colors.accent, |p| colors.categories[p.color % 6]);
+                                let response = project_badge(
+                                    ui,
+                                    "issue_project",
+                                    name,
+                                    color,
+                                    ui.available_width(),
+                                    self.is_new,
+                                );
+                                if self.is_new {
+                                    keyboard::property_menu(ui, &response, 240.0, |ui| {
+                                        design::dropdown_heading(ui, "PROJECT");
+                                        for project in
+                                            self.workspace.projects.iter().filter(|project| {
+                                                project.teamspace_id == self.teamspace
                                             })
-                                        })
-                                        .map(|issue| issue.cycle.as_str())
-                                        .filter(|cycle| !cycle.trim().is_empty())
-                                        .collect();
-                                    if !cycle.is_empty() {
-                                        cycles.insert(&cycle);
-                                    }
-                                    egui::ScrollArea::vertical()
-                                        .id_salt("cycle_choices")
-                                        .max_height(180.0)
-                                        .show(ui, |ui| {
-                                            for name in cycles {
-                                                let row =
-                                                    keyboard::menu_label(ui, cycle == name, name);
-                                                ui.interact(
-                                                    row.rect,
-                                                    Id::new(("issue_cycle_choice", name)),
-                                                    egui::Sense::hover(),
-                                                );
-                                                if row.clicked() {
-                                                    self.draft.cycle = name.into();
-                                                    ui.close();
-                                                }
+                                        {
+                                            if keyboard::menu_value(
+                                                ui,
+                                                &mut self.draft.project_id,
+                                                project.id,
+                                                &project.name,
+                                            )
+                                            .clicked()
+                                            {
+                                                ui.close();
                                             }
-                                        });
-                                },
+                                        }
+                                    });
+                                }
+                            });
+                            ui.add_space(
+                                (body_height
+                                    - 48.0
+                                    - (ui.cursor().min.y - inspector_start)
+                                    - 124.0)
+                                    .max(8.0),
                             );
-                        });
-                        ui.add_space(6.0);
-                        let estimate = self.draft.estimate;
-                        let estimate_text = if estimate == 0 {
-                            "No estimate".into()
-                        } else {
-                            format!("{estimate} {}", if estimate == 1 { "pt" } else { "pts" })
-                        };
-                        property(ui, "Estimate", |ui| {
-                            value_picker(
-                                ui,
-                                "issue_estimate",
-                                &estimate_text,
-                                estimate == 0,
-                                |ui| {
-                                    let values = [0_u32, 1, 2, 3, 5, 8, 13];
-                                    egui::ScrollArea::vertical()
-                                        .id_salt("estimate_choices")
-                                        .max_height(240.0)
-                                        .show(ui, |ui| {
-                                            for value in values {
-                                                let label = if value == 0 {
-                                                    "No estimate".into()
-                                                } else {
-                                                    format!(
-                                                        "{value} {}",
-                                                        if value == 1 { "pt" } else { "pts" }
-                                                    )
-                                                };
-                                                let row = keyboard::menu_label(
-                                                    ui,
-                                                    estimate == value,
-                                                    label,
-                                                );
-                                                ui.interact(
-                                                    row.rect,
-                                                    Id::new(("issue_estimate_choice", value)),
-                                                    egui::Sense::hover(),
-                                                );
-                                                if row.clicked() {
-                                                    self.draft.estimate = value;
-                                                    ui.close();
+                            ui.separator();
+                            ui.add_space(8.0);
+                            let cycle = self.draft.cycle.clone();
+                            property(ui, "Cycle", |ui| {
+                                value_picker(
+                                    ui,
+                                    "issue_cycle",
+                                    if cycle.is_empty() { "No cycle" } else { &cycle },
+                                    cycle.is_empty(),
+                                    |ui| {
+                                        let no_cycle =
+                                            keyboard::menu_label(ui, cycle.is_empty(), "No cycle");
+                                        ui.interact(
+                                            no_cycle.rect,
+                                            Id::new("issue_no_cycle"),
+                                            egui::Sense::hover(),
+                                        );
+                                        if no_cycle.clicked() {
+                                            self.draft.cycle.clear();
+                                            ui.close();
+                                        }
+                                        let mut cycles: std::collections::BTreeSet<&str> = self
+                                            .workspace
+                                            .issues
+                                            .iter()
+                                            .filter(|issue| {
+                                                self.workspace.projects.iter().any(|project| {
+                                                    project.id == issue.project_id
+                                                        && project.teamspace_id == self.teamspace
+                                                })
+                                            })
+                                            .map(|issue| issue.cycle.as_str())
+                                            .filter(|cycle| !cycle.trim().is_empty())
+                                            .collect();
+                                        if !cycle.is_empty() {
+                                            cycles.insert(&cycle);
+                                        }
+                                        egui::ScrollArea::vertical()
+                                            .id_salt("cycle_choices")
+                                            .max_height(180.0)
+                                            .show(ui, |ui| {
+                                                for name in cycles {
+                                                    let row = keyboard::menu_label(
+                                                        ui,
+                                                        cycle == name,
+                                                        name,
+                                                    );
+                                                    ui.interact(
+                                                        row.rect,
+                                                        Id::new(("issue_cycle_choice", name)),
+                                                        egui::Sense::hover(),
+                                                    );
+                                                    if row.clicked() {
+                                                        self.draft.cycle = name.into();
+                                                        ui.close();
+                                                    }
                                                 }
-                                            }
-                                        });
-                                },
-                            );
-                        });
-                        ui.add_space(6.0);
-                        property(ui, "Created at", |ui| {
-                            let label = if self.is_new {
-                                "On creation".into()
+                                            });
+                                    },
+                                );
+                            });
+                            ui.add_space(6.0);
+                            let estimate = self.draft.estimate;
+                            let estimate_text = if estimate == 0 {
+                                "No estimate".into()
                             } else {
-                                issue_date(self.draft)
+                                format!("{estimate} {}", if estimate == 1 { "pt" } else { "pts" })
                             };
-                            let response = ui.add(
-                                egui::Label::new(
-                                    RichText::new(label).monospace().size(10.5).color(
-                                        if self.is_new {
-                                            colors.subtle
-                                        } else {
-                                            colors.text
-                                        },
-                                    ),
+                            property(ui, "Estimate", |ui| {
+                                value_picker(
+                                    ui,
+                                    "issue_estimate",
+                                    &estimate_text,
+                                    estimate == 0,
+                                    |ui| {
+                                        let values = [0_u32, 1, 2, 3, 5, 8, 13];
+                                        egui::ScrollArea::vertical()
+                                            .id_salt("estimate_choices")
+                                            .max_height(240.0)
+                                            .show(ui, |ui| {
+                                                for value in values {
+                                                    let label = if value == 0 {
+                                                        "No estimate".into()
+                                                    } else {
+                                                        format!(
+                                                            "{value} {}",
+                                                            if value == 1 { "pt" } else { "pts" }
+                                                        )
+                                                    };
+                                                    let row = keyboard::menu_label(
+                                                        ui,
+                                                        estimate == value,
+                                                        label,
+                                                    );
+                                                    ui.interact(
+                                                        row.rect,
+                                                        Id::new(("issue_estimate_choice", value)),
+                                                        egui::Sense::hover(),
+                                                    );
+                                                    if row.clicked() {
+                                                        self.draft.estimate = value;
+                                                        ui.close();
+                                                    }
+                                                }
+                                            });
+                                    },
+                                );
+                            });
+                            ui.add_space(6.0);
+                            property(ui, "Created at", |ui| {
+                                let label = if self.is_new {
+                                    "On creation".into()
+                                } else {
+                                    issue_date(self.draft)
+                                };
+                                let response = ui.add(
+                                    egui::Label::new(
+                                        RichText::new(label).monospace().size(10.5).color(
+                                            if self.is_new {
+                                                colors.subtle
+                                            } else {
+                                                colors.text
+                                            },
+                                        ),
+                                    )
+                                    .selectable(false),
+                                );
+                                ui.interact(
+                                    response.rect,
+                                    Id::new("issue_created_at"),
+                                    egui::Sense::hover(),
                                 )
-                                .selectable(false),
-                            );
-                            ui.interact(
-                                response.rect,
-                                Id::new("issue_created_at"),
-                                egui::Sense::hover(),
-                            )
-                            .on_hover_text(if self.is_new {
-                                "Recorded automatically when you create this issue"
-                            } else {
-                                "Creation date in your Mac's local timezone"
+                                .on_hover_text(if self.is_new {
+                                    "Recorded automatically when you create this issue"
+                                } else {
+                                    "Creation date in your Mac's local timezone"
+                                });
                             });
                         });
-                    });
+                    };
+                    if has_error {
+                        ui.set_width(width - left - 49.0);
+                        egui::ScrollArea::vertical()
+                            .id_salt("issue_properties_scroll")
+                            .max_height(body_height - 48.0)
+                            .auto_shrink([false, false])
+                            .show(ui, contents);
+                    } else {
+                        contents(ui);
+                    }
                 });
         });
         if !self.error.is_empty() {
-            ui.colored_label(ui.visuals().error_fg_color, self.error);
+            Frame::new()
+                .inner_margin(Margin::symmetric(20, 10))
+                .show(ui, |ui| {
+                    ui.set_width(width - 40.0);
+                    super::feedback::error(ui, "issue_error", "Couldn’t save issue", self.error);
+                });
         }
         rule(ui);
         Frame::new()

@@ -237,17 +237,12 @@ impl Form {
                 .halign(egui::Align::Min),
             );
         }
-        if !self.error.is_empty() {
-            ui.add(
-                egui::Label::new(
-                    RichText::new(&self.error)
-                        .size(11.0)
-                        .color(ui.visuals().error_fg_color),
-                )
-                .wrap()
-                .halign(egui::Align::Min),
-            );
-        }
+        super::feedback::error(
+            ui,
+            "workspace_access_error",
+            "Couldn’t update workspace access",
+            &self.error,
+        );
         if !self.message.is_empty() {
             ui.add(
                 egui::Label::new(

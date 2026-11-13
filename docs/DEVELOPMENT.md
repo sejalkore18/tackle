@@ -57,6 +57,18 @@ Scenes: `keyboard` (keyboard-opened status menu and focus outline), `shortcuts`,
 Collaborator settings scenes are `collaborators`, `collaborators-error`, and
 `collaborators-empty` (no Workspace access block).
 
+Error scenes are `conflict` (saved local/remote conflict banner), `conflict-details`
+(open diagnostic popup), `issue-conflict`, `project-conflict`, `storage-error`,
+`sync-error`, `unexpected-error`, `sign-in-error`, `project-error`,
+`workspace-error`, and `image-error`.
+Check representative banners, forms, and Details at normal and minimum window
+sizes in both appearances. Error notices must keep recovery actions reachable and
+retain the full diagnostic text for Copy details. To verify behavior manually with
+disposable account data, open an issue/project draft, change a different field
+through another client, then save: both edits should remain. Repeat with the same
+field: the local edit must remain available with a conflict message and no silent
+remote overwrite. Resolve the shown fields and retry without signing out.
+
 To record a deterministic drag-and-drop animation for visual review, the snapshot build can capture 75 frames at a simulated 60 fps into a directory:
 
 ```sh
