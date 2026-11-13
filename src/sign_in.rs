@@ -17,12 +17,7 @@ impl Draft {
     }
 }
 
-pub(super) fn show(
-    ui: &mut egui::Ui,
-    draft: &mut Draft,
-    busy: bool,
-) -> Option<super::auth::Request> {
-    let colors = crate::theme::palette(ui.ctx());
+pub(super) fn header(ui: &mut egui::Ui) {
     let (header, _) = ui.allocate_exact_size(
         Vec2::new(ui.available_width(), super::HEADER_HEIGHT),
         egui::Sense::hover(),
@@ -33,9 +28,19 @@ pub(super) fn show(
         egui::Sense::CLICK | egui::Sense::DRAG,
     );
     super::titlebar_drag(ui.ctx(), &drag);
+}
 
+pub(super) fn show(
+    ui: &mut egui::Ui,
+    draft: &mut Draft,
+    busy: bool,
+) -> Option<super::auth::Request> {
+    let colors = crate::theme::palette(ui.ctx());
     let width = 456.0_f32.min(ui.available_width() - 48.0);
-    ui.add_space(((ui.available_height() - 470.0) / 2.0).max(16.0));
+    ui.add_space(
+        ((ui.available_height() - if draft.error.is_empty() { 470.0 } else { 550.0 }) / 2.0)
+            .max(16.0),
+    );
     let mut sign_in = false;
     ui.horizontal(|ui| {
         ui.add_space(((ui.available_width() - width) / 2.0).max(0.0));
@@ -151,10 +156,15 @@ pub(super) fn show(
                     sign_in = ready && (response.clicked() || enter);
                     if !draft.error.is_empty() {
                         ui.add_space(8.0);
-                        ui.label(
-                            RichText::new(&draft.error)
-                                .size(11.0)
-                                .color(ui.visuals().error_fg_color),
+                        super::feedback::error(
+                            ui,
+                            "sign_in_error",
+                            if draft.creating_user {
+                                "Couldn’t create your account"
+                            } else {
+                                "Couldn’t sign in"
+                            },
+                            &draft.error,
                         );
                     }
                 });

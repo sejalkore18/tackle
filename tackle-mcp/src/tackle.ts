@@ -1,4 +1,5 @@
 import { ObjectId, type ClientSession, type Filter, type MongoClient, type UpdateFilter } from "mongodb";
+import { issueRevision, mergeIssueChanges } from "./issue-revision.js";
 
 const collation = { locale: "simple" };
 const backlog = ["Backlog", "Todo"];
@@ -338,7 +339,8 @@ export class Tackle {
       if (!issue) {
         throw new WorkflowError(`Issue ${project.key}-${number} was not found in the selected project.`);
       }
-      return { workspace, issue: details(project, issue), revision: metadata.revision ?? null };
+      const current = details(project, issue);
+      return { workspace, issue: current, revision: issueRevision(workspace.id, issue._id, metadata.revision ?? null, current) };
     });
   }
 
@@ -350,11 +352,8 @@ export class Tackle {
       if (!issue) {
         throw new WorkflowError("No issue with that ID exists in the selected project.");
       }
-      if (revision !== (metadata.revision ?? null)) {
-        throw new WorkflowError("The workspace changed since the issue was fetched. Fetch it again and review the changes.");
-      }
       this.checkAssignee(metadata, changes.assignee);
-      const changed = { ...changes };
+      const changed = mergeIssueChanges(workspace.id, issueId, revision, metadata.revision ?? null, details(project, issue), changes);
       const statusChanged = changed.status !== undefined && changed.status !== summarize(project, issue).status;
       if (!statusChanged) {
         delete changed.status;

@@ -53,6 +53,7 @@ additional surface descriptions are documentation labels, not new code tokens.
 | Theme palettes and appearance persistence | [src/theme.rs](src/theme.rs), especially `Theme::palette`, `apply`, `Appearance` |
 | Global style, fonts, app shell, status/label mapping | [src/main.rs](src/main.rs), especially `configure`, `status_color`, `priority_color`, `label_color` |
 | Icons, text weights, buttons, chips, tabs, dropdown styling | [src/design.rs](src/design.rs) |
+| Error notices, diagnostic details and recovery actions | [src/feedback.rs](src/feedback.rs) |
 | Timing, easing, hover and drag poses | [src/motion.rs](src/motion.rs) |
 | Board wells, placement feedback, scrolling and drag state | [src/board.rs](src/board.rs) |
 | Grouped issue rows | [src/issue_list.rs](src/issue_list.rs) |
@@ -210,15 +211,35 @@ These are existing component-specific values, not replacements for core tokens.
 | Primary action pressed | `#5753D2` | `primary()` button |
 | Primary action text | `#FFFFFF` | Filled primary action only |
 | Modal scrim | RGBA 3, 4, 8, 180 | Shared modal backdrop; keeps the board faintly visible; alpha is on a 0–255 scale |
-| Persistent storage-error banner | `#44252A` | App-level error surface |
+| Error surface tint | `#44252A` | Mixed into `CARD` at 16% for error notices |
 | Settings destructive emphasis | `#E17382` | Deletion labels and destructive accents |
 | Settings delete action fill | `#A63E4E` | Confirmed destructive action |
 | Issue delete action fill | `#AA414D` | Issue-editor destructive action |
 
-Inline errors use egui's `Color32::LIGHT_RED` in several components. Preserve that
-existing treatment when extending those components. Do not replace all destructive
-states with the rose category color: a label category and a destructive action
-carry different meanings.
+Errors use the shared notice treatment in `feedback.rs`, rather than bare red
+paragraphs or large solid red banners. Keep destructive confirmations separate:
+their existing danger colors still communicate permanent actions.
+
+Notices use an 8-point radius, 12-point inset, a 20-point alert icon, a subtle tinted
+surface, and a 1-point border. Error borders mix `BORDER` with `danger` at 22%;
+concurrent-edit notices use `high` amber with a 3.5% tint in `CARD`. Titles use
+12-point semibold `TEXT`; guidance uses 11.5-point `MUTED`. Compact inline
+validation omits a redundant title and keeps the actionable message beside the
+form. Banners sit below the page header with 20-point horizontal clearance.
+
+Long messages and diagnostic codes belong in a Details popup, with the existing
+dropdown surface, a scroll area capped at 35% of the viewport (100–260 points),
+and a keyboard-accessible Copy details action. Keep complete diagnostics available;
+do not truncate saved errors or infer that unknown failures left data unchanged.
+Details/Retry/Dismiss actions have 28-point minimum hit height and visible focus.
+Critical storage failures remain visible and read-only; unresolved conflicts cannot
+be dismissed. Retry only when the underlying operation supports it.
+
+Concurrent edits use “Changes need review” and explain whether a draft or a saved
+local change is preserved. Latest remote values appear in Details. “Keep local and
+sync” explicitly acknowledges saved conflicts. Drafts remain open and rebase for
+review; a second explicit Save checks any further intervening edit. Sign-out is
+not required to retry synchronization.
 
 ### Derived colors
 
@@ -369,9 +390,12 @@ columns retain their own vertical scrolling. Preserve edge scrolling during a dr
 List rows hide some trailing metadata at narrower widths (the existing threshold
 is 800 points). Do not shrink issue titles to preserve every secondary field.
 
-Issue modals cap their content width at 856 and leave 32 points of horizontal
-viewport clearance. Their body divides into a two-thirds content pane and a
-one-third inspector, with constrained scrollable content so actions remain usable.
+Issue modals cap their content width at 988 and leave 32 points of horizontal
+viewport clearance. Their body caps at 576 points, shrinking to reserve 160 points
+of vertical viewport space for modal chrome and clearance, with additional room
+reserved for errors. The inspector uses one-third of the body width up to 300
+points, including its padding, and leaves the remaining width for content. Primary
+property rows have 12-point gaps. Content stays scrollable so actions remain usable.
 Project creation uses 660-point content width; project detail editing uses 560 with
 a bounded description area and a compact Save/Cancel footer. Teamspace and
 destructive-confirmation modals use 480. Reuse the existing small-window behavior and long-label clipping.
@@ -570,8 +594,9 @@ save.
 
 ### Feedback and destructive flows
 
-Show validation errors close to the affected dialog/control and keep the draft
-open so the user can correct it. Storage errors belong in the app-level error
+Use the shared error notice close to the affected dialog/control and keep the draft
+open so the user can correct it. Reserve room for notices in small dialogs; bound
+long diagnostics in Details so Save/Cancel and destructive confirmations stay visible. Storage errors belong in the app-level error
 surface and must not imply that a failed change was saved. Clipboard feedback is
 local to the triggering control; the agent-prompt copy confirmation lasts 3 seconds.
 

@@ -153,6 +153,7 @@ impl Loaded {
                     &mut next_id,
                 )?;
                 let local_id = state.teamspaces[0].id;
+                let base = Some(state.clone());
                 (
                     state,
                     Link {
@@ -165,6 +166,8 @@ impl Loaded {
                         id_map,
                         remote_next_id,
                         remote_revision,
+                        base,
+                        conflicts: vec![],
                         revision: 0,
                     },
                 )
@@ -278,7 +281,7 @@ fn local_workspaces(
     Ok((combined, selected))
 }
 
-fn owned_scope(state: &Workspace, local_id: u64) -> Result<Workspace, String> {
+pub(super) fn owned_scope(state: &Workspace, local_id: u64) -> Result<Workspace, String> {
     let team = state
         .teamspaces
         .iter()

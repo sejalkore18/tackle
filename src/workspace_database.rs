@@ -7,6 +7,7 @@ use mongodb::{
 };
 use tackle::model::{Issue, Project, Workspace};
 
+#[derive(Clone)]
 pub(super) struct Snapshot {
     local_id: u64,
     name: String,
@@ -15,6 +16,7 @@ pub(super) struct Snapshot {
     projects: Vec<Project>,
     issues: Vec<Issue>,
     expected_revision: Option<Option<String>>,
+    base: Option<Workspace>,
 }
 impl Snapshot {
     pub fn capture(state: &Workspace, local_id: u64) -> Option<Self> {
@@ -33,6 +35,7 @@ impl Snapshot {
             next_id: state.next_id,
             projects,
             expected_revision: None,
+            base: None,
             issues: state
                 .issues
                 .iter()
@@ -71,7 +74,30 @@ impl Snapshot {
                 .ok_or("Workspace snapshot is missing.")?;
         }
         snapshot.expected_revision = Some(link.remote_revision.clone());
+        snapshot.base = link.base.clone();
+        if let Some(base) = &mut snapshot.base
+            && !link.id_map.is_empty()
+        {
+            let inverse = link
+                .id_map
+                .iter()
+                .map(|(remote, local)| (*local, *remote))
+                .collect();
+            super::workspace_identity::translate(base, &inverse)?;
+        }
         Ok(Some(snapshot))
+    }
+    fn workspace(&self) -> Workspace {
+        Workspace {
+            version: self.version,
+            next_id: self.next_id,
+            teamspaces: vec![tackle::model::Teamspace {
+                id: self.local_id,
+                name: self.name.clone(),
+            }],
+            projects: self.projects.clone(),
+            issues: self.issues.clone(),
+        }
     }
     fn documents(mut self, username: &str, workspace_id: &str) -> Result<Documents, String> {
         let mut projects = vec![];
@@ -130,6 +156,54 @@ struct Documents {
     issues: Vec<Document>,
     pictures: Vec<Document>,
     metadata: Document,
+}
+
+pub(super) struct Reconciled {
+    pub state: Workspace,
+    pub base: Workspace,
+    pub revision: Option<String>,
+    pub conflicts: Vec<String>,
+}
+
+// Download a consistent snapshot, merge against the durable common ancestor, then
+// use the existing transactional revision guard. A writer racing this read still
+// cannot be overwritten by the upload.
+pub(super) fn reconcile(
+    username: &str,
+    workspace_id: &str,
+    snapshot: Snapshot,
+    registered: bool,
+) -> Result<Reconciled, String> {
+    let mut state = snapshot.workspace();
+    let mut snapshot = snapshot;
+    if registered {
+        let (remote, revision) = download(&super::auth::client()?, username, workspace_id)?;
+        if snapshot.expected_revision.as_ref() != Some(&revision) {
+            let merged = match snapshot.base.as_ref() {
+                Some(base) => super::workspace_merge::workspace(base, &state, &remote)?,
+                None => super::workspace_merge::without_base(&state, &remote)?,
+            };
+            state = merged.state;
+            if !merged.conflicts.is_empty() {
+                return Ok(Reconciled {
+                    state,
+                    base: remote,
+                    revision,
+                    conflicts: merged.conflicts,
+                });
+            }
+        }
+        snapshot = Snapshot::capture(&state, state.teamspaces[0].id)
+            .ok_or("Workspace snapshot is missing.")?;
+        snapshot.expected_revision = Some(revision);
+    }
+    let revision = sync(username, workspace_id, snapshot)?;
+    Ok(Reconciled {
+        base: state.clone(),
+        state,
+        revision: Some(revision),
+        conflicts: vec![],
+    })
 }
 
 pub(super) fn sync(
@@ -229,7 +303,7 @@ fn upload(
     }
     result.map(|()| revision).map_err(|_| {
         if access_denied { "You no longer have access to this workspace. Your local edits were preserved.".into() }
-        else if conflict { "This shared workspace changed elsewhere. Your local edits were preserved; merge them before retrying.".into() }
+        else if conflict { "409 Conflict: This shared workspace changed elsewhere. Your local edits were preserved. Retry sync to merge the latest changes.".into() }
         else { "Could not sync workspace data. Check MongoDB write permissions and transaction support; sign in again to retry.".into() }
     })
 }
@@ -384,6 +458,55 @@ mod live_tests {
                 .unwrap(),
             picture.png_base64
         );
+        // Simulate an MCP/other-desktop write after this desktop captured its draft.
+        let base = state.clone();
+        let revision = download(&client, &username, &id).unwrap().1;
+        let mut local = base.clone();
+        local.issues[0].title = "Local issue title".into();
+        local.projects[0].name = "Local project name".into();
+        let mut remote = base.clone();
+        remote.issues[0].description = "Agent description".into();
+        remote.projects[0].description = "Remote project details".into();
+        sync(
+            &username,
+            &id,
+            Snapshot::capture(&remote, local_id).unwrap(),
+        )
+        .unwrap();
+        let mut stale = Snapshot::capture(&local, local_id).unwrap();
+        stale.expected_revision = Some(revision);
+        stale.base = Some(base);
+        assert!(
+            sync(&username, &id, stale.clone())
+                .unwrap_err()
+                .contains("409 Conflict")
+        );
+        let merged = reconcile(&username, &id, stale, true).unwrap();
+        assert!(merged.conflicts.is_empty());
+        state = download(&client, &username, &id).unwrap().0;
+        assert_eq!(state.issues[0].title, "Local issue title");
+        assert_eq!(state.issues[0].description, "Agent description");
+        assert_eq!(state.projects[0].name, "Local project name");
+        assert_eq!(state.projects[0].description, "Remote project details");
+        let base = state.clone();
+        local = base.clone();
+        local.issues[0].title = "Conflicting local title".into();
+        remote = base.clone();
+        remote.issues[0].title = "Conflicting agent title".into();
+        let mut stale = Snapshot::capture(&local, local_id).unwrap();
+        stale.expected_revision = Some(merged.revision);
+        stale.base = Some(base);
+        sync(
+            &username,
+            &id,
+            Snapshot::capture(&remote, local_id).unwrap(),
+        )
+        .unwrap();
+        let conflict = reconcile(&username, &id, stale, true).unwrap();
+        assert_eq!(conflict.conflicts.len(), 1);
+        assert_eq!(conflict.state.issues[0].title, "Conflicting local title");
+        state = download(&client, &username, &id).unwrap().0;
+        assert_eq!(state.issues[0].title, "Conflicting agent title");
         let original_name = state.projects[0].name.clone();
         // Fail after project writes and prove the transaction rolls them back.
         db.run_command(
@@ -661,6 +784,8 @@ mod identity_tests {
             id_map,
             remote_next_id: original.next_id,
             remote_revision: None,
+            base: None,
+            conflicts: vec![],
             revision: 0,
         };
         let new_id = imported

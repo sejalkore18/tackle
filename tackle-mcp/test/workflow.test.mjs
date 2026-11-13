@@ -303,7 +303,7 @@ test("PM tools search legacy records and atomically create and edit issues", {
   const fetch = (number) => call("get_issue", { ...target, number });
   const before = (await fetch("1")).structuredContent;
   assert.equal(before.issue.createdAt, null);
-  assert.equal(before.revision, null);
+  assert.match(before.revision, /^issue-v1:/);
 
   const rejected = await call("create_issue", { ...target, fields: { title: "Invalid", assignee: "unknown" } });
   assert.equal(rejected.isError, true);
@@ -330,7 +330,23 @@ test("PM tools search legacy records and atomically create and edit issues", {
   assert.deepEqual(next.issues.map(({ reference }) => reference), ["WEB-4"]);
 
   const edit = (revision, changes) => call("update_issue", { ...target, issueId: legacyId, revision, changes });
-  assert.equal((await edit(before.revision, { status: "Done" })).isError, true);
+  // Unrelated issue creation no longer invalidates this issue read.
+  assert.equal((await edit(before.revision, { priority: "Low" })).isError, undefined);
+  const sameRead = (await fetch("1")).structuredContent;
+  const independent = await Promise.all([
+    edit(sameRead.revision, { description: "Local desktop field" }),
+    call("update_issue", { ...target, issueId: legacyId, revision: sameRead.revision, changes: { label: "Agent field" } }, other),
+  ]);
+  assert.ok(independent.every((result) => !result.isError), JSON.stringify(independent));
+  const merged = (await fetch("1")).structuredContent;
+  assert.equal(merged.issue.description, "Local desktop field");
+  assert.equal(merged.issue.label, "Agent field");
+  const conflicting = await Promise.all([
+    edit(merged.revision, { title: "First writer" }),
+    call("update_issue", { ...target, issueId: legacyId, revision: merged.revision, changes: { title: "Second writer" } }, other),
+  ]);
+  assert.equal(conflicting.filter((result) => result.isError).length, 1);
+  assert.match(conflicting.find((result) => result.isError).content[0].text, /409 Conflict.*title/);
   const current = (await fetch("1")).structuredContent;
   assert.equal((await edit(current.revision, { status: "Backlog" })).structuredContent.updated, false);
   const moved = (await edit(current.revision, {
@@ -338,7 +354,7 @@ test("PM tools search legacy records and atomically create and edit issues", {
   })).structuredContent.issue;
   assert.ok(moved.completedAt > 0);
   assert.equal(moved.createdAt, null);
-  assert.equal(moved.description, before.issue.description);
+  assert.equal(moved.description, "Local desktop field");
   assert.equal(moved.attachmentCount, 1);
   const done = (await fetch("1")).structuredContent;
   const edited = (await edit(done.revision, { label: "" })).structuredContent.issue;

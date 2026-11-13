@@ -63,11 +63,25 @@ for Tackle project and issue management requests.
 - `search_issues` lists a project's issues with text and field filters. Pass
   `nextAfterNumber` as `afterNumber` to continue a search.
 - `get_issue` reads a ticket by its public issue number and returns its
-  internal ID and the current workspace revision.
+  internal ID and an opaque issue revision token.
 - `create_issue` assigns the next project issue number and appends the issue
   to the workspace's saved order in the same transaction.
 - `update_issue` patches the specified fields, including status, using the
-  revision from `get_issue` to detect intervening changes.
+  revision from `get_issue` to merge independent field edits and reject conflicting edits.
+
+The request/response shapes are unchanged. **Revision semantics changed:** forward
+the `revision` string unchanged; it now contains scoped field fingerprints rather
+than a bare workspace revision (including for legacy workspaces without a revision).
+Old bare workspace revisions and `null` remain accepted with the previous strict
+workspace check. Tokens work across connector instances and contain no description
+or attachment contents. Subtasks remain one replacement field.
+
+The merge rule matches desktop drafts: unchanged fields retain the latest saved
+value; independent edits merge; identical edits succeed; different edits to the
+same field fail atomically with `409 Conflict` and the field names. This connector
+uses stdio, so conflicts are MCP `isError` tool results with `409 Conflict` text,
+not HTTP responses. Refetch and review before retrying a conflict. AI claim/review
+and blocker actions continue to read and guard their state within one transaction.
 
 ## Work through a project's AI backlog
 
@@ -113,12 +127,17 @@ continues with independent tickets.
 
 The MCP server handles the ticket workflow when called by the client. Tackle
 loads updates on its next account refresh. Edits preserve the saved issue order and write the issue and workspace
-revision in the same transaction, so a
-stale desktop save triggers Tackle's existing sync conflict handling.
+revision in the same transaction. Desktop uploads merge against their last synced
+snapshot and still compare the workspace revision transactionally, so a racing
+writer cannot be overwritten. Conflicting local values and remote-value previews
+remain available across restarts until the user explicitly retries. Older pending
+caches without a common ancestor require review rather than guessing which edits
+are independent.
 
 ## Verify
 
-`npm test` builds the server and tests MCP tool discovery over stdio. Set
+`npm test` builds the server, tests field concurrency checks and MCP tool discovery
+over stdio. Set
 `TACKLE_TEST_MONGODB_URI` to a **disposable test replica set** to also exercise
 the workflow against MongoDB. The integration tests create and drop randomly
 named workspace databases and remove their temporary account records.

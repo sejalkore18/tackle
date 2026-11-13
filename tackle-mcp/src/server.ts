@@ -1,6 +1,7 @@
 import { McpServer, type CallToolResult } from "@modelcontextprotocol/server";
 import * as z from "zod/v4";
 import { priorities, statuses, WorkflowError, workspaceIdPattern, type Tackle } from "./tackle.js";
+import { EditConflict } from "./issue-revision.js";
 
 const projectKey = z.string().trim().regex(/^[a-zA-Z0-9]{1,8}$/).toUpperCase()
   .describe("Tackle project key, for example WEB.");
@@ -41,7 +42,7 @@ async function withToolErrors(run: () => Promise<CallToolResult>): Promise<CallT
   try {
     return await run();
   } catch (error) {
-    const message = error instanceof WorkflowError
+    const message = error instanceof WorkflowError || error instanceof EditConflict
       ? error.message
       : "Tackle could not confirm the database operation. Check MongoDB connectivity, workspace permissions, and transaction support. Check the saved state before retrying a write.";
     return { isError: true, content: [{ type: "text" as const, text: message }] };
@@ -77,7 +78,7 @@ export function createServer(tackle: Tackle) {
     tackle.searchIssues(projectKey, workspaceId, filters, limit, afterNumber ? BigInt(afterNumber) : undefined)));
 
   server.registerTool("get_issue", {
-    description: "Fetch a Tackle issue by its public project key and issue number. Returns the internal issue ID and workspace revision needed for edits.",
+    description: "Fetch a Tackle issue by its public project key and issue number. Returns the internal issue ID and opaque revision token needed for edits.",
     inputSchema: targetProject.extend({ number: decimalId.describe("Number in the public reference. For WEB-12, pass 12 as a string.") }),
     annotations: readOnly,
   }, ({ projectKey, workspaceId, number }) => result(() => tackle.getIssue(projectKey, BigInt(number), workspaceId)));
@@ -92,7 +93,7 @@ export function createServer(tackle: Tackle) {
     description: "Edit selected fields on an existing issue, including moving it to another status. Omitted fields stay as saved.",
     inputSchema: targetProject.extend({
       issueId: decimalId.describe("Internal issue ID returned by get_issue."),
-      revision: z.string().nullable().describe("Workspace revision from get_issue. Pass null if that call returned null."),
+      revision: z.string().nullable().describe("Opaque revision from get_issue. Forward unchanged; independent field edits merge, conflicting edits return 409 Conflict."),
       changes: issueFields.partial().refine((changes) => Object.keys(changes).length > 0, "Provide at least one field to update."),
     }),
     annotations: write,

@@ -12,6 +12,8 @@ mod collaborators;
 mod description_images;
 mod description_toolbar;
 mod design;
+mod draft_merge;
+mod feedback;
 mod filter_preferences;
 mod issue_editor;
 mod issue_filters;
@@ -37,6 +39,7 @@ mod workspace_deletion;
 mod workspace_identity;
 mod workspace_lifecycle;
 mod workspace_members;
+mod workspace_merge;
 mod workspace_storage;
 mod workspace_switcher;
 use design::{Icon, icon, icon_button, mix, pill};
@@ -145,6 +148,7 @@ struct Tackle {
     error: String,
     focus_search: bool,
     focus_dialog: bool,
+    dialog_base: Option<draft_merge::Base>,
     dialog_return_focus: Option<Id>,
     board_state: board::State,
     picture_editor: description_images::Editor,
@@ -244,6 +248,7 @@ impl Tackle {
             error,
             focus_search: false,
             focus_dialog: false,
+            dialog_base: None,
             dialog_return_focus: None,
             board_state: board::State::default(),
             picture_editor: description_images::Editor::new(&cc.egui_ctx),
@@ -268,6 +273,75 @@ impl Tackle {
         let app = {
             let mut app = app;
             match std::env::var("TACKLE_SNAPSHOT_SCENE").as_deref() {
+                Ok("conflict" | "conflict-details") => {
+                    app.workspace_accounts =
+                        workspace_accounts::Registry::preview_conflict(app.teamspace);
+                }
+                Ok("storage-error") => {
+                    app.storage_blocked = true;
+                    app.error = "Saved workspace data could not be loaded. The file has been preserved. Resolve the unsupported file format or restore a valid workspace before restarting Tackle.".into();
+                }
+                Ok("sync-error") => {
+                    app.workspace_accounts =
+                        workspace_accounts::Registry::preview_failure(app.teamspace);
+                    app.error = "Workspace saved locally, but its database sync is pending. Could not reach MongoDB. Check your connection and retry sync.".into();
+                }
+                Ok("unexpected-error") => {
+                    app.error = "The requested action couldn’t finish. An unexpected filesystem response was received while saving workspace.json. Check the folder permissions and try again. Diagnostic context: the saved workspace remains available for review.".into();
+                }
+                Ok("sign-in-error") => {
+                    app.view = View::SignIn;
+                    app.sign_in.set_error(
+                        "The username or password is incorrect. Check your details and try again."
+                            .into(),
+                    );
+                }
+                Ok("project-error") => {
+                    app.show_dialog(Dialog::Project {
+                        name: String::new(),
+                        key: String::new(),
+                        description: String::new(),
+                        color: 0,
+                    });
+                    app.dialog_error = "Give your project a name.".into();
+                }
+                Ok("workspace-error") => {
+                    app.show_dialog(Dialog::Teamspace {
+                        storage: Storage::Local,
+                        name: String::new(),
+                        focus_name: true,
+                    });
+                    app.dialog_error = "Give your workspace a name.".into();
+                }
+                Ok("issue-conflict") => {
+                    let mut draft = app.state.issues[0].clone();
+                    app.show_dialog(Dialog::Issue {
+                        draft: draft.clone(),
+                        is_new: false,
+                        confirm_delete: false,
+                    });
+                    draft.title = "My unsaved title".into();
+                    app.state.issues[0].title = "Agent updated the title".into();
+                    if let Err(error) = app.save_issue_draft(&mut draft) {
+                        app.dialog_error = error;
+                    }
+                    if let Some(Dialog::Issue { draft: local, .. }) = &mut app.dialog {
+                        *local = draft;
+                    }
+                }
+                Ok("project-conflict") => {
+                    app.edit_project(app.state.projects[0].id);
+                    app.state.projects[0].name = "Remote project name".into();
+                    if let Some(Dialog::EditProject { name, .. }) = &mut app.dialog {
+                        *name = "My project name".into();
+                    }
+                    if let Some(mut dialog) = app.dialog.take() {
+                        if let Err(error) = app.save_project_draft(&mut dialog) {
+                            app.dialog_error = error;
+                        }
+                        app.dialog = Some(dialog);
+                    }
+                }
                 Ok(
                     scene @ ("issue" | "keyboard" | "label-dropdown" | "assignee-dropdown"
                     | "status-dropdown" | "priority-dropdown"),
@@ -318,7 +392,7 @@ impl Tackle {
                         confirm_delete: false,
                     });
                 }
-                Ok("image") => {
+                Ok(scene @ ("image" | "image-error")) => {
                     let mut draft = app.state.issues[0].clone();
                     let image = image::load_from_memory(include_bytes!("../assets/Tackle.png"))
                         .unwrap()
@@ -353,6 +427,9 @@ impl Tackle {
                         is_new: false,
                         confirm_delete: false,
                     });
+                    if scene == "image-error" {
+                        app.picture_editor.preview_error();
+                    }
                 }
                 Ok("new-issue")
                 | Ok("project-dropdown")
@@ -576,6 +653,27 @@ impl Tackle {
     fn show_dialog(&mut self, dialog: Dialog) {
         self.dialog_error.clear();
         self.picture_editor.reset();
+        self.dialog_base = match &dialog {
+            Dialog::Issue {
+                draft,
+                is_new: false,
+                ..
+            } => self
+                .state
+                .issues
+                .iter()
+                .find(|issue| issue.id == draft.id)
+                .cloned()
+                .map(draft_merge::Base::Issue),
+            Dialog::EditProject { id, .. } => self
+                .state
+                .projects
+                .iter()
+                .find(|project| project.id == *id)
+                .cloned()
+                .map(draft_merge::Base::Project),
+            _ => None,
+        };
         self.dialog = Some(dialog);
         self.focus_dialog = true;
     }
@@ -779,6 +877,7 @@ impl Tackle {
             );
         }
         self.dialog = None;
+        self.dialog_base = None;
         self.dialog_error.clear();
         self.picture_editor.reset();
         self.collaborators = collaborators::Form::default();
@@ -931,6 +1030,7 @@ impl Tackle {
         self.error.clear();
         self.sign_in = sign_in::Draft::default();
         self.dialog = None;
+        self.dialog_base = None;
         self.dialog_error.clear();
         self.dialog_return_focus = None;
         self.focus_dialog = false;
@@ -959,6 +1059,8 @@ impl Tackle {
         );
     }
     fn settings(&mut self, ui: &mut egui::Ui) {
+        let header_action = settings::header(ui);
+        self.error_banner(ui);
         self.prepare_collaborators(self.teamspace, ui.ctx());
         let workspace_id = self
             .auth
@@ -982,7 +1084,9 @@ impl Tackle {
             &self.settings_message,
             &mut self.collaborators,
             storage_control,
-        ) {
+        )
+        .or(header_action)
+        {
             Some(settings::Action::Storage(Storage::Local)) => {
                 self.show_dialog(Dialog::LocalizeWorkspace {
                     id: self.teamspace,
@@ -1750,7 +1854,7 @@ impl Tackle {
             }
         }
         let modal_width = match &dialog {
-            Dialog::Issue { .. } => 856.0_f32.min(ctx.content_rect().width() - 32.0),
+            Dialog::Issue { .. } => 988.0_f32.min(ctx.content_rect().width() - 32.0),
             Dialog::Project { .. } => 660.0,
             Dialog::EditProject { .. } => 560.0,
             Dialog::Shortcuts => 680.0,
@@ -1955,15 +2059,17 @@ impl Tackle {
             close = true;
         }
         if let Some(direction) = navigate {
-            if let Dialog::Issue { draft, .. } = &dialog {
-                match self.commit(|s| s.update_issue(draft.clone())) {
+            if let Dialog::Issue { draft, .. } = &mut dialog {
+                match self.save_issue_draft(draft) {
                     Ok(()) => {
                         let issues = self.filtered_issues();
                         if let Some(index) = issues.iter().position(|issue| issue.id == draft.id) {
                             let next =
                                 (index as i32 + direction).rem_euclid(issues.len() as i32) as usize;
+                            let draft = (*issues[next]).clone();
+                            self.dialog_base = Some(draft_merge::Base::Issue(draft.clone()));
                             dialog = Dialog::Issue {
-                                draft: (*issues[next]).clone(),
+                                draft,
                                 is_new: false,
                                 confirm_delete: false,
                             };
@@ -1985,22 +2091,14 @@ impl Tackle {
                 }
             }
         } else if save {
-            let result = match &dialog {
+            let result = match &mut dialog {
                 Dialog::CopyProject {
                     id,
                     destination,
                     key,
                     ..
                 } => self.copy_project(*id, *destination, key),
-                Dialog::EditProject {
-                    id,
-                    name,
-                    key,
-                    description,
-                    color,
-                } => self.commit(|state| {
-                    state.update_project_details(*id, name, key, description, *color)
-                }),
+                Dialog::EditProject { .. } => self.save_project_draft(&mut dialog),
                 Dialog::Shortcuts => Ok(()),
                 Dialog::DeleteProject {
                     id, confirmation, ..
@@ -2029,14 +2127,13 @@ impl Tackle {
                     }
                     result
                 }
-                Dialog::Issue { draft, is_new, .. } => self.commit(|s| {
+                Dialog::Issue { draft, is_new, .. } => {
                     if *is_new {
-                        s.add_issue(draft.clone())?;
+                        self.commit(|state| state.add_issue(draft.clone()).map(|_| ()))
                     } else {
-                        s.update_issue(draft.clone())?;
+                        self.save_issue_draft(draft)
                     }
-                    Ok(())
-                }),
+                }
             };
             match result {
                 Ok(()) => close = !self.workspace_deletion.busy(),
@@ -2049,6 +2146,7 @@ impl Tackle {
         if !close {
             self.dialog = Some(dialog);
         } else {
+            self.dialog_base = None;
             self.picture_editor.reset();
             if let Some(id) = self.dialog_return_focus {
                 ctx.memory_mut(|memory| memory.request_focus(id));
@@ -2249,20 +2347,9 @@ impl Tackle {
                     ui.disable();
                 }
                 ui.spacing_mut().item_spacing.y = 0.0;
-                if !self.error.is_empty() {
-                    Frame::new()
-                        .fill(colors.error_bg)
-                        .corner_radius(6)
-                        .inner_margin(12)
-                        .show(ui, |ui| {
-                            ui.label(RichText::new(&self.error).color(ui.visuals().error_fg_color));
-                            if !self.storage_blocked && ui.small_button("Dismiss").clicked() {
-                                self.error.clear();
-                            }
-                        });
-                    ui.add_space(10.0);
-                }
                 if self.view == View::SignIn {
+                    sign_in::header(ui);
+                    self.error_banner(ui);
                     if let Some(result) = self.auth.poll() {
                         match result {
                             Ok(loaded) => {
@@ -2290,6 +2377,7 @@ impl Tackle {
                     return;
                 }
                 self.header(ui);
+                self.error_banner(ui);
                 if self.view == View::Projects {
                     Frame::new()
                         .inner_margin(Margin::symmetric(24, 28))
@@ -2362,7 +2450,7 @@ impl Tackle {
         if !data_busy
             && let Some(error) = self.workspace_accounts.update(
                 &self.repo,
-                &self.state,
+                &mut self.state,
                 self.auth.username.as_deref(),
                 ctx,
             )
@@ -2582,6 +2670,20 @@ impl eframe::App for Tackle {
                     pos,
                     button: egui::PointerButton::Primary,
                     pressed: self.snapshot_frames == 3,
+                    modifiers: egui::Modifiers::NONE,
+                });
+            }
+
+            if dropdown_scene == "conflict-details"
+                && matches!(self.snapshot_frames, 5 | 6)
+                && let Some(button) = ctx.read_response(Id::new("workspace_error").with("details"))
+            {
+                let pos = button.rect.center();
+                input.events.push(egui::Event::PointerMoved(pos));
+                input.events.push(egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed: self.snapshot_frames == 5,
                     modifiers: egui::Modifiers::NONE,
                 });
             }
