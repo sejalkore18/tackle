@@ -316,8 +316,10 @@ test("PM tools search legacy records and atomically create and edit issues", {
   const saved = created.map((result) => result.structuredContent.issue);
   assert.deepEqual(saved.map(({ reference }) => reference).sort(), ["WEB-3", "WEB-4"]);
   assert.equal(saved[0].completedAt, saved[0].createdAt);
+  assert.equal(saved[0].assignee, "AI ");
   assert.equal(saved[1].status, "Backlog");
   assert.equal(saved[1].priority, "Medium");
+  assert.equal(saved[1].assignee, "AI");
   const afterCreate = await metadata.findOne({ _id: workspaceId });
   assert.equal(afterCreate.next_id, String(projectId + 4n));
   assert.deepEqual(afterCreate.issue_order, [legacyId, String(projectId + 2n), String(projectId + 3n)]);
@@ -366,4 +368,8 @@ test("PM tools search legacy records and atomically create and edit issues", {
   assert.equal(stored.completed_at, undefined);
   assert.equal(stored.number, 1n);
   assert.deepEqual(stored.picture_ids, [`${legacyId}:1`]);
+  const unassigned = await call("create_issue", { ...target, fields: { title: "Explicitly unassigned", assignee: "" } });
+  assert.ok(!unassigned.isError, JSON.stringify(unassigned));
+  assert.equal(unassigned.structuredContent.issue.assignee, "");
+  assert.equal((await issues.findOne({ _id: unassigned.structuredContent.issue.issueId })).assignee, "");
 });

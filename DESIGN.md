@@ -455,7 +455,7 @@ so clicking the middle of a badge reliably opens the picker.
 The issue Assignee menu offers Unassigned, the signed-in account, other members
 of the issue's workspace, and AI. The menu grows when members load and scrolls
 when the list exceeds 260 points.
-New issues default to Unassigned. An existing assignment remains
+New issues default to AI. An existing assignment remains
 visible even after the assignee loses workspace access.
 Page and column Assignee filters include the same workspace members, AI, and
 Unassigned. They also retain historical assignees on issues in that workspace.

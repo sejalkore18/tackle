@@ -158,7 +158,7 @@ export function blankIssue(
     description: "",
     status,
     priority: "Medium",
-    assignee: "",
+    assignee: "AI",
     label: "",
     estimate: 0,
     cycle: "",

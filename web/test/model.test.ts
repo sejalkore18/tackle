@@ -5,6 +5,27 @@ import { blankIssue, issueInput } from "../src/lib/model";
 import { applyMutation, equalRecords } from "../src/server/mutations";
 import { restore } from "../src/server/records";
 import { id, nativeRecords } from "./fixtures";
+test("new issues default to AI while explicit assignments and existing issues are preserved", () => {
+  for (const assignee of ["AI", "", "test-user", "AI "]) {
+    const records = nativeRecords();
+    const draft = blankIssue("2");
+    assert.equal(draft.assignee, "AI");
+    const changed = applyMutation(
+      id,
+      records,
+      {
+        type: "saveIssue",
+        issue: { ...draft, title: "Default assignment", assignee },
+      },
+      100,
+    );
+    assert.equal(restore(id, changed).issues.at(-1)?.assignee, assignee);
+    assert.deepEqual(
+      changed.issues.slice(0, records.issues.length),
+      records.issues,
+    );
+  }
+});
 test("supported native formats retain IDs, ordering, and unknown dates without rewriting", () => {
   for (let v = 1; v <= 5; v++) {
     const saved = nativeRecords(v),
