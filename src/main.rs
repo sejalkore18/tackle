@@ -706,7 +706,7 @@ impl Tackle {
                     pictures: vec![],
                     status,
                     priority: Priority::Medium,
-                    assignee: String::new(),
+                    assignee: tackle::model::AI_ASSIGNEE.into(),
                     label: "Feature".into(),
                     starred: false,
                     estimate: 3,

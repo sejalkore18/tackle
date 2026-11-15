@@ -207,10 +207,6 @@ cargo test --locked
 cargo test --locked --all-features
 ```
 
-[GitHub Actions](.github/workflows/check.yml) runs checks and tests on stable Rust
-and Rust 1.88 for pushes and pull requests, with a manual trigger available.
-Successful runs provide a macOS app bundle artifact for 14 days.
-
 See the [development guide](docs/DEVELOPMENT.md) for renderer snapshot commands
 and scenes, icon generation, and detailed shortcuts; [AGENTS.md](AGENTS.md) for
 contribution guidance; and [DESIGN.md](DESIGN.md) for the UI design system.

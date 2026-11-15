@@ -2767,16 +2767,45 @@ fn description_toolbar_formats_selected_text_supports_undo_and_keeps_changes_in_
 }
 
 #[test]
-fn new_issues_default_to_unassigned_and_assignee_pills_fit_the_selected_name() {
+fn new_issues_default_to_ai_and_assignee_pills_fit_the_selected_name() {
     let (mut app, ctx, dir) = fixture("default_assignee");
     app.auth.username = Some("Jo".into());
     app.new_issue(Status::Backlog);
+    assert!(matches!(&app.dialog, Some(Dialog::Issue { draft, .. })
+        if draft.assignee == tackle::model::AI_ASSIGNEE));
+    for _ in 0..4 {
+        frame(&mut app, &ctx, vec![]);
+    }
+    rendered_text_center(&mut app, &ctx, "AI");
+    if let Some(Dialog::Issue { draft, .. }) = &mut app.dialog {
+        draft.title = "AI by default".into();
+    }
+    let existing = app.state.issues.clone();
+    save_dialog(&mut app, &ctx);
+    let saved = app.repo.load().unwrap().unwrap();
+    assert_eq!(
+        saved
+            .issues
+            .iter()
+            .find(|i| i.title == "AI by default")
+            .unwrap()
+            .assignee,
+        tackle::model::AI_ASSIGNEE
+    );
+    assert_eq!(&saved.issues[..existing.len()], existing);
+    app.new_issue(Status::Backlog);
+    let picker = Id::new("issue_assignee_picker");
+    click_control(&mut app, &ctx, picker);
+    let popup = egui::Popup::default_response_id(&ctx.read_response(picker).unwrap());
+    let rows = ctx
+        .data(|data| data.get_temp::<Vec<Id>>(popup.with("choices")))
+        .unwrap();
+    click_control(&mut app, &ctx, rows[0]);
     assert!(matches!(&app.dialog, Some(Dialog::Issue { draft, .. }) if draft.assignee.is_empty()));
     for _ in 0..4 {
         frame(&mut app, &ctx, vec![]);
     }
     rendered_text_center(&mut app, &ctx, "Unassigned");
-    let picker = Id::new("issue_assignee_picker");
     let unassigned = ctx.read_response(picker).unwrap().rect;
     assert_eq!(
         ctx.read_response(Id::new("issue_assignee_control"))
@@ -2785,7 +2814,7 @@ fn new_issues_default_to_unassigned_and_assignee_pills_fit_the_selected_name() {
         unassigned
     );
     if let Some(Dialog::Issue { draft, .. }) = &mut app.dialog {
-        draft.title = "Unassigned by default".into();
+        draft.title = "Explicitly unassigned".into();
     }
     save_dialog(&mut app, &ctx);
     assert!(app.dialog.is_none());
@@ -2794,7 +2823,7 @@ fn new_issues_default_to_unassigned_and_assignee_pills_fit_the_selected_name() {
         saved
             .issues
             .iter()
-            .find(|i| i.title == "Unassigned by default")
+            .find(|i| i.title == "Explicitly unassigned")
             .unwrap()
             .assignee
             .is_empty()

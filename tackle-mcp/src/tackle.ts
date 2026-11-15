@@ -423,7 +423,7 @@ export class Tackle {
       const created_at = BigInt(Math.floor(Date.now() / 1000));
       const { estimate, ...fields } = changes;
       const issue: Issue = {
-        description: "", status: "Backlog", priority: "Medium", assignee: "", label: "",
+        description: "", status: "Backlog", priority: "Medium", assignee: "AI", label: "",
         ...fields, ...(estimate === undefined ? {} : { estimate: BigInt(estimate) }),
         _id: String(id), id, project_id: project.id, number, created_at, picture_ids: [],
       };

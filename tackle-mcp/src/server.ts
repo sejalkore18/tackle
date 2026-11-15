@@ -84,7 +84,7 @@ export function createServer(tackle: Tackle) {
   }, ({ projectKey, workspaceId, number }) => result(() => tackle.getIssue(projectKey, BigInt(number), workspaceId)));
 
   server.registerTool("create_issue", {
-    description: "Create an issue in a Tackle project. Defaults to Backlog, Medium priority, and Unassigned. The server allocates its reference.",
+    description: "Create an issue in a Tackle project. Defaults to Backlog, Medium priority, and AI assignee. The server allocates its reference.",
     inputSchema: targetProject.extend({ fields: issueFields.partial().required({ title: true }) }),
     annotations: write,
   }, ({ projectKey, workspaceId, fields }) => result(() => tackle.createIssue(projectKey, fields, workspaceId)));
