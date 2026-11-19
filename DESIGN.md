@@ -772,6 +772,13 @@ deletion brings the issue reference confirmation into view. Status selection
 provides a touch/keyboard alternative to dragging. Preserve
 content size and hide secondary metadata before shrinking issue titles.
 
+The web issue list keeps the reference, priority, and label alongside the
+assignee and wraps the title across its own row on phones. Project cards show
+completion and active issue counts with the project color on the progress bar.
+Settings uses section shortcuts, visual theme choices, and feedback next to the
+action that triggered it. Keep sign-in reachable in short viewports and let
+touch users choose when to open the keyboard.
+
 Connectivity, failed saves, and revision conflicts stay visible without discarding
 an editor. A pending PWA update waits until the user finishes editing and
 explicitly activates it. Do not put private workspace data in service-worker caches.

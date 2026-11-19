@@ -219,6 +219,62 @@ test("offline and failed saves keep drafts; retries create one issue", async ({
       .filter({ has: page.locator(".card-title", { hasText: title }) }),
   ).toHaveCount(1);
 });
+test("workspace screens keep navigation and content readable", async ({
+  page,
+  baseURL,
+}, info) => {
+  const phone = info.project.name === "iphone";
+  await page.setViewportSize(
+    phone ? { width: 320, height: 700 } : { width: 1440, height: 900 },
+  );
+  await page.goto("/");
+  const password = page.getByLabel("Password", { exact: true });
+  await page.getByRole("button", { name: "Show password" }).click();
+  await expect(password).toHaveAttribute("type", "text");
+  await page.getByRole("button", { name: "Hide password" }).click();
+  await expect(password).toHaveAttribute("type", "password");
+  await page.screenshot({
+    path: `test-results/${info.project.name}-refreshed-sign-in.png`,
+  });
+
+  await openFixtureWorkspace(page, baseURL!);
+  await page.getByRole("button", { name: "List", exact: true }).click();
+  const row = page.getByRole("button", { name: /Explore keyboard-first/ });
+  await expect(row.locator(".label-chip")).toBeVisible();
+  await expect(row.locator(".card-title")).toHaveCSS(
+    "white-space",
+    phone ? "normal" : "nowrap",
+  );
+  await page.screenshot({
+    path: `test-results/${info.project.name}-refreshed-list.png`,
+  });
+
+  await navigate(page, "Projects");
+  const project = page.getByRole("button", { name: /^Platform PLT/ });
+  await expect(project).toContainText(/\d+ of \d+ complete/);
+  await page.screenshot({
+    path: `test-results/${info.project.name}-refreshed-projects.png`,
+  });
+  await project.click();
+  await expect(page.locator(".breadcrumb strong")).toHaveText("Platform");
+
+  await navigate(page, "Settings");
+  await page.getByRole("button", { name: "Light", exact: true }).click();
+  await expect(
+    page.getByRole("button", { name: "Light", exact: true }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await page.screenshot({
+    path: `test-results/${info.project.name}-refreshed-settings.png`,
+  });
+  await page.getByRole("button", { name: "Install", exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: "Install on iPhone" }),
+  ).toBeFocused();
+  await expect(
+    page.getByText("Open Tackle in Safari.", { exact: true }),
+  ).toBeInViewport();
+});
+
 test("mobile landscape and short keyboard-like viewports keep save actions reachable", async ({
   page,
   baseURL,
