@@ -760,9 +760,16 @@ modal headers and Save/Cancel actions visible while the body scrolls.
 
 On narrow screens, navigation uses a dismissible drawer, touch controls have
 larger hit regions, and board columns scroll horizontally inside the board.
-Issue editors become full-screen with a scrollable body and persistent actions;
-safe-area padding and dynamic viewport height account for browser/device chrome.
-Status selection provides a touch/keyboard alternative to dragging. Preserve
+Issue editors become full-screen, and project and workspace forms open as
+bottom sheets sized to their content. Each has a scrollable body between the
+title and persistent actions. Keep the close and footer controls at least 44
+CSS pixels high and use 16-pixel form text on phones. Use safe-area padding and
+the visual viewport when the on-screen keyboard reduces the available space.
+On touch, focus the dialog heading on entry so the keyboard opens only when
+the user selects a field. Desktop editors still focus the first field. The
+stacked issue editor has a Properties shortcut, and opening inline issue
+deletion brings the issue reference confirmation into view. Status selection
+provides a touch/keyboard alternative to dragging. Preserve
 content size and hide secondary metadata before shrinking issue titles.
 
 Connectivity, failed saves, and revision conflicts stay visible without discarding

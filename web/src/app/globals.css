@@ -1255,20 +1255,26 @@ kbd {
 .dialog::backdrop {
   background: rgba(3, 4, 8, 0.71);
 }
-.dialog-wide {
+.dialog-editor {
   width: min(856px, calc(100vw - 32px));
 }
 .dialog-header {
-  height: 46px;
+  min-height: 52px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 18px;
+  gap: 12px;
+  padding: 6px 12px 6px 20px;
   background: var(--header);
   border-bottom: 1px solid var(--border);
-  font-family: JetBrains, monospace;
-  color: var(--muted);
-  font-size: 11px;
+  flex-shrink: 0;
+}
+.dialog-header h2 {
+  font-size: 15px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.dialog-header .icon-button {
   flex-shrink: 0;
 }
 .editor-form,
@@ -1277,14 +1283,16 @@ kbd {
   flex-direction: column;
   min-height: 0;
 }
-.editor-scroll {
+.editor-scroll,
+.simple-form-body {
   overflow-y: auto;
   min-height: 0;
   overscroll-behavior: contain;
+  scroll-padding-block: 12px;
 }
 .editor-columns {
   display: grid;
-  grid-template-columns: 2fr 1fr;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
 }
 .editor-main {
   padding: 24px;
@@ -1306,6 +1314,9 @@ kbd {
 .title-input:focus-visible {
   outline: none;
   box-shadow: 0 2px var(--accent);
+}
+.editor-properties-link {
+  display: none;
 }
 .description-header {
   display: flex;
@@ -1492,6 +1503,7 @@ kbd {
   margin-top: 16px;
 }
 .dialog-footer {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: flex-end;
@@ -1500,6 +1512,15 @@ kbd {
   border-top: 1px solid var(--border);
   background: var(--header);
   flex-shrink: 0;
+}
+.dialog-actions {
+  display: flex;
+  gap: 8px;
+}
+.dialog-actions > button {
+  min-height: 34px;
+  padding-inline: 14px;
+  text-align: center;
 }
 .editor-utilities {
   margin-right: auto;
@@ -1617,7 +1638,7 @@ kbd {
 .editor-form > .notice {
   margin: 12px 18px;
   flex-shrink: 0;
-  max-height: min(35dvh, 260px);
+  max-height: min(calc(var(--dialog-viewport-height, 100dvh) * 0.25), 260px);
   overflow-y: auto;
 }
 .simple-form-body > .notice {
@@ -1656,6 +1677,9 @@ kbd {
   color: var(--muted);
   font-size: 11.5px;
 }
+.delete-confirmation input {
+  flex: 1 1 100px;
+}
 .delete-confirmation strong {
   color: var(--text);
 }
@@ -1682,8 +1706,6 @@ kbd {
   display: flex;
   flex-direction: column;
   gap: 20px;
-  overflow-y: auto;
-  min-height: 0;
 }
 .color-choices {
   display: flex;
@@ -1695,11 +1717,15 @@ kbd {
   height: 28px;
   padding: 0;
   border-radius: 6px;
-  box-shadow: 0 0 0 2px transparent;
 }
 .color-choices button.chosen {
-  box-shadow: 0 0 0 2px var(--accent);
-  border-color: var(--modal);
+  border-color: var(--accent);
+}
+.color-choices button span {
+  width: 14px;
+  height: 14px;
+  border-radius: 3px;
+  background: currentColor;
 }
 .welcome {
   height: 100dvh;
@@ -2231,42 +2257,72 @@ kbd {
     height: 44px;
   }
   .dialog {
-    width: 100%;
+    --dialog-inline-start: max(16px, env(safe-area-inset-left));
+    --dialog-inline-end: max(16px, env(safe-area-inset-right));
+    inset: var(--dialog-viewport-top, 0px) 0 auto;
+    width: min(560px, 100%);
     max-width: 100%;
-    height: 100dvh;
-    max-height: 100dvh;
+    max-height: calc(
+      var(--dialog-viewport-height, 100dvh) -
+        max(12px, env(safe-area-inset-top))
+    );
+    margin: 0 auto;
+    transform: translateY(calc(var(--dialog-viewport-height, 100dvh) - 100%));
+    border-bottom: 0;
+    border-radius: 16px 16px 0 0;
+  }
+  .dialog-editor {
+    width: 100%;
+    height: var(--dialog-viewport-height, 100dvh);
+    max-height: none;
     border-radius: 0;
     border: 0;
-    padding-top: env(safe-area-inset-top);
-    padding-left: env(safe-area-inset-left);
-    padding-right: env(safe-area-inset-right);
-    margin: 0;
-    top: 0;
-    bottom: auto;
+    transform: none;
   }
   .dialog-header {
-    height: 52px;
-    font-size: 12px;
-    padding: 0 12px;
+    min-height: 56px;
+    padding: 6px var(--dialog-inline-end) 6px var(--dialog-inline-start);
+  }
+  .dialog-editor .dialog-header {
+    padding-top: calc(6px + env(safe-area-inset-top));
+  }
+  .dialog-header h2 {
+    font-size: 16px;
   }
   .editor-form,
   .simple-form {
     flex: 1;
-    max-height: none;
+  }
+  .dialog input:not([type="checkbox"]),
+  .dialog select,
+  .dialog textarea {
+    font-size: 16px;
+  }
+  .dialog input:not([type="checkbox"]),
+  .dialog select,
+  .dialog button {
+    min-height: 44px;
   }
   .editor-columns {
     display: flex;
     flex-direction: column;
   }
   .editor-main {
-    padding: 20px 18px;
+    padding: 20px var(--dialog-inline-end) 20px var(--dialog-inline-start);
   }
-  .title-input {
+  .dialog .title-input {
     font-size: 20px;
     min-height: 65px;
   }
+  .editor-properties-link {
+    display: inline-flex;
+    margin-top: 8px;
+    color: var(--muted);
+  }
+  .editor-properties-link .icon:last-child {
+    margin-left: 4px;
+  }
   .description-input {
-    font-size: 16px;
     min-height: 180px;
     line-height: 1.7;
   }
@@ -2275,18 +2331,20 @@ kbd {
   }
   .description-header .segmented button {
     font-size: 12px;
-    min-height: 38px;
+    min-height: 44px;
     padding: 6px 12px;
   }
   .format-toolbar button {
-    min-height: 40px;
-    min-width: 40px;
+    min-width: 44px;
     font-size: 13px;
   }
   .editor-inspector {
     border-left: 0;
     border-top: 1px solid var(--border);
-    padding: 14px 18px 22px;
+    padding: 16px var(--dialog-inline-end) 22px var(--dialog-inline-start);
+  }
+  .editor-inspector > h3 {
+    margin-bottom: 8px;
   }
   .editor-inspector > label {
     grid-template-columns: 85px minmax(0, 1fr);
@@ -2296,7 +2354,6 @@ kbd {
   }
   .editor-inspector input,
   .editor-inspector select {
-    font-size: 16px;
     border-color: var(--border);
     padding: 8px;
     background: var(--bg);
@@ -2318,7 +2375,6 @@ kbd {
     min-height: 48px;
   }
   .subtask input:not([type="checkbox"]) {
-    font-size: 16px;
     padding: 8px;
     min-height: 44px;
   }
@@ -2335,28 +2391,41 @@ kbd {
     font-size: 10px;
   }
   .dialog-footer {
-    padding: 10px 12px max(10px, env(safe-area-inset-bottom));
+    padding: 8px var(--dialog-inline-end)
+      calc(8px + env(safe-area-inset-bottom)) var(--dialog-inline-start);
     gap: 8px;
   }
-  .dialog-footer > button {
-    min-width: 80px;
+  .dialog-actions {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr);
+    flex: 1;
   }
-  .dialog-footer kbd {
+  .dialog-actions > button {
+    min-width: 0;
+    padding: 6px 8px;
+    line-height: 1.3;
+  }
+  .dialog-actions kbd {
     display: none;
   }
   .editor-utilities {
-    gap: 0;
-    min-width: 0;
+    gap: 2px;
+    margin: 0;
   }
   .editor-utilities .icon-button {
-    min-width: 38px;
-    width: 38px;
-    padding: 11px;
+    min-width: 44px;
+    width: 44px;
   }
-  .editor-utilities span {
-    font-size: 9px;
-    max-width: 35px;
-    overflow: hidden;
+  .editor-utilities .copy-feedback {
+    position: absolute;
+    bottom: 100%;
+    left: var(--dialog-inline-start);
+  }
+  .copy-feedback:not(:empty) {
+    padding: 4px 8px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--header);
   }
   .banner-notice {
     margin: 10px 12px 0;
@@ -2371,17 +2440,16 @@ kbd {
     margin: 12px;
   }
   .simple-form-body {
-    padding: 22px 18px;
+    padding: 20px var(--dialog-inline-end) 22px var(--dialog-inline-start);
     flex: 1;
   }
   .color-choices {
-    gap: 12px;
+    gap: 6px;
     flex-wrap: wrap;
   }
   .color-choices button {
-    width: 36px;
-    height: 36px;
-    min-height: 36px;
+    width: 44px;
+    height: 44px;
   }
   .welcome {
     padding-top: max(32px, env(safe-area-inset-top));
@@ -2426,20 +2494,21 @@ kbd {
   .toolbar-filters select {
     flex: 0 1 130px;
   }
+  .board-column {
+    flex-basis: 300px;
+  }
+}
+@media (min-width: 640px) and (max-width: 900px) and (orientation: landscape) {
   .editor-columns {
     display: grid;
-    grid-template-columns: 1.5fr 1fr;
+    grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
   }
   .editor-inspector {
     border-left: 1px solid var(--border);
     border-top: 0;
   }
-  .board-column {
-    flex-basis: 300px;
-  }
-  .dialog-footer {
-    padding-top: 6px;
-    padding-bottom: max(6px, env(safe-area-inset-bottom));
+  .editor-properties-link {
+    display: none;
   }
 }
 @media (prefers-reduced-motion: reduce) {

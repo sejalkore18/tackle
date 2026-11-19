@@ -95,6 +95,9 @@ export function IssueEditor({
     [confirm, setConfirm] = useState("");
   const [copyFeedback, setCopyFeedback] = useState("");
   const description = useRef<HTMLTextAreaElement>(null);
+  const properties = useRef<HTMLHeadingElement>(null);
+  const deletePrompt = useRef<HTMLParagraphElement>(null);
+  const deleteTrigger = useRef<HTMLButtonElement>(null);
   const finished = useRef(false);
   const preserveRecovery = useRef(false);
   useEffect(() => {
@@ -143,6 +146,14 @@ export function IssueEditor({
     window.addEventListener("beforeunload", prevent);
     return () => window.removeEventListener("beforeunload", prevent);
   }, []);
+  useEffect(() => {
+    if (deleting) deletePrompt.current?.focus();
+  }, [deleting]);
+  const cancelDeletion = () => {
+    setDeleting(false);
+    setConfirm("");
+    deleteTrigger.current?.focus();
+  };
   const set = <K extends keyof IssueInput>(field: K, value: IssueInput[K]) =>
     setDraft((old) => ({ ...old, [field]: value }));
   const discard = () => {
@@ -209,7 +220,7 @@ export function IssueEditor({
       title={current ? `${project?.key}-${current.number}` : "New issue"}
       onClose={discard}
       busy={busy}
-      wide
+      fullScreenOnMobile
     >
       <form
         className="editor-form"
@@ -281,7 +292,7 @@ export function IssueEditor({
               </label>
               <textarea
                 id="issue-title"
-                autoFocus
+                data-dialog-autofocus
                 className="title-input"
                 rows={2}
                 placeholder="Issue title"
@@ -290,6 +301,18 @@ export function IssueEditor({
                 onChange={(e) => set("title", e.target.value)}
                 maxLength={4000}
               />
+              <button
+                type="button"
+                className="editor-properties-link"
+                onClick={() => {
+                  properties.current?.focus({ preventScroll: true });
+                  properties.current?.scrollIntoView({ block: "start" });
+                }}
+              >
+                <StatusIcon status={draft.status} />
+                Properties
+                <Icon name="chevron" />
+              </button>
               <div className="description-header">
                 <span>Description</span>
                 <div className="segmented">
@@ -475,7 +498,9 @@ export function IssueEditor({
               </button>
             </section>
             <aside className="editor-inspector">
-              <p className="eyebrow">Properties</p>
+              <h3 className="eyebrow" ref={properties} tabIndex={-1}>
+                Properties
+              </h3>
               <label>
                 Project
                 <select
@@ -591,7 +616,7 @@ export function IssueEditor({
           </div>
           {deleting && current && (
             <div className="delete-confirmation">
-              <p>
+              <p ref={deletePrompt} tabIndex={-1}>
                 Permanently delete this issue? Type{" "}
                 <strong>
                   {project?.key}-{current.number}
@@ -602,7 +627,14 @@ export function IssueEditor({
                 aria-label="Confirm issue reference"
                 value={confirm}
                 onChange={(e) => setConfirm(e.target.value)}
+                disabled={busy}
+                autoCapitalize="characters"
+                autoComplete="off"
+                spellCheck={false}
               />
+              <button type="button" onClick={cancelDeletion} disabled={busy}>
+                Cancel deletion
+              </button>
               <button
                 type="button"
                 className="danger-button"
@@ -638,11 +670,16 @@ export function IssueEditor({
           <div className="editor-utilities">
             {current && (
               <button
+                ref={deleteTrigger}
                 type="button"
                 aria-label="Delete issue"
+                aria-expanded={deleting}
                 className="icon-button danger-text"
                 disabled={busy || readOnly}
-                onClick={() => setDeleting(!deleting)}
+                onClick={() => {
+                  if (deleting) cancelDeletion();
+                  else setDeleting(true);
+                }}
               >
                 <Icon name="trash" />
               </button>
@@ -664,20 +701,22 @@ export function IssueEditor({
             >
               <Icon name="copy" />
             </button>
-            <span role="status" className="muted">
+            <span role="status" className="copy-feedback muted">
               {copyFeedback}
             </span>
           </div>
-          <button type="button" onClick={discard} disabled={busy}>
-            Cancel
-          </button>
-          <button
-            className="primary"
-            disabled={busy || !ready || conflict || readOnly}
-          >
-            {busy ? "Saving…" : current ? "Save" : "Create issue"}
-            <kbd aria-hidden="true">⌘ ↵</kbd>
-          </button>
+          <div className="dialog-actions">
+            <button type="button" onClick={discard} disabled={busy}>
+              Cancel
+            </button>
+            <button
+              className="primary"
+              disabled={busy || !ready || conflict || readOnly}
+            >
+              {busy ? "Saving…" : current ? "Save" : "Create issue"}
+              <kbd aria-hidden="true">⌘ ↵</kbd>
+            </button>
+          </div>
         </footer>
       </form>
     </Dialog>
