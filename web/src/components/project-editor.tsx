@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { colors, projectInput, type ProjectInput } from "../lib/model";
 import { Dialog } from "./dialog";
+import { Notice } from "./notice";
 export function ProjectEditor({
   initial,
   onClose,
@@ -95,11 +96,7 @@ export function ProjectEditor({
               ))}
             </div>
           </fieldset>
-          {error && (
-            <p role="alert" className="error">
-              {error}
-            </p>
-          )}
+          {error && <Notice tone="error" message={error} />}
         </div>
         <footer className="dialog-footer">
           <button type="button" onClick={onClose} disabled={busy}>
@@ -157,11 +154,7 @@ export function WorkspaceEditor({
             Saved to your Tackle account in MongoDB. Available on your other
             devices after they reload.
           </p>
-          {error && (
-            <p role="alert" className="error">
-              {error}
-            </p>
-          )}
+          {error && <Notice tone="error" message={error} />}
         </div>
         <footer className="dialog-footer">
           <button type="button" onClick={onClose} disabled={busy}>

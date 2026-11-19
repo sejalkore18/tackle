@@ -339,7 +339,8 @@ kbd {
   display: flex;
   align-items: center;
   gap: 10px;
-  justify-content: center;
+  justify-content: flex-start;
+  padding: 0 20px;
   border-bottom: 1px solid var(--border);
 }
 .brand strong {
@@ -701,32 +702,9 @@ kbd {
   margin-left: auto;
   font-size: 11px;
 }
-.global-error,
-.connection-banner,
-.update-banner {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 10px 16px;
-  background: #44252a;
-  color: #ffb4b4;
-  font-size: 12px;
-  line-height: 1.6;
+.banner-notice {
+  margin: 12px 20px 0;
   flex-shrink: 0;
-}
-.global-error > .icon-button {
-  margin-left: auto;
-}
-.connection-banner {
-  background: #312a17;
-  color: #fbbf24;
-}
-.update-banner {
-  background: #242140;
-  color: #c1c5ff;
-}
-.update-banner button {
-  margin-left: auto;
 }
 .spin {
   animation: spin 1s linear infinite;
@@ -1270,6 +1248,10 @@ kbd {
   box-shadow: 0 12px 36px #0008;
   overflow: hidden;
 }
+.dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
 .dialog::backdrop {
   background: rgba(3, 4, 8, 0.71);
 }
@@ -1287,12 +1269,13 @@ kbd {
   font-family: JetBrains, monospace;
   color: var(--muted);
   font-size: 11px;
+  flex-shrink: 0;
 }
 .editor-form,
 .simple-form {
   display: flex;
   flex-direction: column;
-  max-height: calc(100dvh - 96px);
+  min-height: 0;
 }
 .editor-scroll {
   overflow-y: auto;
@@ -1526,33 +1509,155 @@ kbd {
   font-size: 10px;
 }
 .notice {
-  margin: 12px 18px;
+  --notice-color: var(--danger);
+  --notice-fill: color-mix(in srgb, var(--card) 84%, #44252a);
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
   padding: 12px;
+  border: 1px solid color-mix(in srgb, var(--border) 78%, var(--notice-color));
+  border-radius: 8px;
+  background: var(--notice-fill);
+  min-width: 0;
+  color: var(--text);
+}
+.notice-warning {
+  --notice-color: var(--amber);
+  --notice-fill: color-mix(in srgb, var(--card) 96.5%, var(--amber));
+}
+.notice-info {
+  --notice-color: var(--accent);
+  --notice-fill: color-mix(in srgb, var(--card) 96.5%, var(--accent));
+}
+.notice-success {
+  --notice-color: var(--green);
+  --notice-fill: color-mix(in srgb, var(--card) 96.5%, var(--green));
+}
+.notice-icon {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  min-width: 20px;
+  border-radius: 5px;
+  color: var(--notice-color);
+  background: color-mix(in srgb, var(--card) 90%, var(--notice-color));
+}
+.notice-content {
+  flex: 1;
+  min-width: 0;
+}
+.notice-title {
+  display: block;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+.notice-body {
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.notice-title + .notice-body {
+  margin-top: 2px;
+}
+.notice-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+.notice-actions button,
+.notice-details button {
+  min-height: 28px;
+  font-size: 11.5px;
+}
+.notice-dismiss {
+  margin: -4px -4px -4px 0;
+}
+.notice-details {
+  margin-top: 7px;
+  color: var(--muted);
+  font-size: 11.5px;
+}
+.notice-details summary {
+  width: fit-content;
+  cursor: pointer;
+  padding: 5px 2px;
+  min-height: 28px;
+  color: var(--text);
+}
+.notice-detail-content {
+  max-height: clamp(100px, 35dvh, 260px);
+  overflow-y: auto;
+  padding: 8px;
+  background: var(--card);
   border: 1px solid var(--border);
   border-radius: 6px;
-  line-height: 1.6;
-  font-size: 12px;
 }
-.notice p {
-  margin: 6px 0;
+.notice-detail-content pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 11px;
 }
-.notice input {
-  margin-right: 10px;
+.notice-detail-content button {
+  margin-top: 8px;
 }
-.notice pre {
+.notice-detail-content span {
+  display: block;
+  color: var(--danger);
+  margin-top: 6px;
+}
+.editor-scroll > .notice,
+.simple-form-body > .notice {
+  margin: 12px 18px;
+}
+.editor-form > .notice {
+  margin: 12px 18px;
+  flex-shrink: 0;
+  max-height: min(35dvh, 260px);
+  overflow-y: auto;
+}
+.simple-form-body > .notice {
+  margin: 0;
+}
+.conflict-details {
+  margin-top: 8px;
+  font-size: 11.5px;
+  color: var(--muted);
+  flex-basis: 100%;
+}
+.conflict-details summary {
+  color: var(--text);
+  cursor: pointer;
+  min-height: 28px;
+}
+.conflict-details pre {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   max-height: 140px;
   overflow: auto;
-  font-size: 11px;
 }
-.conflict {
-  border-color: var(--amber);
-  color: var(--amber);
+.delete-confirmation {
+  margin: 12px 18px;
+  padding: 12px;
+  border: 1px solid color-mix(in srgb, var(--border) 78%, var(--danger));
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--card) 96.5%, var(--danger));
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
 }
-.conflict details {
+.delete-confirmation p {
+  width: 100%;
+  color: var(--muted);
+  font-size: 11.5px;
+}
+.delete-confirmation strong {
   color: var(--text);
-  margin: 10px 0;
 }
 .attachments {
   margin-top: 20px;
@@ -1578,6 +1683,7 @@ kbd {
   flex-direction: column;
   gap: 20px;
   overflow-y: auto;
+  min-height: 0;
 }
 .color-choices {
   display: flex;
@@ -1629,6 +1735,13 @@ kbd {
   margin-top: 8px;
   margin-bottom: 28px;
   font-size: 12px;
+}
+.welcome > .banner-notice {
+  width: min(456px, 100%);
+  margin: 0;
+}
+.welcome-card > .notice {
+  margin: -12px 0 20px;
 }
 .welcome-card form {
   display: flex;
@@ -2138,7 +2251,7 @@ kbd {
   }
   .editor-form,
   .simple-form {
-    height: calc(100% - 52px);
+    flex: 1;
     max-height: none;
   }
   .editor-columns {
@@ -2245,12 +2358,17 @@ kbd {
     max-width: 35px;
     overflow: hidden;
   }
-  .notice {
-    margin: 12px;
-    padding: 12px;
+  .banner-notice {
+    margin: 10px 12px 0;
   }
-  .notice button {
-    font-size: 12px;
+  .editor-scroll > .notice {
+    margin: 12px;
+  }
+  .editor-form > .notice {
+    margin: 12px;
+  }
+  .delete-confirmation {
+    margin: 12px;
   }
   .simple-form-body {
     padding: 22px 18px;
@@ -2277,15 +2395,6 @@ kbd {
   }
   .welcome-card .primary {
     min-height: 48px;
-  }
-  .global-error,
-  .connection-banner,
-  .update-banner {
-    padding: 8px 12px;
-    font-size: 11px;
-  }
-  .update-banner {
-    flex-wrap: wrap;
   }
   .welcome-footnote {
     padding-bottom: 16px;

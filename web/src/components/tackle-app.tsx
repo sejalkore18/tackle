@@ -25,6 +25,7 @@ import { Avatar, IssueViews } from "./issue-views";
 import { ProjectEditor, WorkspaceEditor } from "./project-editor";
 import { Settings } from "./settings";
 import { Pwa } from "./pwa";
+import { Notice } from "./notice";
 
 type Page = "today" | "all" | "projects" | "settings" | string;
 export function TackleApp() {
@@ -389,21 +390,14 @@ export function TackleApp() {
     );
   if (!username)
     return (
-      <>
-        <Pwa editing={false} />
-        <AuthForm
-          onSignedIn={(name) => {
-            setError("");
-            setLoading(true);
-            setUsername(name);
-          }}
-        />
-        {error && (
-          <div className="global-error" role="alert">
-            {error}
-          </div>
-        )}
-      </>
+      <AuthForm
+        appError={error}
+        onSignedIn={(name) => {
+          setError("");
+          setLoading(true);
+          setUsername(name);
+        }}
+      />
     );
   return (
     <div className="app-shell">
@@ -651,17 +645,17 @@ export function TackleApp() {
         </header>
         <Pwa editing={isEditing} />
         {error && (
-          <div role="alert" className="global-error">
-            {error}
-            {readOnly && " Read-only until the saved data is repaired."}
-            <button
-              className="icon-button"
-              aria-label="Dismiss error"
-              onClick={() => setError("")}
-            >
-              <Icon name="close" size={12} />
-            </button>
-          </div>
+          <Notice
+            tone="error"
+            title={
+              readOnly
+                ? "Saved data needs attention"
+                : "Something needs attention"
+            }
+            message={`${error}${readOnly ? " Read-only until the saved data is repaired." : ""}`}
+            className="banner-notice"
+            onDismiss={readOnly ? undefined : () => setError("")}
+          />
         )}
         {page === "settings" ? (
           <Settings

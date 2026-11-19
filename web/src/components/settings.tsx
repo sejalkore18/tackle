@@ -3,6 +3,7 @@ import { useState } from "react";
 import type { Project, Workspace } from "../lib/model";
 import { Avatar } from "./issue-views";
 import { Icon } from "./icons";
+import { Notice } from "./notice";
 export function Settings({
   username,
   workspace,
@@ -197,16 +198,8 @@ export function Settings({
       <button onClick={onCreateWorkspace} disabled={busy}>
         <Icon name="plus" /> Create workspace
       </button>
-      {message && (
-        <p role="status" className="success">
-          {message}
-        </p>
-      )}
-      {error && (
-        <p role="alert" className="error">
-          {error}
-        </p>
-      )}
+      {message && <Notice tone="success" message={message} />}
+      {error && <Notice tone="error" message={error} />}
     </div>
   );
 }

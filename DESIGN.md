@@ -753,6 +753,10 @@ The Next.js application in `web/` follows the same palette, bundled typography,
 branding, semantic colors, surface treatments, and draft/Save/Cancel hierarchy.
 Its CSS variables map to `Palette` roles; Dark and Light retain their existing
 blue-black appearance. Keep mobile adaptations within this visual language.
+Align the sidebar brand with its left-aligned workspace and navigation content.
+Web errors, connectivity warnings, and update messages use the same bounded notice
+treatment as native feedback. Keep full long diagnostics in Details, and keep
+modal headers and Save/Cancel actions visible while the body scrolls.
 
 On narrow screens, navigation uses a dismissible drawer, touch controls have
 larger hit regions, and board columns scroll horizontally inside the board.

@@ -91,6 +91,52 @@ test("native-style views and themes fit desktop and mobile widths", async ({
   await page.reload();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
 });
+test("aligned navigation and bounded feedback keep modal actions reachable", async ({
+  page,
+  context,
+}, info) => {
+  await signIn(page);
+  if (info.project.name === "desktop") {
+    const brand = await page.locator(".brand img").boundingBox();
+    const workspace = await page.locator(".workspace-picker").boundingBox();
+    expect(brand && workspace).toBeTruthy();
+    expect(Math.abs(brand!.x - workspace!.x)).toBeLessThanOrEqual(12);
+  }
+  await context.setOffline(true);
+  await expect(page.locator(".notice-warning")).toContainText(
+    "Reconnect to save",
+  );
+  await page.screenshot({
+    path: `test-results/${info.project.name}-warning.png`,
+  });
+  await page
+    .getByRole("button", { name: "New issue in Backlog", exact: true })
+    .click();
+  await page
+    .getByLabel("Issue title", { exact: true })
+    .fill("Draft with a failed save");
+  await page.getByRole("button", { name: "Create issue", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.locator(".notice-error")).toContainText(
+    "draft has been kept",
+  );
+  await expect(dialog.locator(".notice-error")).toBeInViewport();
+  await expect(
+    dialog.getByRole("button", { name: "Create issue" }),
+  ).toBeInViewport();
+  await page.screenshot({
+    path: `test-results/${info.project.name}-error-modal.png`,
+  });
+  await page.setViewportSize({ width: 390, height: 393 });
+  await expect(dialog.locator(".notice-error")).toBeInViewport();
+  await expect(
+    dialog.getByRole("button", { name: "Create issue" }),
+  ).toBeInViewport();
+  await page.screenshot({
+    path: `test-results/${info.project.name}-short-error-modal.png`,
+  });
+  await context.setOffline(false);
+});
 test("issue drafts cancel locally, persist across reload, and save the original issue", async ({
   page,
 }, info) => {
@@ -272,6 +318,7 @@ test.describe("saved-data failure", () => {
     page,
   }) => {
     await signIn(page);
+    const diagnostic = `Invalid saved data. Nothing was changed. ${"The saved issue could not be validated; repair the source record before retrying. ".repeat(3)}`;
     await page.getByRole("button", { name: /Explore keyboard-first/ }).click();
     await page
       .getByLabel("Description", { exact: true })
@@ -282,12 +329,17 @@ test.describe("saved-data failure", () => {
             status: 422,
             contentType: "application/json",
             body: JSON.stringify({
-              error: "Invalid saved data. Nothing was changed.",
+              error: diagnostic,
             }),
           })
         : route.continue(),
     );
     await page.getByRole("button", { name: "Save", exact: true }).click();
+    await page
+      .getByRole("dialog")
+      .getByText("Details", { exact: true })
+      .click();
+    await expect(page.getByRole("dialog").getByText(diagnostic)).toBeVisible();
     await expect(
       page.getByRole("button", { name: "Save", exact: true }),
     ).toBeDisabled();
