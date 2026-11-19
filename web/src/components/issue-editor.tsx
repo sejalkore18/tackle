@@ -16,6 +16,7 @@ import {
 } from "../lib/model";
 import { readLocal } from "../lib/client";
 import { Dialog } from "./dialog";
+import { Notice } from "./notice";
 import { Icon, StatusIcon } from "./icons";
 
 export function toInput(issue: Issue): IssueInput {
@@ -225,31 +226,33 @@ export function IssueEditor({
       >
         <div className="editor-scroll">
           {recovered && (
-            <div className="notice" role="status">
-              Recovered a draft saved on this device.
-            </div>
+            <Notice
+              tone="info"
+              message="Recovered a draft saved on this device."
+            />
           )}
           {storageError && (
-            <div className="error notice" role="alert">
-              {storageError}
-            </div>
+            <Notice
+              tone="error"
+              title="Draft storage needs attention"
+              message={storageError}
+            />
           )}
           {readOnly && (
-            <p role="alert" className="error notice">
-              This workspace is read-only because saved data could not be
-              validated. Your draft is preserved. Repair and reload the
-              workspace before saving.
-            </p>
+            <Notice
+              tone="error"
+              title="Workspace is read-only"
+              message="Saved data could not be validated. Your draft is preserved. Repair and reload the workspace before saving."
+            />
           )}
           {conflict && (
-            <div className="conflict notice" role="alert">
-              <strong>This workspace changed on another device.</strong>
-              <p>
-                Your draft is preserved. Review the latest saved issue before
-                applying your draft.
-              </p>
+            <Notice
+              tone="warning"
+              title="This workspace changed on another device."
+              message="Your draft is preserved. Review the latest saved issue before applying your draft."
+            >
               {current && (
-                <details>
+                <details className="conflict-details">
                   <summary>Latest saved version</summary>
                   <p>{current.title}</p>
                   <pre>{current.description}</pre>
@@ -269,7 +272,7 @@ export function IssueEditor({
               >
                 I reviewed it · Use latest revision
               </button>
-            </div>
+            </Notice>
           )}
           <div className="editor-columns">
             <section className="editor-main">
@@ -587,7 +590,7 @@ export function IssueEditor({
             </aside>
           </div>
           {deleting && current && (
-            <div className="notice">
+            <div className="delete-confirmation">
               <p>
                 Permanently delete this issue? Type{" "}
                 <strong>
@@ -629,12 +632,8 @@ export function IssueEditor({
               </button>
             </div>
           )}
-          {error && (
-            <p className="error notice" role="alert">
-              {error}
-            </p>
-          )}
         </div>
+        {error && <Notice tone="error" message={error} />}
         <footer className="dialog-footer">
           <div className="editor-utilities">
             {current && (

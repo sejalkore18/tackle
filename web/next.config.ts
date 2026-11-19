@@ -1,6 +1,8 @@
 import type { NextConfig } from "next";
+import path from "node:path";
 
 const config: NextConfig = {
+  outputFileTracingRoot: path.resolve(process.cwd(), ".."),
   serverExternalPackages: ["@node-rs/argon2"],
   poweredByHeader: false,
   async headers() {

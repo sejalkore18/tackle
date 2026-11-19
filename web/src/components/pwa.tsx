@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
+import { Notice } from "./notice";
 export function Pwa({ editing }: { editing: boolean }) {
   const [waiting, setWaiting] = useState<ServiceWorker | null>(null),
     [online, setOnline] = useState(true);
@@ -36,16 +37,25 @@ export function Pwa({ editing }: { editing: boolean }) {
   return (
     <>
       {!online && (
-        <div className="connection-banner" role="status">
-          Offline · You can keep editing. Reconnect to save.
-        </div>
+        <Notice
+          tone="warning"
+          title="You’re offline"
+          message="You can keep editing. Reconnect to save."
+          className="banner-notice"
+        />
       )}
       {waiting && (
-        <div className="update-banner" role="status">
-          An update is ready.{" "}
-          {editing ? (
-            "Finish editing to update."
-          ) : (
+        <Notice
+          tone="info"
+          title="An update is ready"
+          message={
+            editing
+              ? "Finish editing to update."
+              : "Install the latest version when you’re ready."
+          }
+          className="banner-notice"
+        >
+          {!editing && (
             <button
               onClick={() => {
                 navigator.serviceWorker.addEventListener(
@@ -59,7 +69,7 @@ export function Pwa({ editing }: { editing: boolean }) {
               Update now
             </button>
           )}
-        </div>
+        </Notice>
       )}
     </>
   );

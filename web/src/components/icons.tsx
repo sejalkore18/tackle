@@ -17,8 +17,17 @@ export type IconName =
   | "copy"
   | "filter"
   | "reload"
-  | "arrow";
+  | "arrow"
+  | "alert"
+  | "check";
 const paths: Record<IconName, React.ReactNode> = {
+  alert: (
+    <>
+      <path d="M8 1.5 15 14H1Z" />
+      <path d="M8 5.5v4M8 12h.01" />
+    </>
+  ),
+  check: <path d="m3 8 3.2 3.2L13 4.5" />,
   search: (
     <>
       <circle cx="7" cy="7" r="4.5" />
