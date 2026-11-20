@@ -17,6 +17,24 @@ async function navigate(page: Page, name: string) {
   if (await toggle.isVisible()) await toggle.click();
   await page.getByRole("button", { name, exact: true }).click();
 }
+async function openFixtureWorkspace(page: Page, baseURL: string) {
+  const response = await page.request.post("/api/auth", {
+    headers: { origin: new URL(baseURL).origin },
+    data: {
+      username:
+        test.info().project.name === "iphone"
+          ? "test-user-mobile"
+          : "test-user",
+      password: "test-password-only",
+      create: false,
+    },
+  });
+  expect(response.ok()).toBeTruthy();
+  await page.goto("/");
+  await expect(
+    page.getByRole("button", { name: /Explore keyboard-first/ }),
+  ).toBeVisible();
+}
 test("native-style views and themes fit desktop and mobile widths", async ({
   page,
 }, info) => {
@@ -60,7 +78,13 @@ test("native-style views and themes fit desktop and mobile widths", async ({
     path: `test-results/${info.project.name}-list-light.png`,
   });
   await page.getByRole("button", { name: /Explore keyboard-first/ }).click();
-  await expect(page.getByLabel("Issue title", { exact: true })).toBeFocused();
+  if (info.project.name === "iphone") {
+    await expect(
+      page.getByRole("dialog").getByRole("heading", { level: 2 }),
+    ).toBeFocused();
+  } else {
+    await expect(page.getByLabel("Issue title", { exact: true })).toBeFocused();
+  }
   await page.screenshot({
     path: `test-results/${info.project.name}-issue-light.png`,
   });
@@ -195,10 +219,67 @@ test("offline and failed saves keep drafts; retries create one issue", async ({
       .filter({ has: page.locator(".card-title", { hasText: title }) }),
   ).toHaveCount(1);
 });
+test("workspace screens keep navigation and content readable", async ({
+  page,
+  baseURL,
+}, info) => {
+  const phone = info.project.name === "iphone";
+  await page.setViewportSize(
+    phone ? { width: 320, height: 700 } : { width: 1440, height: 900 },
+  );
+  await page.goto("/");
+  const password = page.getByLabel("Password", { exact: true });
+  await page.getByRole("button", { name: "Show password" }).click();
+  await expect(password).toHaveAttribute("type", "text");
+  await page.getByRole("button", { name: "Hide password" }).click();
+  await expect(password).toHaveAttribute("type", "password");
+  await page.screenshot({
+    path: `test-results/${info.project.name}-refreshed-sign-in.png`,
+  });
+
+  await openFixtureWorkspace(page, baseURL!);
+  await page.getByRole("button", { name: "List", exact: true }).click();
+  const row = page.getByRole("button", { name: /Explore keyboard-first/ });
+  await expect(row.locator(".label-chip")).toBeVisible();
+  await expect(row.locator(".card-title")).toHaveCSS(
+    "white-space",
+    phone ? "normal" : "nowrap",
+  );
+  await page.screenshot({
+    path: `test-results/${info.project.name}-refreshed-list.png`,
+  });
+
+  await navigate(page, "Projects");
+  const project = page.getByRole("button", { name: /^Platform PLT/ });
+  await expect(project).toContainText(/\d+ of \d+ complete/);
+  await page.screenshot({
+    path: `test-results/${info.project.name}-refreshed-projects.png`,
+  });
+  await project.click();
+  await expect(page.locator(".breadcrumb strong")).toHaveText("Platform");
+
+  await navigate(page, "Settings");
+  await page.getByRole("button", { name: "Light", exact: true }).click();
+  await expect(
+    page.getByRole("button", { name: "Light", exact: true }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await page.screenshot({
+    path: `test-results/${info.project.name}-refreshed-settings.png`,
+  });
+  await page.getByRole("button", { name: "Install", exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: "Install on iPhone" }),
+  ).toBeFocused();
+  await expect(
+    page.getByText("Open Tackle in Safari.", { exact: true }),
+  ).toBeInViewport();
+});
+
 test("mobile landscape and short keyboard-like viewports keep save actions reachable", async ({
   page,
+  baseURL,
 }, info) => {
-  await signIn(page);
+  await openFixtureWorkspace(page, baseURL!);
   await page.setViewportSize({
     width: info.project.name === "iphone" ? 852 : 1024,
     height: 393,
@@ -209,6 +290,9 @@ test("mobile landscape and short keyboard-like viewports keep save actions reach
   await page.getByLabel("Description", { exact: true }).focus();
   const save = page.getByRole("button", { name: "Create issue", exact: true });
   await expect(save).toBeInViewport();
+  await expect(
+    page.getByRole("button", { name: "Close dialog" }),
+  ).toBeInViewport();
   await expect(page.locator("html")).toHaveJSProperty(
     "scrollWidth",
     await page.locator("html").evaluate((el) => el.clientWidth),
@@ -216,6 +300,84 @@ test("mobile landscape and short keyboard-like viewports keep save actions reach
   await page.screenshot({
     path: `test-results/${info.project.name}-landscape-editor.png`,
   });
+});
+
+test("narrow dialogs keep actions visible when the visual viewport shrinks", async ({
+  page,
+  baseURL,
+}, info) => {
+  await openFixtureWorkspace(page, baseURL!);
+  await page.setViewportSize({ width: 320, height: 700 });
+  const issue = page.getByRole("button", { name: /Explore keyboard-first/ });
+  await issue.click();
+  const dialog = page.getByRole("dialog");
+  const body = dialog.locator(".editor-scroll");
+  if (info.project.name === "iphone") {
+    await expect(dialog.getByRole("heading", { level: 2 })).toBeFocused();
+    await page.screenshot({ path: "test-results/iphone-narrow-editor.png" });
+  }
+  await dialog.getByRole("button", { name: "Properties", exact: true }).click();
+  await expect(
+    dialog.getByRole("heading", { name: "Properties" }),
+  ).toBeFocused();
+  expect(await body.evaluate((element) => element.scrollTop)).toBeGreaterThan(
+    0,
+  );
+  await expect(
+    dialog.getByRole("button", { name: "Save", exact: true }),
+  ).toBeInViewport();
+  await dialog
+    .getByRole("button", { name: "Delete issue", exact: true })
+    .click();
+  const confirmation = dialog.getByLabel("Confirm issue reference");
+  await expect(confirmation).toBeInViewport();
+  await confirmation.fill("PLT-1");
+  await dialog.getByRole("button", { name: "Cancel deletion" }).click();
+  await expect(confirmation).toHaveCount(0);
+  await expect(
+    dialog.getByRole("button", { name: "Delete issue", exact: true }),
+  ).toBeFocused();
+  await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(issue).toBeInViewport();
+
+  await page.getByRole("button", { name: "Open navigation" }).click();
+  await page
+    .getByRole("button", { name: "Create workspace", exact: true })
+    .click();
+  await expect(dialog).toHaveAccessibleName("Create workspace");
+  if (info.project.name === "iphone") {
+    await expect(dialog.getByRole("heading", { level: 2 })).toBeFocused();
+  }
+  await expect(dialog.getByLabel("Name", { exact: true })).toHaveCSS(
+    "font-size",
+    "16px",
+  );
+  const action = dialog.getByRole("button", { name: "Create workspace" });
+  await dialog.getByLabel("Name", { exact: true }).fill("Mobile draft");
+  await page.screenshot({
+    path: `test-results/${info.project.name}-workspace-sheet.png`,
+  });
+  // Emulate keyboard occlusion without resizing the layout viewport.
+  await page.evaluate(() => {
+    const viewport = window.visualViewport!;
+    Object.defineProperties(viewport, {
+      height: { configurable: true, value: 300 },
+      offsetTop: { configurable: true, value: 24 },
+    });
+    viewport.dispatchEvent(new Event("resize"));
+  });
+  await expect
+    .poll(async () => {
+      const bounds = await action.boundingBox();
+      return bounds && Math.round(bounds.y + bounds.height);
+    })
+    .toBeLessThanOrEqual(324);
+  await expect(
+    dialog.getByRole("button", { name: "Close dialog" }),
+  ).toBeInViewport();
+  await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
 });
 
 test("revision conflicts keep the draft until the user reviews the current version", async ({

@@ -47,7 +47,7 @@ export function ProjectEditor({
           <label>
             Name
             <input
-              autoFocus
+              data-dialog-autofocus
               value={draft.name}
               onChange={(e) => setDraft({ ...draft, name: e.target.value })}
               required
@@ -88,23 +88,27 @@ export function ProjectEditor({
                   aria-label={`Color ${i + 1}`}
                   aria-pressed={draft.color === i}
                   className={draft.color === i ? "chosen" : ""}
-                  style={{ backgroundColor: color }}
+                  style={{ color }}
                   key={color}
                   onClick={() => setDraft({ ...draft, color: i })}
                   disabled={busy}
-                />
+                >
+                  <span aria-hidden="true" />
+                </button>
               ))}
             </div>
           </fieldset>
           {error && <Notice tone="error" message={error} />}
         </div>
         <footer className="dialog-footer">
-          <button type="button" onClick={onClose} disabled={busy}>
-            Cancel
-          </button>
-          <button className="primary" disabled={busy}>
-            {busy ? "Saving…" : initial ? "Save" : "Create project"}
-          </button>
+          <div className="dialog-actions">
+            <button type="button" onClick={onClose} disabled={busy}>
+              Cancel
+            </button>
+            <button className="primary" disabled={busy}>
+              {busy ? "Saving…" : initial ? "Save" : "Create project"}
+            </button>
+          </div>
         </footer>
       </form>
     </Dialog>
@@ -142,7 +146,7 @@ export function WorkspaceEditor({
           <label>
             Name
             <input
-              autoFocus
+              data-dialog-autofocus
               value={name}
               onChange={(e) => setName(e.target.value)}
               required
@@ -157,12 +161,14 @@ export function WorkspaceEditor({
           {error && <Notice tone="error" message={error} />}
         </div>
         <footer className="dialog-footer">
-          <button type="button" onClick={onClose} disabled={busy}>
-            Cancel
-          </button>
-          <button className="primary" disabled={busy || !name.trim()}>
-            {busy ? "Creating…" : "Create workspace"}
-          </button>
+          <div className="dialog-actions">
+            <button type="button" onClick={onClose} disabled={busy}>
+              Cancel
+            </button>
+            <button className="primary" disabled={busy || !name.trim()}>
+              {busy ? "Creating…" : "Create workspace"}
+            </button>
+          </div>
         </footer>
       </form>
     </Dialog>

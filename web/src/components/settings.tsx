@@ -1,14 +1,22 @@
 "use client";
-import { useState } from "react";
-import type { Project, Workspace } from "../lib/model";
+import { useRef, useState } from "react";
+import { colors, type Project, type Workspace } from "../lib/model";
 import { Avatar } from "./issue-views";
 import { Icon } from "./icons";
 import { Notice } from "./notice";
+
+type Feedback = {
+  section: "account" | "workspace" | "people";
+  tone: "success" | "error";
+  message: string;
+};
+
 export function Settings({
   username,
   workspace,
   theme,
   busy,
+  readOnly,
   onTheme,
   onLogout,
   onAddMember,
@@ -20,6 +28,7 @@ export function Settings({
   workspace: Workspace | null;
   theme: string;
   busy: boolean;
+  readOnly: boolean;
   onTheme: (theme: string) => void;
   onLogout: () => Promise<void>;
   onAddMember: (name: string) => Promise<void>;
@@ -27,77 +36,124 @@ export function Settings({
   onCreateWorkspace: () => void;
   onRename: (name: string) => Promise<void>;
 }) {
-  const [member, setMember] = useState(""),
-    [message, setMessage] = useState(""),
-    [error, setError] = useState("");
+  const [member, setMember] = useState("");
   const [name, setName] = useState(workspace?.name ?? "");
+  const [feedback, setFeedback] = useState<Feedback>();
+  const page = useRef<HTMLDivElement>(null);
+  const canInvite = workspace?.owner === username;
+  const showPeople = canInvite || (workspace?.members.length ?? 0) > 1;
+  const workspaceBusy = busy || readOnly;
+
+  const report = (section: Feedback["section"], error: unknown) =>
+    setFeedback({ section, tone: "error", message: (error as Error).message });
+  const notice = (section: Feedback["section"]) =>
+    feedback?.section === section && (
+      <Notice tone={feedback.tone} message={feedback.message} />
+    );
+
   return (
-    <div className="settings-page page-scroll">
-      <h1>Settings</h1>
-      <p className="page-subtitle">Make Tackle your own.</p>
-      <h2>Appearance</h2>
-      <section className="settings-card horizontal">
-        <div>
-          <h3>Theme</h3>
-          <p className="muted">Choose your workspace appearance.</p>
-        </div>
-        <div className="theme-choices">
-          {["dark", "light"].map((t) => (
+    <div className="settings-page page-scroll" ref={page}>
+      <div className="workspace-page-heading">
+        <h1>Settings</h1>
+        <p>Appearance, account, and workspace access</p>
+      </div>
+      <nav className="settings-jump" aria-label="Settings sections">
+        {[
+          ["appearance", "Appearance"],
+          ["account", "Account"],
+          ...(workspace ? [["workspace", "Workspace"]] : []),
+          ["install", "Install"],
+        ].map(([id, label]) => (
+          <button
+            type="button"
+            key={id}
+            onClick={() => {
+              const heading = page.current?.querySelector<HTMLHeadingElement>(
+                `#settings-${id}`,
+              );
+              heading?.focus({ preventScroll: true });
+              heading?.scrollIntoView({ block: "start" });
+            }}
+          >
+            {label}
+          </button>
+        ))}
+      </nav>
+
+      <section className="settings-section">
+        <h2 id="settings-appearance" tabIndex={-1}>
+          Appearance
+        </h2>
+        <div className="theme-choices" role="group" aria-label="Theme">
+          {["dark", "light"].map((choice) => (
             <button
-              key={t}
-              className={theme === t ? "selected" : ""}
-              aria-pressed={theme === t}
-              onClick={() => onTheme(t)}
+              key={choice}
+              className={theme === choice ? "selected" : ""}
+              aria-pressed={theme === choice}
+              onClick={() => onTheme(choice)}
             >
-              {t === "dark" ? "Dark" : "Light"}
+              <span
+                className={`theme-preview theme-preview-${choice}`}
+                aria-hidden="true"
+              >
+                <span />
+              </span>
+              <span>{choice === "dark" ? "Dark" : "Light"}</span>
+              {theme === choice && <Icon name="check" size={14} />}
             </button>
           ))}
         </div>
       </section>
-      <h2>Session</h2>
-      <section className="settings-card horizontal">
-        <span className="account-name">
-          <Avatar name={username} />
-          {username}
-        </span>
-        <button
-          disabled={busy}
-          onClick={async () => {
-            try {
-              await onLogout();
-            } catch (e) {
-              setError((e as Error).message);
-            }
-          }}
-        >
-          Log out
-        </button>
+
+      <section className="settings-section">
+        <h2 id="settings-account" tabIndex={-1}>
+          Account
+        </h2>
+        <div className="settings-card settings-account">
+          <span className="account-name">
+            <Avatar name={username} />
+            <span>{username}</span>
+          </span>
+          <button
+            disabled={busy}
+            onClick={async () => {
+              try {
+                await onLogout();
+              } catch (error) {
+                report("account", error);
+              }
+            }}
+          >
+            Log out
+          </button>
+        </div>
+        {notice("account")}
       </section>
-      {workspace && (
-        <>
-          <h2>Workspace storage</h2>
-          <section className="settings-card horizontal">
-            <div>
-              <h3>MongoDB</h3>
-              <p className="muted">
-                Shared with the native application. Changes save when you’re
-                online.
-              </p>
-            </div>
-            <span className="label-chip">Connected account</span>
-          </section>
-          <section className="settings-section">
-            <h2>Workspace</h2>
+
+      <section className="settings-section">
+        <div className="settings-section-heading">
+          <h2 id="settings-workspace" tabIndex={-1}>
+            Workspace
+          </h2>
+          <button onClick={onCreateWorkspace} disabled={busy}>
+            <Icon name="plus" /> Create workspace
+          </button>
+        </div>
+        {workspace && (
+          <div className="settings-card">
             <form
-              className="settings-card"
+              className="settings-inline-form"
               onSubmit={async (e) => {
                 e.preventDefault();
                 try {
                   await onRename(name.trim());
-                  setMessage("Workspace renamed.");
-                  setError("");
-                } catch (e) {
-                  setError((e as Error).message);
+                  setFeedback({
+                    section: "workspace",
+                    tone: "success",
+                    message: "Workspace renamed.",
+                  });
+                } catch (error) {
+                  report("workspace", error);
                 }
               }}
             >
@@ -106,100 +162,133 @@ export function Settings({
                 <input
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  disabled={busy}
+                  disabled={workspaceBusy}
                   required
                 />
               </label>
               <button
                 disabled={
-                  busy || name.trim() === workspace.name || !name.trim()
+                  workspaceBusy ||
+                  name.trim() === workspace.name ||
+                  !name.trim()
                 }
               >
                 Save name
               </button>
             </form>
-          </section>
-          <section className="settings-section">
-            <h2>Add collaborators</h2>
-            {workspace.owner === username && (
+            <div className="settings-storage">
+              <div>
+                <h3>Workspace storage</h3>
+                <p className="muted">
+                  Shared with the native app. Changes save when you’re online.
+                </p>
+              </div>
+              <span className="label-chip">MongoDB</span>
+            </div>
+            {notice("workspace")}
+          </div>
+        )}
+      </section>
+
+      {workspace && showPeople && (
+        <section className="settings-section">
+          <h2>Workspace access</h2>
+          <div className="settings-card">
+            {canInvite && (
               <form
-                className="settings-card"
+                className="settings-inline-form"
                 onSubmit={async (e) => {
                   e.preventDefault();
                   try {
                     await onAddMember(member.trim());
                     setMember("");
-                    setMessage("Collaborator added.");
-                    setError("");
-                  } catch (e) {
-                    setError((e as Error).message);
+                    setFeedback({
+                      section: "people",
+                      tone: "success",
+                      message: "Collaborator added.",
+                    });
+                  } catch (error) {
+                    report("people", error);
                   }
                 }}
               >
-                <div className="collaborator-form">
-                  <label>
-                    Username
-                    <input
-                      value={member}
-                      onChange={(e) => setMember(e.target.value)}
-                      disabled={busy}
-                      required
-                    />
-                  </label>
-                  <button className="primary" disabled={busy || !member.trim()}>
-                    {busy ? "Adding…" : "Add collaborator"}
-                  </button>
-                </div>
+                <label>
+                  Username
+                  <input
+                    value={member}
+                    onChange={(e) => setMember(e.target.value)}
+                    disabled={workspaceBusy}
+                    autoCapitalize="none"
+                    spellCheck={false}
+                    required
+                  />
+                </label>
+                <button
+                  className="primary"
+                  disabled={workspaceBusy || !member.trim()}
+                >
+                  {busy ? "Adding…" : "Add collaborator"}
+                </button>
               </form>
             )}
+            {notice("people")}
             {workspace.members.length > 1 && (
-              <div className="workspace-access">
-                <h3>Workspace access</h3>
-                {workspace.members.map((n) => (
-                  <div className="access-row" key={n}>
-                    <Avatar name={n} />
-                    <span>{n}</span>
-                    {n === workspace.owner && (
-                      <small className="muted">Owner</small>
-                    )}
-                  </div>
+              <ul className="workspace-access">
+                {workspace.members.map((member) => (
+                  <li className="access-row" key={member}>
+                    <Avatar name={member} />
+                    <span>{member}</span>
+                    <small className="muted">
+                      {member === workspace.owner ? "Owner" : "Collaborator"}
+                    </small>
+                  </li>
                 ))}
-              </div>
+              </ul>
             )}
-          </section>
-          <section className="settings-section">
-            <h2>Manage projects</h2>
-            {workspace.projects.map((p) => (
-              <div className="manage-project" key={p.id}>
-                <span>{p.name}</span>
-                <span className="mono muted">{p.key}</span>
-                <button onClick={() => onEditProject(p)} disabled={busy}>
+          </div>
+        </section>
+      )}
+
+      {!!workspace?.projects.length && (
+        <section className="settings-section">
+          <h2>Manage projects</h2>
+          <ul className="settings-card settings-projects">
+            {workspace.projects.map((project) => (
+              <li className="manage-project" key={project.id}>
+                <span
+                  className="project-dot"
+                  style={{ background: colors[project.color] }}
+                />
+                <span className="settings-project-name">{project.name}</span>
+                <span className="mono muted">{project.key}</span>
+                <button
+                  onClick={() => onEditProject(project)}
+                  disabled={workspaceBusy}
+                >
                   Edit
                 </button>
-              </div>
+              </li>
             ))}
-          </section>
-        </>
+          </ul>
+        </section>
       )}
+
       <section className="settings-section">
-        <h2>Install on iPhone</h2>
-        <div className="settings-card">
-          <p>
-            Open this site in Safari, tap Share, then Add to Home Screen. Open
-            Tackle from its icon for the standalone experience.
-          </p>
+        <h2 id="settings-install" tabIndex={-1}>
+          Install on iPhone
+        </h2>
+        <div className="settings-card settings-install">
+          <ol>
+            <li>Open Tackle in Safari.</li>
+            <li>Tap Share, then Add to Home Screen.</li>
+            <li>Open Tackle from its Home Screen icon.</li>
+          </ol>
           <p className="muted">
-            Drafts stay on this device until you save or cancel. Reconnect to
-            commit changes. On an offline reload, reconnect and sign in to
-            recover your drafts.
+            Drafts stay on this device until you save or cancel. Reconnect and
+            sign in to recover drafts after an offline reload.
           </p>
         </div>
       </section>
-      <button onClick={onCreateWorkspace} disabled={busy}>
-        <Icon name="plus" /> Create workspace
-      </button>
-      {message && <Notice tone="success" message={message} />}
-      {error && <Notice tone="error" message={error} />}
     </div>
   );
 }

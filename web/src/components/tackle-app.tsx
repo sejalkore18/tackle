@@ -24,6 +24,7 @@ import { IssueEditor, toInput } from "./issue-editor";
 import { Avatar, IssueViews } from "./issue-views";
 import { ProjectEditor, WorkspaceEditor } from "./project-editor";
 import { Settings } from "./settings";
+import { Projects } from "./projects";
 import { Pwa } from "./pwa";
 import { Notice } from "./notice";
 
@@ -257,6 +258,14 @@ export function TackleApp() {
     setPriority("");
     setAssignee("");
   };
+  const editProject = (project: Project) =>
+    setProjectEditor({
+      id: project.id,
+      name: project.name,
+      key: project.key,
+      description: project.description,
+      color: project.color,
+    });
   const addIssue = useCallback(
     (status: Status = "Backlog") => {
       if (!workspace || busy || readOnly) return;
@@ -414,6 +423,7 @@ export function TackleApp() {
         inert={mobile && !sidebar}
         aria-hidden={mobile && !sidebar ? true : undefined}
         className={`sidebar ${sidebar ? "sidebar-open" : ""}`}
+        id="workspace-navigation"
         aria-label="Workspace navigation"
       >
         <div className="brand">
@@ -479,7 +489,7 @@ export function TackleApp() {
             </button>
           </div>
           <h2 className="nav-section">Workspace</h2>
-          <nav>
+          <nav aria-label="Workspace views">
             {[
               {
                 id: "today",
@@ -498,6 +508,7 @@ export function TackleApp() {
               <button
                 key={item.id}
                 className={`nav-row ${page === item.id ? "active" : ""}`}
+                aria-current={page === item.id ? "page" : undefined}
                 onClick={() => navigate(item.id)}
               >
                 <Icon name={item.icon} />
@@ -519,7 +530,7 @@ export function TackleApp() {
               <Icon name="plus" />
             </button>
           </div>
-          <nav>
+          <nav aria-label="Project views">
             {projects.map((p) => (
               <button
                 key={p.id}
@@ -543,6 +554,7 @@ export function TackleApp() {
                   setProjectDrag(null);
                 }}
                 className={`nav-row ${page === p.id ? "active" : ""}`}
+                aria-current={page === p.id ? "page" : undefined}
                 onClick={() => navigate(p.id)}
               >
                 <span
@@ -567,6 +579,7 @@ export function TackleApp() {
           <button
             className={`icon-button ${page === "settings" ? "selected" : ""}`}
             aria-label="Settings"
+            aria-current={page === "settings" ? "page" : undefined}
             onClick={() => navigate("settings")}
           >
             <Icon name="settings" />
@@ -578,6 +591,8 @@ export function TackleApp() {
           <button
             className="icon-button mobile-only"
             aria-label="Open navigation"
+            aria-controls="workspace-navigation"
+            aria-expanded={sidebar}
             onClick={() => setSidebar(true)}
           >
             <Icon name="sidebar" />
@@ -663,6 +678,7 @@ export function TackleApp() {
             username={username}
             workspace={workspace}
             busy={busy}
+            readOnly={readOnly}
             theme={theme}
             onTheme={(t) => {
               try {
@@ -680,22 +696,14 @@ export function TackleApp() {
             onAddMember={(name) =>
               commit({ type: "addMember", username: name })
             }
-            onEditProject={(p) =>
-              setProjectEditor({
-                id: p.id,
-                name: p.name,
-                key: p.key,
-                description: p.description,
-                color: p.color,
-              })
-            }
+            onEditProject={editProject}
             onCreateWorkspace={() => setWorkspaceEditor(true)}
             onRename={(name) => commit({ type: "renameWorkspace", name })}
           />
         ) : !workspace ? (
           <div className="empty-state">
             <Icon name="projects" size={32} />
-            <h1>Your next chapter starts here</h1>
+            <h1>Create a workspace</h1>
             <p>
               Create a workspace to bring your projects and issues together.
             </p>
@@ -707,81 +715,14 @@ export function TackleApp() {
             </button>
           </div>
         ) : page === "projects" ? (
-          <div className="projects-page page-scroll">
-            <p className="eyebrow">Workspace roadmap</p>
-            <h1>Projects</h1>
-            <p className="page-subtitle">
-              A little less friction. A lot more flow.
-            </p>
-            <div className="project-grid">
-              {projects.map((p) => {
-                const issues = allIssues.filter((i) => i.projectId === p.id),
-                  done = issues.filter((i) => i.status === "Done").length,
-                  active = issues.filter(
-                    (i) => i.status === "InProgress" || i.status === "InReview",
-                  ).length;
-                return (
-                  <article key={p.id} className="project-card">
-                    <button
-                      className="project-card-main"
-                      onClick={() => navigate(p.id)}
-                    >
-                      <span className="project-card-title">
-                        <span
-                          className="project-dot"
-                          style={{ background: colors[p.color] }}
-                        />
-                        <strong>{p.name}</strong>
-                        <span className="mono platform-tag">{p.key}</span>
-                      </span>
-                      <p>{p.description || "A place for your next idea."}</p>
-                      <span className="project-progress">
-                        <span
-                          style={{
-                            background: colors[p.color],
-                            width: `${issues.length ? (done / issues.length) * 100 : 0}%`,
-                          }}
-                        />
-                      </span>
-                      <span className="project-metrics">
-                        <span>
-                          {done}/{issues.length} completed
-                        </span>
-                        <span>
-                          <i />
-                          {active} active
-                        </span>
-                      </span>
-                    </button>
-                    <footer>
-                      <button
-                        className="text-button"
-                        disabled={busy || readOnly}
-                        onClick={() =>
-                          setProjectEditor({
-                            id: p.id,
-                            name: p.name,
-                            key: p.key,
-                            description: p.description,
-                            color: p.color,
-                          })
-                        }
-                      >
-                        Edit project
-                      </button>
-                    </footer>
-                  </article>
-                );
-              })}
-              <button
-                className="new-project-card"
-                disabled={busy || readOnly}
-                onClick={() => setProjectEditor(null)}
-              >
-                <Icon name="plus" /> Create project
-              </button>
-            </div>
-          </div>
+          <Projects
+            projects={projects}
+            issues={allIssues}
+            busy={busy || readOnly}
+            onOpen={navigate}
+            onEdit={editProject}
+            onCreate={() => setProjectEditor(null)}
+          />
         ) : (
           <>
             <div className={`toolbar ${filtersOpen ? "filters-open" : ""}`}>

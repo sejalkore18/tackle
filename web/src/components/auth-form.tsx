@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, post } from "../lib/client";
 import { Notice } from "./notice";
 import { Pwa } from "./pwa";
@@ -15,16 +15,28 @@ export function AuthForm({
     [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false),
     [error, setError] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const usernameInput = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (matchMedia("(pointer: fine)").matches)
+      usernameInput.current?.focus({ preventScroll: true });
+  }, []);
   return (
     <main className="welcome">
       <Pwa editing={false} />
       <div className="welcome-brand">
-        <img src="/Tackle-mark.svg" alt="" width="32" height="32" />
+        <span>
+          <img src="/Tackle-mark.svg" alt="" width="24" height="24" />
+        </span>
         <span>Tackle</span>
       </div>
       <section className="welcome-card">
-        <h1>{create ? "Create your account" : "Welcome to Tackle"}</h1>
-        <p className="muted">A little less friction. A lot more flow.</p>
+        <h1>{create ? "Create your account" : "Welcome back"}</h1>
+        <p className="muted">
+          {create
+            ? "Create an account to start a workspace."
+            : "Sign in to access your workspaces."}
+        </p>
         {appError && (
           <Notice tone="error" title="Could not connect" message={appError} />
         )}
@@ -51,7 +63,9 @@ export function AuthForm({
           <label>
             Username
             <input
-              autoFocus
+              ref={usernameInput}
+              autoCapitalize="none"
+              spellCheck={false}
               autoComplete="username"
               value={username}
               onChange={(e) => setUsername(e.target.value)}
@@ -60,18 +74,33 @@ export function AuthForm({
               required
             />
           </label>
-          <label>
-            Password
-            <input
-              type="password"
-              autoComplete={create ? "new-password" : "current-password"}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              disabled={busy}
-              maxLength={1024}
-              required
-            />
-          </label>
+          <div className="auth-password">
+            <label htmlFor="auth-password">Password</label>
+            <div className="auth-password-field">
+              <input
+                id="auth-password"
+                type={showPassword ? "text" : "password"}
+                autoComplete={create ? "new-password" : "current-password"}
+                autoCapitalize="none"
+                spellCheck={false}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                disabled={busy}
+                maxLength={1024}
+                required
+              />
+              <button
+                type="button"
+                className="text-button"
+                aria-controls="auth-password"
+                aria-label={showPassword ? "Hide password" : "Show password"}
+                disabled={busy}
+                onClick={() => setShowPassword(!showPassword)}
+              >
+                {showPassword ? "Hide" : "Show"}
+              </button>
+            </div>
+          </div>
           {error && <Notice tone="error" message={error} />}
           <button
             className="primary w-full"
@@ -86,13 +115,13 @@ export function AuthForm({
           onClick={() => {
             setCreate(!create);
             setPassword("");
+            setShowPassword(false);
             setError("");
           }}
         >
           {create ? "Back to sign in" : "Create new user"}
         </button>
       </section>
-      <p className="welcome-footnote">Your workspace, wherever you work.</p>
     </main>
   );
 }

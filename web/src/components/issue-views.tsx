@@ -168,13 +168,17 @@ export function IssueViews({
                   </button>
                 );
               })}
-              <button
-                className="add-in-column"
-                onClick={() => onAdd(status)}
-                disabled={busy}
-              >
-                <Icon name="plus" size={12} /> New issue
-              </button>
+              {view === "board" ? (
+                <button
+                  className="add-in-column"
+                  onClick={() => onAdd(status)}
+                  disabled={busy}
+                >
+                  <Icon name="plus" size={12} /> New issue
+                </button>
+              ) : (
+                !group.length && <p className="issue-group-empty">No issues</p>
+              )}
             </div>
           </section>
         );

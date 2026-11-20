@@ -1,56 +1,103 @@
 "use client";
-import { useEffect, useRef, type ReactNode } from "react";
+import { useId, useLayoutEffect, useRef, type ReactNode } from "react";
 import { Icon } from "./icons";
 export function Dialog({
   title,
   children,
   onClose,
   busy = false,
-  wide = false,
+  fullScreenOnMobile = false,
 }: {
   title: string;
   children: ReactNode;
   onClose: () => void;
   busy?: boolean;
-  wide?: boolean;
+  fullScreenOnMobile?: boolean;
 }) {
+  const titleId = useId();
   const ref = useRef<HTMLDialogElement>(null);
-  const close = useRef(onClose);
-  close.current = onClose;
-  useEffect(() => {
+  const heading = useRef<HTMLHeadingElement>(null);
+  const startedOnBackdrop = useRef(false);
+  useLayoutEffect(() => {
     const dialog = ref.current;
-    dialog?.showModal();
-    dialog
-      ?.querySelector<HTMLElement>(
-        "textarea:not(:disabled), input:not(:disabled), select:not(:disabled)",
-      )
-      ?.focus();
-    return () => dialog?.close();
+    if (!dialog) return;
+    const viewport = window.visualViewport;
+    const updateViewport = () => {
+      if (viewport && Math.abs(viewport.scale - 1) < 0.01) {
+        dialog.style.setProperty(
+          "--dialog-viewport-height",
+          `${viewport.height}px`,
+        );
+        dialog.style.setProperty(
+          "--dialog-viewport-top",
+          `${viewport.offsetTop}px`,
+        );
+      } else {
+        dialog.style.removeProperty("--dialog-viewport-height");
+        dialog.style.removeProperty("--dialog-viewport-top");
+      }
+    };
+    const opener = document.activeElement;
+    updateViewport();
+    viewport?.addEventListener("resize", updateViewport);
+    viewport?.addEventListener("scroll", updateViewport);
+    dialog.showModal();
+    const touch = window.matchMedia(
+      "(max-width: 900px) and (pointer: coarse)",
+    ).matches;
+    const firstField = touch
+      ? null
+      : dialog.querySelector<HTMLElement>(
+          "[data-dialog-autofocus]:not(:disabled)",
+        );
+    (firstField ?? heading.current)?.focus({ preventScroll: true });
+    return () => {
+      viewport?.removeEventListener("resize", updateViewport);
+      viewport?.removeEventListener("scroll", updateViewport);
+      dialog.close();
+      if (
+        document.activeElement === document.body &&
+        opener instanceof HTMLElement &&
+        opener.isConnected
+      ) {
+        opener.focus({ preventScroll: true });
+      }
+    };
   }, []);
+  const isBackdrop = (target: EventTarget, x: number, y: number) => {
+    const dialog = ref.current;
+    if (!dialog || target !== dialog) return false;
+    const bounds = dialog.getBoundingClientRect();
+    return (
+      x < bounds.left || x > bounds.right || y < bounds.top || y > bounds.bottom
+    );
+  };
   return (
     <dialog
       ref={ref}
-      aria-label={title}
-      className={`dialog ${wide ? "dialog-wide" : ""}`}
+      aria-labelledby={titleId}
+      className={fullScreenOnMobile ? "dialog dialog-editor" : "dialog"}
       onCancel={(e) => {
         e.preventDefault();
-        if (!busy) close.current();
+        if (!busy) onClose();
+      }}
+      onPointerDown={(e) => {
+        startedOnBackdrop.current = isBackdrop(e.target, e.clientX, e.clientY);
       }}
       onClick={(e) => {
-        if (e.target === ref.current && !busy) {
-          const b = ref.current.getBoundingClientRect();
-          if (
-            e.clientX < b.left ||
-            e.clientX > b.right ||
-            e.clientY < b.top ||
-            e.clientY > b.bottom
-          )
-            close.current();
-        }
+        if (
+          startedOnBackdrop.current &&
+          isBackdrop(e.target, e.clientX, e.clientY) &&
+          !busy
+        )
+          onClose();
+        startedOnBackdrop.current = false;
       }}
     >
       <header className="dialog-header">
-        <span>{title}</span>
+        <h2 id={titleId} ref={heading} tabIndex={-1}>
+          {title}
+        </h2>
         <button
           type="button"
           aria-label="Close dialog"
