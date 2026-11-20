@@ -2157,7 +2157,8 @@ kbd {
     height: 44px;
   }
   .sidebar-footer {
-    min-height: 72px;
+    min-height: 0;
+    padding-block-start: 8px;
   }
   .app-header {
     min-height: 56px;
@@ -2260,8 +2261,7 @@ kbd {
   .board {
     display: flex;
     gap: 12px;
-    padding: 14px max(14px, env(safe-area-inset-right))
-      max(14px, env(safe-area-inset-bottom))
+    padding: 14px max(14px, env(safe-area-inset-right)) 0
       max(14px, env(safe-area-inset-left));
     scroll-snap-type: x proximity;
     overflow-x: auto;
@@ -2332,8 +2332,7 @@ kbd {
     font-size: 13px;
   }
   .issue-groups {
-    padding: 12px max(12px, env(safe-area-inset-right))
-      max(16px, env(safe-area-inset-bottom))
+    padding: 12px max(12px, env(safe-area-inset-right)) 0
       max(12px, env(safe-area-inset-left));
   }
   .issue-group .group-heading {
@@ -2374,8 +2373,7 @@ kbd {
   }
   .projects-page,
   .settings-page {
-    padding: 20px max(16px, env(safe-area-inset-right))
-      max(24px, env(safe-area-inset-bottom))
+    padding: 20px max(16px, env(safe-area-inset-right)) 0
       max(16px, env(safe-area-inset-left));
   }
   .workspace-page-heading {
@@ -2549,22 +2547,8 @@ kbd {
     font-size: 10px;
   }
   .dialog-footer {
-    padding: 8px var(--dialog-inline-end)
-      calc(8px + env(safe-area-inset-bottom)) var(--dialog-inline-start);
+    padding: 8px var(--dialog-inline-end) 0 var(--dialog-inline-start);
     gap: 8px;
-  }
-  .dialog-editor .dialog-footer {
-    --issue-footer-safe-area: env(safe-area-inset-bottom);
-    /* The visual viewport can already exclude the keyboard or browser chrome. */
-    --issue-viewport-bottom-gap: max(
-      0px,
-      100lvh - var(--dialog-viewport-height, 100dvh) -
-        var(--dialog-viewport-top, 0px)
-    );
-    padding-bottom: max(
-      6px,
-      var(--issue-footer-safe-area) - var(--issue-viewport-bottom-gap)
-    );
   }
   .dialog-actions {
     display: grid;
@@ -2631,6 +2615,24 @@ kbd {
   .welcome-card input,
   .welcome-card .primary {
     min-height: 48px;
+  }
+  .board,
+  .issue-groups,
+  .page-scroll,
+  .empty-state,
+  .sidebar-footer,
+  .welcome,
+  .dialog-footer {
+    /* Only reserve the portion of the safe area still inside the viewport. */
+    padding-bottom: max(
+      6px,
+      var(--mobile-safe-area-bottom, env(safe-area-inset-bottom)) -
+        max(
+          0px,
+          100lvh - var(--dialog-viewport-height, 100dvh) -
+            var(--dialog-viewport-top, 0px)
+        )
+    );
   }
 }
 @media (max-width: 900px) and (orientation: landscape) {

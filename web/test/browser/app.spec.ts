@@ -227,6 +227,8 @@ test("workspace screens keep navigation and content readable", async ({
   );
   await page.goto("/");
   const password = page.getByLabel("Password", { exact: true });
+  if (phone)
+    await expect(page.locator(".welcome")).toHaveCSS("padding-bottom", "6px");
   await page.getByRole("button", { name: "Show password" }).click();
   await expect(password).toHaveAttribute("type", "text");
   await page.getByRole("button", { name: "Hide password" }).click();
@@ -236,7 +238,30 @@ test("workspace screens keep navigation and content readable", async ({
   });
 
   await openFixtureWorkspace(page, baseURL!);
+  if (phone) {
+    const board = page.locator(".board");
+    await expect(board).toHaveCSS("padding-bottom", "6px");
+    await board.evaluate((element) => {
+      element.style.setProperty("--mobile-safe-area-bottom", "34px");
+    });
+    await expect(board).toHaveCSS("padding-bottom", "34px");
+    await board.evaluate((element) => {
+      element.style.removeProperty("--mobile-safe-area-bottom");
+    });
+    await page.screenshot({ path: "test-results/mobile-compact-board.png" });
+    await page.getByRole("button", { name: "Open navigation" }).click();
+    await expect(page.locator(".sidebar-footer")).toHaveCSS(
+      "padding-bottom",
+      "6px",
+    );
+    await page.getByRole("button", { name: "Close navigation" }).last().click();
+  }
   await page.getByRole("button", { name: "List", exact: true }).click();
+  if (phone)
+    await expect(page.locator(".issue-groups")).toHaveCSS(
+      "padding-bottom",
+      "6px",
+    );
   const row = page.getByRole("button", { name: /Explore keyboard-first/ });
   await expect(row.locator(".label-chip")).toBeVisible();
   await expect(row.locator(".card-title")).toHaveCSS(
@@ -248,6 +273,11 @@ test("workspace screens keep navigation and content readable", async ({
   });
 
   await navigate(page, "Projects");
+  if (phone)
+    await expect(page.locator(".projects-page")).toHaveCSS(
+      "padding-bottom",
+      "6px",
+    );
   const project = page.getByRole("button", { name: /^Platform PLT/ });
   await expect(project).toContainText(/\d+ of \d+ complete/);
   await page.screenshot({
@@ -257,6 +287,11 @@ test("workspace screens keep navigation and content readable", async ({
   await expect(page.locator(".breadcrumb strong")).toHaveText("Platform");
 
   await navigate(page, "Settings");
+  if (phone)
+    await expect(page.locator(".settings-page")).toHaveCSS(
+      "padding-bottom",
+      "6px",
+    );
   await page.getByRole("button", { name: "Light", exact: true }).click();
   await expect(
     page.getByRole("button", { name: "Light", exact: true }),
@@ -313,7 +348,7 @@ test("issue editor opens without a title caret and fits the title and footer", a
   if (phone) {
     const footer = dialog.locator(".dialog-footer");
     await footer.evaluate((element) =>
-      element.style.setProperty("--issue-footer-safe-area", "34px"),
+      element.style.setProperty("--mobile-safe-area-bottom", "34px"),
     );
     await expect(footer).toHaveCSS("padding-bottom", "34px");
     await page.evaluate(() => {
