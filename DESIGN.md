@@ -765,9 +765,13 @@ bottom sheets sized to their content. Each has a scrollable body between the
 title and persistent actions. Keep the close and footer controls at least 44
 CSS pixels high and use 16-pixel form text on phones. Use safe-area padding and
 the visual viewport when the on-screen keyboard reduces the available space.
-On touch, focus the dialog heading on entry so the keyboard opens only when
-the user selects a field. Desktop editors still focus the first field. The
-stacked issue editor has a Properties shortcut, and opening inline issue
+Focus the issue dialog heading on entry on all devices. The title grows and
+shrinks with its wrapped text and uses a straight accent underline on focus.
+On touch, project and workspace dialogs also focus their heading. On desktop,
+those forms focus their first field. When browser chrome or the keyboard
+already reduces the visual viewport, count that space toward the issue
+footer's bottom inset. The stacked issue editor has a Properties shortcut,
+and opening inline issue
 deletion brings the issue reference confirmation into view. Status selection
 provides a touch/keyboard alternative to dragging. Preserve
 content size and hide secondary metadata before shrinking issue titles.
