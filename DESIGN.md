@@ -768,10 +768,10 @@ the visual viewport when the on-screen keyboard reduces the available space.
 Focus the issue dialog heading on entry on all devices. The title grows and
 shrinks with its wrapped text and uses a straight accent underline on focus.
 On touch, project and workspace dialogs also focus their heading. On desktop,
-those forms focus their first field. When browser chrome or the keyboard
-already reduces the visual viewport, count that space toward the issue
-footer's bottom inset. The stacked issue editor has a Properties shortcut,
-and opening inline issue
+those forms focus their first field. Mobile page containers and dialog footers
+use a 6-pixel minimum bottom inset. Count space that browser chrome or the
+keyboard already excludes from the viewport toward the device safe area.
+The stacked issue editor has a Properties shortcut, and opening inline issue
 deletion brings the issue reference confirmation into view. Status selection
 provides a touch/keyboard alternative to dragging. Preserve
 content size and hide secondary metadata before shrinking issue titles.
