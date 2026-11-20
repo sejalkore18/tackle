@@ -78,13 +78,9 @@ test("native-style views and themes fit desktop and mobile widths", async ({
     path: `test-results/${info.project.name}-list-light.png`,
   });
   await page.getByRole("button", { name: /Explore keyboard-first/ }).click();
-  if (info.project.name === "iphone") {
-    await expect(
-      page.getByRole("dialog").getByRole("heading", { level: 2 }),
-    ).toBeFocused();
-  } else {
-    await expect(page.getByLabel("Issue title", { exact: true })).toBeFocused();
-  }
+  await expect(
+    page.getByRole("dialog").getByRole("heading", { level: 2 }),
+  ).toBeFocused();
   await page.screenshot({
     path: `test-results/${info.project.name}-issue-light.png`,
   });
@@ -109,7 +105,9 @@ test("native-style views and themes fit desktop and mobile widths", async ({
     .getByRole("textbox", { name: "Search issues", exact: true })
     .fill("");
   await page.keyboard.press("Control+n");
-  await expect(page.getByLabel("Issue title", { exact: true })).toBeFocused();
+  await expect(
+    page.getByRole("dialog").getByRole("heading", { name: "New issue" }),
+  ).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).not.toBeVisible();
   await page.reload();
@@ -273,6 +271,64 @@ test("workspace screens keep navigation and content readable", async ({
   await expect(
     page.getByText("Open Tackle in Safari.", { exact: true }),
   ).toBeInViewport();
+});
+
+test("issue editor opens without a title caret and fits the title and footer", async ({
+  page,
+  baseURL,
+}, info) => {
+  const phone = info.project.name === "iphone";
+  await openFixtureWorkspace(page, baseURL!);
+  if (phone) await page.setViewportSize({ width: 320, height: 700 });
+  await page.getByRole("button", { name: /Explore keyboard-first/ }).click();
+  const dialog = page.getByRole("dialog");
+  const title = dialog.getByLabel("Issue title", { exact: true });
+  await expect(dialog.getByRole("heading", { level: 2 })).toBeFocused();
+  await title.fill("Short title");
+  await expect(title).toBeFocused();
+  await expect(title).toHaveCSS("height", "31px");
+  await expect(title).toHaveCSS("border-bottom-left-radius", "0px");
+  await title.fill("First line\nSecond line");
+  await expect(title).toHaveCSS("height", "61px");
+  if (phone) {
+    await title.fill(
+      "Make the number fallback safe without breaking seeded games",
+    );
+    expect((await title.boundingBox())!.height).toBeGreaterThan(31);
+  }
+  await title.fill("Short title");
+  await expect(title).toHaveCSS("height", "31px");
+  await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+
+  await page
+    .getByRole("button", { name: "New issue in Backlog", exact: true })
+    .click();
+  await expect(
+    dialog.getByRole("heading", { name: "New issue" }),
+  ).toBeFocused();
+  await expect(title).toHaveCSS("height", "31px");
+  await page.screenshot({
+    path: `test-results/${info.project.name}-issue-layout.png`,
+  });
+  if (phone) {
+    const footer = dialog.locator(".dialog-footer");
+    await footer.evaluate((element) =>
+      element.style.setProperty("--issue-footer-safe-area", "34px"),
+    );
+    await expect(footer).toHaveCSS("padding-bottom", "34px");
+    await page.evaluate(() => {
+      const viewport = window.visualViewport!;
+      Object.defineProperties(viewport, {
+        height: { configurable: true, value: 300 },
+        offsetTop: { configurable: true, value: 24 },
+      });
+      viewport.dispatchEvent(new Event("resize"));
+    });
+    await expect(footer).toHaveCSS("padding-bottom", "6px");
+    await expect(
+      dialog.getByRole("button", { name: "Create issue" }),
+    ).toBeInViewport();
+  }
 });
 
 test("mobile landscape and short keyboard-like viewports keep save actions reachable", async ({

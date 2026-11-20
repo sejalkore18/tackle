@@ -1427,22 +1427,41 @@ kbd {
   padding: 24px;
   min-width: 0;
 }
-.title-input {
-  display: block;
-  width: 100%;
-  background: transparent;
-  border: 0;
-  padding: 0;
+.issue-title-field {
+  position: relative;
   font-size: 20px;
   line-height: 1.5;
   font-weight: 600;
-  resize: none;
-  min-height: 70px;
   letter-spacing: -0.3px;
 }
-.title-input:focus-visible {
+.issue-title-field::after,
+.dialog .title-input {
+  padding: 0;
+  border: 0;
+  border-bottom: 1px solid transparent;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.issue-title-field::after {
+  /* Reserve the last line even for an empty value or a trailing newline. */
+  content: attr(data-title) " ";
+  display: block;
+  visibility: hidden;
+}
+.dialog .title-input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  font: inherit;
+  letter-spacing: inherit;
+  background: transparent;
+  border-radius: 0;
+  resize: none;
+}
+.dialog .title-input:focus {
   outline: none;
-  box-shadow: 0 2px var(--accent);
+  border-bottom-color: var(--accent);
 }
 .editor-properties-link {
   display: none;
@@ -2453,10 +2472,6 @@ kbd {
   .editor-main {
     padding: 20px var(--dialog-inline-end) 20px var(--dialog-inline-start);
   }
-  .dialog .title-input {
-    font-size: 20px;
-    min-height: 65px;
-  }
   .editor-properties-link {
     display: inline-flex;
     margin-top: 8px;
@@ -2537,6 +2552,19 @@ kbd {
     padding: 8px var(--dialog-inline-end)
       calc(8px + env(safe-area-inset-bottom)) var(--dialog-inline-start);
     gap: 8px;
+  }
+  .dialog-editor .dialog-footer {
+    --issue-footer-safe-area: env(safe-area-inset-bottom);
+    /* The visual viewport can already exclude the keyboard or browser chrome. */
+    --issue-viewport-bottom-gap: max(
+      0px,
+      100lvh - var(--dialog-viewport-height, 100dvh) -
+        var(--dialog-viewport-top, 0px)
+    );
+    padding-bottom: max(
+      6px,
+      var(--issue-footer-safe-area) - var(--issue-viewport-bottom-gap)
+    );
   }
   .dialog-actions {
     display: grid;

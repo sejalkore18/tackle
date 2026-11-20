@@ -290,17 +290,18 @@ export function IssueEditor({
               <label className="sr-only" htmlFor="issue-title">
                 Issue title
               </label>
-              <textarea
-                id="issue-title"
-                data-dialog-autofocus
-                className="title-input"
-                rows={2}
-                placeholder="Issue title"
-                value={draft.title}
-                disabled={busy}
-                onChange={(e) => set("title", e.target.value)}
-                maxLength={4000}
-              />
+              <div className="issue-title-field" data-title={draft.title}>
+                <textarea
+                  id="issue-title"
+                  className="title-input"
+                  rows={1}
+                  placeholder="Issue title"
+                  value={draft.title}
+                  disabled={busy}
+                  onChange={(e) => set("title", e.target.value)}
+                  maxLength={4000}
+                />
+              </div>
               <button
                 type="button"
                 className="editor-properties-link"
