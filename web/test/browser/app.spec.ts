@@ -113,6 +113,83 @@ test("native-style views and themes fit desktop and mobile widths", async ({
   await page.reload();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
 });
+test("desktop issue toolbar fits as the viewport and sidebar change", async ({
+  page,
+}, info) => {
+  test.skip(info.project.name !== "desktop");
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await signIn(page);
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
+
+  const toolbar = page.locator(".toolbar");
+  const measure = () =>
+    toolbar.evaluate((el) => {
+      const rect = (selector: string) =>
+        el.querySelector(selector)!.getBoundingClientRect().toJSON();
+      return {
+        view: rect(".segmented"),
+        labels: rect(".label-filters"),
+        priority: rect("#priority-filter"),
+        assignee: rect("#assignee-filter"),
+        search: rect(".search-field"),
+      };
+    });
+
+  const wide = await measure();
+  expect(wide.priority.y + wide.priority.height / 2).toBeCloseTo(
+    wide.view.y + wide.view.height / 2,
+    0,
+  );
+  expect(wide.assignee.y).toBe(wide.priority.y);
+  expect(wide.search.y).toBe(wide.priority.y);
+  expect(wide.search.height).toBe(wide.priority.height);
+  expect(wide.assignee.height).toBe(wide.priority.height);
+  await toolbar.screenshot({ path: "test-results/desktop-toolbar-1280.png" });
+
+  await page.getByLabel("Filter priority").selectOption("High");
+  await page.getByRole("textbox", { name: "Search issues" }).fill("keyboard");
+  await page.getByRole("button", { name: "Clear search" }).click();
+  await expect(
+    page.getByRole("textbox", { name: "Search issues" }),
+  ).toBeEmpty();
+  await page.getByRole("button", { name: "Clear filters" }).click();
+
+  await page.setViewportSize({ width: 1100, height: 800 });
+  const narrow = await measure();
+  expect(narrow.priority.y).toBeGreaterThanOrEqual(narrow.labels.bottom);
+  expect(narrow.priority.x).toBe(narrow.view.x);
+  await toolbar.screenshot({ path: "test-results/desktop-toolbar-1100.png" });
+
+  const sidebar = page.locator("#workspace-navigation");
+  const collapse = page.getByRole("button", { name: "Collapse sidebar" });
+  const expand = page.getByRole("button", { name: "Expand sidebar" });
+  await expect(collapse).toHaveAttribute("aria-expanded", "true");
+  await collapse.press("Enter");
+  await expect(sidebar).toBeHidden();
+  await expect(expand).toHaveAttribute("aria-expanded", "false");
+  await expect(expand).toBeFocused();
+  const collapsed = await measure();
+  expect(collapsed.priority.y + collapsed.priority.height / 2).toBeCloseTo(
+    collapsed.view.y + collapsed.view.height / 2,
+    0,
+  );
+  await page.screenshot({ path: "test-results/desktop-sidebar-collapsed.png" });
+
+  await page.reload();
+  await expect(expand).toBeVisible();
+  await expect(sidebar).toBeHidden();
+  await page.setViewportSize({ width: 820, height: 800 });
+  const openNavigation = page.getByRole("button", { name: "Open navigation" });
+  await openNavigation.click();
+  await expect(sidebar).toBeInViewport();
+  await page.keyboard.press("Escape");
+  await expect(openNavigation).toBeFocused();
+
+  await page.setViewportSize({ width: 1100, height: 800 });
+  await expect(sidebar).toBeHidden();
+  await expand.click();
+  await expect(sidebar).toBeVisible();
+});
 test("aligned navigation and bounded feedback keep modal actions reachable", async ({
   page,
   context,
@@ -164,15 +241,50 @@ test("issue drafts cancel locally, persist across reload, and save the original 
 }, info) => {
   await signIn(page);
   await page.getByRole("button", { name: /Explore keyboard-first/ }).click();
+  const dialog = page.getByRole("dialog");
+  const editSubtask = dialog.getByRole("button", { name: "Edit sub-issue 2" });
+  const subtask = dialog.getByRole("textbox", {
+    name: "Sub-issue 2",
+    exact: true,
+  });
+  const savedSubtask = await subtask.inputValue();
+  await dialog.getByRole("button", { name: "Add sub-issue" }).click();
+  await dialog.getByRole("button", { name: "Edit sub-issue 3" }).click();
+  const emptySubtask = dialog.getByRole("textbox", {
+    name: "Sub-issue 3",
+    exact: true,
+  });
+  await expect(emptySubtask).toBeFocused();
+  await expect(emptySubtask).toHaveCSS("outline-style", "none");
+  await expect(emptySubtask).not.toHaveCSS(
+    "border-bottom-color",
+    "rgba(0, 0, 0, 0)",
+  );
+  await dialog
+    .locator(".subtask")
+    .last()
+    .screenshot({
+      path: `test-results/${info.project.name}-subtask-focus.png`,
+    });
+  await editSubtask.click();
+  await subtask.fill("Discard this sub-issue edit");
   await page.getByLabel("Issue title", { exact: true }).fill("Cancelled title");
   await page.getByRole("button", { name: "Cancel", exact: true }).click();
   await expect(
     page.getByRole("button", { name: /Explore keyboard-first/ }),
   ).toBeVisible();
   await page.getByRole("button", { name: /Explore keyboard-first/ }).click();
+  await expect(subtask).toHaveValue(savedSubtask);
   await page
     .getByLabel("Description", { exact: true })
     .fill("# Mobile draft\n\n**Kept safely**");
+  const editedSubtask = `Edited on ${info.project.name}`;
+  await editSubtask.click();
+  await expect(subtask).toBeFocused();
+  await subtask.pressSequentially(editedSubtask);
+  await expect(subtask).toHaveValue(editedSubtask);
+  await subtask.press("Enter");
+  await expect(editSubtask).toBeFocused();
   await page.screenshot({
     path: `test-results/${info.project.name}-issue.png`,
   });
@@ -181,6 +293,7 @@ test("issue drafts cancel locally, persist across reload, and save the original 
   await expect(page.getByLabel("Description", { exact: true })).toHaveValue(
     "# Mobile draft\n\n**Kept safely**",
   );
+  await expect(subtask).toHaveValue(editedSubtask);
   await page.getByLabel("Status", { exact: true }).selectOption("InReview");
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByRole("dialog")).not.toBeVisible();
@@ -188,6 +301,7 @@ test("issue drafts cancel locally, persist across reload, and save the original 
   await expect(page.getByLabel("Status", { exact: true })).toHaveValue(
     "InReview",
   );
+  await expect(subtask).toHaveValue(editedSubtask);
   await expect(page.getByRole("dialog")).toHaveAccessibleName("PLT-1");
   await page.getByRole("button", { name: "Cancel", exact: true }).click();
 });
@@ -216,6 +330,57 @@ test("offline and failed saves keep drafts; retries create one issue", async ({
       .getByRole("button")
       .filter({ has: page.locator(".card-title", { hasText: title }) }),
   ).toHaveCount(1);
+});
+test("account creation stays usable in short viewports and preserves auth feedback", async ({
+  page,
+}, info) => {
+  if (info.project.name === "iphone")
+    await page.setViewportSize({ width: 320, height: 320 });
+  await page.goto("/");
+  const username = page.getByLabel("Username", { exact: true });
+  const password = page.getByLabel("Password", { exact: true });
+  await expect(username).toBeEmpty();
+  await expect(password).toBeEmpty();
+  await expect(
+    page.getByRole("button", { name: "Sign in", exact: true }),
+  ).toBeDisabled();
+  await password.fill("test-password-only");
+  await page.getByRole("button", { name: "Show password" }).click();
+  const create = page.getByRole("button", { name: "Create new user" });
+  await create.scrollIntoViewIfNeeded();
+  await expect(create).toBeInViewport();
+  await create.click();
+  await expect(
+    page.getByRole("heading", { name: "Create your account" }),
+  ).toBeVisible();
+  await expect(password).toBeEmpty();
+  await expect(password).toHaveAttribute("type", "password");
+  await expect(password).toHaveAttribute("autocomplete", "new-password");
+
+  await username.fill(
+    info.project.name === "iphone" ? "test-user-mobile" : "test-user",
+  );
+  await password.fill("test-password-only");
+  const submit = page.getByRole("button", {
+    name: "Create account",
+    exact: true,
+  });
+  await submit.click();
+  await expect(
+    page
+      .getByRole("region", { name: "Create your account" })
+      .getByRole("alert"),
+  ).toContainText("already exists");
+  await expect(password).toBeEmpty();
+
+  await username.fill(`new-user-${info.project.name}`);
+  await password.fill("test-password-only");
+  await submit.click();
+  await expect(
+    page
+      .getByRole("main")
+      .getByRole("button", { name: "Create workspace", exact: true }),
+  ).toBeVisible();
 });
 test("workspace screens keep navigation and content readable", async ({
   page,
@@ -364,6 +529,142 @@ test("issue editor opens without a title caret and fits the title and footer", a
       dialog.getByRole("button", { name: "Create issue" }),
     ).toBeInViewport();
   }
+
+  const longTitle = "Allow an active racer to rejoin after a disconnect";
+  await title.fill(longTitle);
+  const description = dialog.getByLabel("Description", { exact: true });
+  const step =
+    "Reconnect to a race from the same browser and verify that progress, timing, and position are restored.\n";
+  await description.fill(
+    `### Reproduction\n${step.repeat(18)}\n### Acceptance criteria\n- An expired session still receives the usual rejection.`,
+  );
+  expect((await description.boundingBox())!.height).toBeGreaterThan(500);
+  await expect(description).toHaveCSS("overflow-y", "hidden");
+
+  if (!phone) {
+    const inspector = dialog.getByRole("heading", { name: "Properties" });
+    const inspectorTop = (await inspector.boundingBox())!.y;
+    await dialog.locator(".editor-document").evaluate((element) => {
+      element.scrollTop = 250;
+    });
+    await expect(dialog.locator(".issue-header-title")).toHaveText(longTitle);
+    await expect(
+      dialog.getByRole("group", { name: "Markdown formatting" }),
+    ).toBeInViewport();
+    expect((await inspector.boundingBox())!.y).toBe(inspectorTop);
+    const focus = dialog.getByRole("button", { name: "Focus", exact: true });
+    const regularWidth = (await dialog.boundingBox())!.width;
+    await focus.click();
+    expect((await dialog.boundingBox())!.width).toBeGreaterThan(regularWidth);
+    await expect(inspector).toBeVisible();
+    await focus.click();
+    expect((await dialog.boundingBox())!.width).toBe(regularWidth);
+  }
+
+  await dialog.getByRole("button", { name: "Add sub-issue" }).click();
+  const subtask = dialog.getByRole("textbox", {
+    name: "Sub-issue 1",
+    exact: true,
+  });
+  await expect(subtask).toBeFocused();
+  const initialHeight = (await subtask.boundingBox())!.height;
+  await subtask.fill(
+    "Define the recovery window, how a racer proves ownership of a resume session, and what happens when the recovery window expires. Confirm that scoreboard and progress stay consistent.",
+  );
+  expect((await subtask.boundingBox())!.height).toBeGreaterThan(initialHeight);
+  if (phone) {
+    const row = dialog.locator(".subtask").first();
+    const alignment = await row.evaluate((element) => {
+      const title = element.querySelector("textarea")!;
+      const style = getComputedStyle(title);
+      const center = (selector: string) => {
+        const { top, height } = element
+          .querySelector(selector)!
+          .getBoundingClientRect();
+        return top + height / 2;
+      };
+      return {
+        text:
+          title.getBoundingClientRect().top +
+          parseFloat(style.paddingTop) +
+          parseFloat(style.lineHeight) / 2,
+        checkbox: center('input[type="checkbox"]'),
+        edit: center(".subtask-edit"),
+        remove: center(".subtask-remove"),
+      };
+    });
+    for (const center of [alignment.checkbox, alignment.edit, alignment.remove])
+      expect(Math.abs(center - alignment.text)).toBeLessThanOrEqual(1);
+    await row.screenshot({ path: "test-results/iphone-subtask-alignment.png" });
+  }
+  await expect(
+    dialog.getByRole("button", { name: "Create issue", exact: true }),
+  ).toBeInViewport();
+  if (!phone) {
+    await description.fill(
+      "### Reproduction\nStart a two-player race, disconnect one racer while the other is still typing, and reopen the race from the same browser. Check whether the returning racer can resume from their previous position.\n\n### Acceptance criteria\n- A returning racer resumes from the same position, with progress and timing restored.\n- An expired session or a different profile receives the usual active-room rejection.",
+    );
+    await dialog
+      .getByRole("combobox", { name: "Status" })
+      .selectOption("InReview");
+    const label = dialog.getByRole("combobox", { name: "Label" });
+    await label.fill("Improvement");
+    await label.blur();
+    await dialog.locator(".editor-document").evaluate((element) => {
+      element.scrollTop = 0;
+    });
+    await page.screenshot({
+      path: "test-results/desktop-new-issue-wrapped-subtask.png",
+    });
+  }
+});
+
+test("issue modal copies the reference and updates Markdown and sub-issue progress in the draft", async ({
+  page,
+  baseURL,
+}, info) => {
+  await openFixtureWorkspace(page, baseURL!);
+  await page.getByRole("button", { name: /Explore keyboard-first/ }).click();
+  const dialog = page.getByRole("dialog", { name: "PLT-1" });
+  await expect(dialog.getByRole("heading", { name: "PLT-1" })).toBeFocused();
+  await page.screenshot({
+    path: `test-results/${info.project.name}-redesigned-issue.png`,
+  });
+
+  await page.evaluate(() => {
+    Object.defineProperty(navigator.clipboard, "writeText", {
+      value: async (text: string) => {
+        document.body.dataset.copiedText = text;
+      },
+    });
+  });
+  await dialog.getByRole("button", { name: "Copy issue reference" }).click();
+  await expect(page.locator("body")).toHaveAttribute(
+    "data-copied-text",
+    "PLT-1",
+  );
+
+  const description = dialog.getByLabel("Description", { exact: true });
+  await description.fill("Draft description");
+  await dialog.getByRole("button", { name: "Task list" }).click();
+  await expect(description).toHaveValue("Draft description\n- [ ] ");
+  await expect(description).toBeFocused();
+  await description.pressSequentially("Check layout");
+  await expect(dialog.getByText("7 words · 36 chars")).toBeVisible();
+  await dialog.getByRole("button", { name: "Preview", exact: true }).click();
+  await expect(dialog.getByText("Check layout", { exact: true })).toBeVisible();
+
+  const progress = dialog.getByRole("progressbar", {
+    name: "Completed sub-issues",
+  });
+  await expect(progress).toHaveJSProperty("value", 1);
+  await dialog.getByRole("checkbox", { name: "Complete sub-issue 2" }).check();
+  await expect(progress).toHaveJSProperty("value", 2);
+  await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+
+  await page.getByRole("button", { name: /Explore keyboard-first/ }).click();
+  await expect(progress).toHaveJSProperty("value", 1);
+  await expect(description).not.toHaveValue(/Check layout/);
 });
 
 test("mobile landscape and short keyboard-like viewports keep save actions reachable", async ({
@@ -407,10 +708,38 @@ test("narrow dialogs keep actions visible when the visual viewport shrinks", asy
     await expect(dialog.getByRole("heading", { level: 2 })).toBeFocused();
     await page.screenshot({ path: "test-results/iphone-narrow-editor.png" });
   }
-  await dialog.getByRole("button", { name: "Properties", exact: true }).click();
   await expect(
-    dialog.getByRole("heading", { name: "Properties" }),
-  ).toBeFocused();
+    dialog.getByRole("button", { name: "Properties", exact: true }),
+  ).toHaveCount(0);
+  const write = dialog.getByRole("button", { name: "Write", exact: true });
+  const preview = dialog.getByRole("button", { name: "Preview", exact: true });
+  await expect(dialog.getByLabel("Description", { exact: true })).toHaveCSS(
+    "font-size",
+    "14px",
+  );
+  await expect(write).toHaveCSS("font-size", "10px");
+  await expect(preview).toHaveCSS("font-size", "10px");
+  await preview.click();
+  await expect(preview).toHaveAttribute("aria-pressed", "true");
+  await expect(preview).toHaveCSS("font-size", "10px");
+  await expect(write).toHaveCSS("font-size", "10px");
+  await expect(dialog.locator(".markdown p").first()).toHaveCSS(
+    "font-size",
+    "14px",
+  );
+  await expect(
+    dialog.getByRole("textbox", { name: "Sub-issue 1", exact: true }),
+  ).toHaveCSS("font-size", "14px");
+  if (info.project.name === "iphone")
+    await page.screenshot({
+      path: "test-results/iphone-description-preview.png",
+    });
+  const properties = dialog.getByRole("heading", { name: "Properties" });
+  await properties.scrollIntoViewIfNeeded();
+  await expect(properties).toBeInViewport();
+  const status = dialog.getByRole("combobox", { name: "Status" });
+  await expect(status).toHaveCSS("font-size", "14px");
+  await expect(status).toHaveCSS("min-height", "44px");
   expect(await body.evaluate((element) => element.scrollTop)).toBeGreaterThan(
     0,
   );

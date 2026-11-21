@@ -758,23 +758,41 @@ Web errors, connectivity warnings, and update messages use the same bounded noti
 treatment as native feedback. Keep full long diagnostics in Details, and keep
 modal headers and Save/Cancel actions visible while the body scrolls.
 
+The desktop issue toolbar keeps the view switch, label tabs, dropdowns, and
+search on one row when they fit. When the dropdowns and search wrap, align
+their row with the view switch. The dropdowns and search share a control height.
+
+On desktop, the main header has a sidebar toggle. Collapsing the sidebar gives
+its space to the active view. The browser remembers the desktop layout.
 On narrow screens, navigation uses a dismissible drawer, touch controls have
 larger hit regions, and board columns scroll horizontally inside the board.
 Issue editors become full-screen, and project and workspace forms open as
 bottom sheets sized to their content. Each has a scrollable body between the
 title and persistent actions. Keep the close and footer controls at least 44
-CSS pixels high and use 16-pixel form text on phones. Use safe-area padding and
-the visual viewport when the on-screen keyboard reduces the available space.
+CSS pixels high and use 16-pixel form text on phones by default. Use safe-area
+padding and the visual viewport when the on-screen keyboard reduces the
+available space.
 Focus the issue dialog heading on entry on all devices. The title grows and
 shrinks with its wrapped text and uses a straight accent underline on focus.
 On touch, project and workspace dialogs also focus their heading. On desktop,
 those forms focus their first field. Mobile page containers and dialog footers
 use a 6-pixel minimum bottom inset. Count space that browser chrome or the
 keyboard already excludes from the viewport toward the device safe area.
-The stacked issue editor has a Properties shortcut, and opening inline issue
-deletion brings the issue reference confirmation into view. Status selection
+The stacked issue editor places Properties below Sub-issues. On phones, Write,
+Preview, property fields, and sub-issue titles use 14-pixel text. Opening inline
+issue deletion brings the issue reference confirmation into view. Status selection
 provides a touch/keyboard alternative to dragging. Preserve
 content size and hide secondary metadata before shrinking issue titles.
+
+On desktop the web issue dialog is up to 1060 pixels wide. Its header shows the
+project, copyable issue reference, and issue title when the title field scrolls
+out of view. The editor and properties sidebar scroll independently. Focus
+expands the dialog while keeping the sidebar visible. The Markdown field grows
+with its content and the formatting toolbar stays within reach. Properties use
+compact badges. Sub-issues wrap within one card with dividers and a progress
+badge. The Edit button selects a sub-issue title, and Enter finishes the edit
+in the draft. Keep the Save and Cancel footer visible as the body scrolls.
+On phones, align the sub-issue checkbox and actions with the first line of the title.
 
 The web issue list keeps the reference, priority, and label alongside the
 assignee and wraps the title across its own row on phones. Project cards show
@@ -782,6 +800,12 @@ completion and active issue counts with the project color on the progress bar.
 Settings uses section shortcuts, visual theme choices, and feedback next to the
 action that triggered it. Keep sign-in reachable in short viewports and let
 touch users choose when to open the keyboard.
+
+The web sign-in and account creation forms share a centered 420-pixel card and
+use the bundled mark above it. The sign-in page uses a faint violet glow and
+dot pattern behind the card, a highlighted top edge, and a violet gradient on
+the primary action. Keep visible labels above the 48-pixel recessed fields and
+place the password visibility control inside the field.
 
 Connectivity, failed saves, and revision conflicts stay visible without discarding
 an editor. A pending PWA update waits until the user finishes editing and

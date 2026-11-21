@@ -7,9 +7,16 @@ export type IconName =
   | "chevron"
   | "board"
   | "list"
+  | "checklist"
+  | "link"
+  | "document"
+  | "expand"
   | "projects"
   | "plus"
   | "person"
+  | "lock"
+  | "eye"
+  | "eye-off"
   | "close"
   | "trash"
   | "calendar"
@@ -56,6 +63,12 @@ const paths: Record<IconName, React.ReactNode> = {
     </>
   ),
   list: <path d="M2 4h12M2 8h12M2 12h8" />,
+  checklist: <path d="m2 4 1.5 1.5L6 3M8 4.5h6m-12 7 1.5 1.5L6 10m2 1.5h6" />,
+  link: (
+    <path d="m6 10 4-4M5.5 7l-2 2a2.5 2.5 0 0 0 3.5 3.5l2-2m-2-5 2-2A2.5 2.5 0 0 1 12.5 7l-2 2" />
+  ),
+  document: <path d="M9.5 2H3v12h10V5.5ZM9.5 2v3.5H13M5.5 8.5h5m-5 2.5h5" />,
+  expand: <path d="M6 2H2v4m8-4h4v4M2 10v4h4m8-4v4h-4" />,
   projects: (
     <>
       <rect x="2" y="2" width="4" height="4" rx="1" />
@@ -70,6 +83,21 @@ const paths: Record<IconName, React.ReactNode> = {
       <circle cx="8" cy="5" r="2.5" />
       <path d="M3 14v-1a5 5 0 0 1 10 0v1" />
     </>
+  ),
+  lock: (
+    <>
+      <rect x="3" y="7" width="10" height="7" rx="1.5" />
+      <path d="M5 7V5a3 3 0 0 1 6 0v2m-3 3v1.5" />
+    </>
+  ),
+  eye: (
+    <>
+      <path d="M1.5 8s2.5-4 6.5-4 6.5 4 6.5 4-2.5 4-6.5 4-6.5-4-6.5-4Z" />
+      <circle cx="8" cy="8" r="1.6" />
+    </>
+  ),
+  "eye-off": (
+    <path d="m2 2 12 12M6.1 4.3A6 6 0 0 1 8 4c4 0 6.5 4 6.5 4a13 13 0 0 1-2.1 2.3m-2.5 1.4A6 6 0 0 1 8 12c-4 0-6.5-4-6.5-4a13 13 0 0 1 2.1-2.3" />
   ),
   close: <path d="m3 3 10 10M13 3 3 13" />,
   trash: (
@@ -160,13 +188,20 @@ export function StatusIcon({ status }: { status: string }) {
     </svg>
   );
 }
-export function PriorityIcon({ priority }: { priority: string }) {
+export function PriorityIcon({
+  priority,
+  decorative = false,
+}: {
+  priority: string;
+  decorative?: boolean;
+}) {
   const count =
     { Urgent: 3, High: 3, Medium: 2, Low: 1, None: 0 }[priority] ?? 0;
   return (
     <svg
-      role="img"
-      aria-label={`${priority} priority`}
+      role={decorative ? undefined : "img"}
+      aria-hidden={decorative || undefined}
+      aria-label={decorative ? undefined : `${priority} priority`}
       className={`priority priority-${priority}`}
       width="16"
       height="16"
