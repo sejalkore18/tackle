@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { api, post } from "../lib/client";
+import { Icon } from "./icons";
 import { Notice } from "./notice";
 import { Pwa } from "./pwa";
 export function AuthForm({
@@ -30,8 +31,10 @@ export function AuthForm({
         </span>
         <span>Tackle</span>
       </div>
-      <section className="welcome-card">
-        <h1>{create ? "Create your account" : "Welcome back"}</h1>
+      <section className="welcome-card" aria-labelledby="auth-heading">
+        <h1 id="auth-heading">
+          {create ? "Create your account" : "Welcome back"}
+        </h1>
         <p className="muted">
           {create
             ? "Create an account to start a workspace."
@@ -60,29 +63,38 @@ export function AuthForm({
             }
           }}
         >
-          <label>
-            Username
-            <input
-              ref={usernameInput}
-              autoCapitalize="none"
-              spellCheck={false}
-              autoComplete="username"
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
-              disabled={busy}
-              maxLength={256}
-              required
-            />
-          </label>
-          <div className="auth-password">
+          <div className="auth-control">
+            <label htmlFor="auth-username">Username</label>
+            <div className="auth-field">
+              <Icon name="person" />
+              <input
+                id="auth-username"
+                name="username"
+                ref={usernameInput}
+                autoCapitalize="none"
+                spellCheck={false}
+                autoComplete="username"
+                placeholder="Enter your username"
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                disabled={busy}
+                maxLength={256}
+                required
+              />
+            </div>
+          </div>
+          <div className="auth-control">
             <label htmlFor="auth-password">Password</label>
-            <div className="auth-password-field">
+            <div className="auth-field">
+              <Icon name="lock" />
               <input
                 id="auth-password"
+                name="password"
                 type={showPassword ? "text" : "password"}
                 autoComplete={create ? "new-password" : "current-password"}
                 autoCapitalize="none"
                 spellCheck={false}
+                placeholder="••••••••"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 disabled={busy}
@@ -97,16 +109,19 @@ export function AuthForm({
                 disabled={busy}
                 onClick={() => setShowPassword(!showPassword)}
               >
+                <Icon name={showPassword ? "eye-off" : "eye"} />
                 {showPassword ? "Hide" : "Show"}
               </button>
             </div>
           </div>
           {error && <Notice tone="error" message={error} />}
           <button
+            type="submit"
             className="primary w-full"
             disabled={busy || !username.trim() || !password.trim()}
           >
             {busy ? "Connecting…" : create ? "Create account" : "Sign in"}
+            {!busy && <Icon name="arrow" />}
           </button>
         </form>
         <button

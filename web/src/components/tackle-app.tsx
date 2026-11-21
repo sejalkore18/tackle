@@ -29,6 +29,8 @@ import { Pwa } from "./pwa";
 import { Notice } from "./notice";
 
 type Page = "today" | "all" | "projects" | "settings" | string;
+const sidebarPreference = "tackle:sidebar-collapsed";
+
 export function TackleApp() {
   const [username, setUsername] = useState<string | null>(null),
     [loading, setLoading] = useState(true);
@@ -45,7 +47,8 @@ export function TackleApp() {
     [label, setLabel] = useState(""),
     [priority, setPriority] = useState(""),
     [assignee, setAssignee] = useState("");
-  const [sidebar, setSidebar] = useState(false),
+  const [drawerOpen, setDrawerOpen] = useState(false),
+    [sidebarCollapsed, setSidebarCollapsed] = useState(false),
     [editor, setEditor] = useState<IssueInput | null>(null);
   const [projectEditor, setProjectEditor] = useState<
       ProjectInput | null | undefined
@@ -55,18 +58,22 @@ export function TackleApp() {
   const [mobile, setMobile] = useState(false),
     [filtersOpen, setFiltersOpen] = useState(false);
   const navigation = useRef<HTMLElement>(null);
+  const navigationToggle = useRef<HTMLButtonElement>(null);
   const search = useRef<HTMLInputElement>(null),
     locked = useRef(false);
   const isEditing = !!editor || projectEditor !== undefined || workspaceEditor;
   useEffect(() => {
     const query = matchMedia("(max-width: 900px)");
-    const changed = () => setMobile(query.matches);
+    const changed = () => {
+      setMobile(query.matches);
+      setDrawerOpen(false);
+    };
     changed();
     query.addEventListener("change", changed);
     return () => query.removeEventListener("change", changed);
   }, []);
   useEffect(() => {
-    if (!sidebar || !mobile) return;
+    if (!drawerOpen || !mobile) return;
     const drawer = navigation.current;
     drawer
       ?.querySelector<HTMLElement>(
@@ -94,11 +101,9 @@ export function TackleApp() {
     window.addEventListener("keydown", trap);
     return () => {
       window.removeEventListener("keydown", trap);
-      document
-        .querySelector<HTMLElement>('button[aria-label="Open navigation"]')
-        ?.focus();
+      navigationToggle.current?.focus();
     };
-  }, [sidebar, mobile]);
+  }, [drawerOpen, mobile]);
   const clearAccount = useCallback(() => {
     setLoading(false);
     setUsername(null);
@@ -107,7 +112,7 @@ export function TackleApp() {
     setEditor(null);
     setProjectEditor(undefined);
     setWorkspaceEditor(false);
-    setSidebar(false);
+    setDrawerOpen(false);
     setPage("all");
     setQuery("");
     setLabel("");
@@ -118,8 +123,9 @@ export function TackleApp() {
     try {
       const selectedTheme = localStorage.getItem("tackle:appearance");
       if (selectedTheme === "light") setTheme("light");
+      setSidebarCollapsed(localStorage.getItem(sidebarPreference) === "true");
     } catch {
-      /* Appearance defaults to Dark. */
+      /* Use the default layout and appearance when storage is unavailable. */
     }
     void api<{ username: string }>("/auth")
       .then((user) => setUsername(user.username))
@@ -252,7 +258,7 @@ export function TackleApp() {
   }, [refresh]);
   const navigate = (next: string) => {
     setPage(next);
-    setSidebar(false);
+    setDrawerOpen(false);
     setQuery("");
     setLabel("");
     setPriority("");
@@ -301,7 +307,7 @@ export function TackleApp() {
         e.preventDefault();
         setView(e.key === "1" ? "board" : "list");
       }
-      if (e.key === "Escape") setSidebar(false);
+      if (e.key === "Escape") setDrawerOpen(false);
     };
     window.addEventListener("keydown", handle);
     return () => window.removeEventListener("keydown", handle);
@@ -408,21 +414,26 @@ export function TackleApp() {
         }}
       />
     );
+  const navigationLabel = mobile
+    ? "Open navigation"
+    : sidebarCollapsed
+      ? "Expand sidebar"
+      : "Collapse sidebar";
   return (
     <div className="app-shell">
-      {sidebar && (
+      {mobile && drawerOpen && (
         <button
           className="sidebar-scrim"
           tabIndex={-1}
           aria-label="Close navigation"
-          onClick={() => setSidebar(false)}
+          onClick={() => setDrawerOpen(false)}
         />
       )}
       <aside
         ref={navigation}
-        inert={mobile && !sidebar}
-        aria-hidden={mobile && !sidebar ? true : undefined}
-        className={`sidebar ${sidebar ? "sidebar-open" : ""}`}
+        inert={mobile && !drawerOpen}
+        aria-hidden={mobile && !drawerOpen ? true : undefined}
+        className={`sidebar${drawerOpen ? " sidebar-open" : ""}${sidebarCollapsed ? " sidebar-collapsed" : ""}`}
         id="workspace-navigation"
         aria-label="Workspace navigation"
       >
@@ -433,7 +444,7 @@ export function TackleApp() {
           <button
             className="icon-button mobile-only"
             aria-label="Close navigation"
-            onClick={() => setSidebar(false)}
+            onClick={() => setDrawerOpen(false)}
           >
             <Icon name="close" />
           </button>
@@ -586,14 +597,29 @@ export function TackleApp() {
           </button>
         </footer>
       </aside>
-      <main className="main-pane" inert={mobile && sidebar}>
+      <main className="main-pane" inert={mobile && drawerOpen}>
         <header className="app-header">
           <button
-            className="icon-button mobile-only"
-            aria-label="Open navigation"
+            ref={navigationToggle}
+            type="button"
+            className="icon-button"
+            aria-label={navigationLabel}
+            title={navigationLabel}
             aria-controls="workspace-navigation"
-            aria-expanded={sidebar}
-            onClick={() => setSidebar(true)}
+            aria-expanded={mobile ? drawerOpen : !sidebarCollapsed}
+            onClick={() => {
+              if (mobile) {
+                setDrawerOpen(true);
+                return;
+              }
+              const collapsed = !sidebarCollapsed;
+              setSidebarCollapsed(collapsed);
+              try {
+                localStorage.setItem(sidebarPreference, String(collapsed));
+              } catch {
+                /* The current layout remains usable without storage. */
+              }
+            }}
           >
             <Icon name="sidebar" />
           </button>

@@ -3,12 +3,18 @@ import { useId, useLayoutEffect, useRef, type ReactNode } from "react";
 import { Icon } from "./icons";
 export function Dialog({
   title,
+  titleContext,
+  titleAction,
+  titleSupplement,
   children,
   onClose,
   busy = false,
   fullScreenOnMobile = false,
 }: {
   title: string;
+  titleContext?: ReactNode;
+  titleAction?: ReactNode;
+  titleSupplement?: ReactNode;
   children: ReactNode;
   onClose: () => void;
   busy?: boolean;
@@ -95,18 +101,32 @@ export function Dialog({
       }}
     >
       <header className="dialog-header">
-        <h2 id={titleId} ref={heading} tabIndex={-1}>
-          {title}
-        </h2>
-        <button
-          type="button"
-          aria-label="Close dialog"
-          className="icon-button"
-          onClick={onClose}
-          disabled={busy}
-        >
-          <Icon name="close" />
-        </button>
+        <div className="dialog-heading">
+          {titleContext}
+          <div
+            className={fullScreenOnMobile ? "dialog-title-badge" : undefined}
+          >
+            <h2 id={titleId} ref={heading} tabIndex={-1}>
+              {title}
+            </h2>
+            {titleAction}
+          </div>
+          {titleSupplement}
+        </div>
+        <div className="dialog-header-actions">
+          {fullScreenOnMobile && (
+            <span className="dialog-close-hint mono">Esc to close</span>
+          )}
+          <button
+            type="button"
+            aria-label="Close dialog"
+            className="icon-button"
+            onClick={onClose}
+            disabled={busy}
+          >
+            <Icon name="close" />
+          </button>
+        </div>
       </header>
       {children}
     </dialog>

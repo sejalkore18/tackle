@@ -1,5 +1,14 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentPropsWithRef,
+  type CSSProperties,
+  type ReactNode,
+  type UIEvent,
+} from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { z } from "zod";
@@ -7,6 +16,8 @@ import {
   issueInput,
   memberAssignee,
   assigneeLabel,
+  colors,
+  labelColor,
   priorities,
   statuses,
   statusLabels,
@@ -17,7 +28,7 @@ import {
 import { readLocal } from "../lib/client";
 import { Dialog } from "./dialog";
 import { Notice } from "./notice";
-import { Icon, StatusIcon } from "./icons";
+import { Icon, PriorityIcon, StatusIcon } from "./icons";
 
 export function toInput(issue: Issue): IssueInput {
   const {
@@ -60,6 +71,46 @@ const recoverySchema = issueInput.extend({
     .array(z.object({ text: z.string().max(4000), done: z.boolean() }).strict())
     .max(1000),
 });
+
+function IssueProperty({
+  label,
+  icon,
+  color,
+  children,
+}: {
+  label: string;
+  icon?: ReactNode;
+  color?: string;
+  children: ReactNode;
+}) {
+  return (
+    <label className="issue-property">
+      <span>{label}</span>
+      <span
+        className={`issue-property-value${color ? " issue-property-tinted" : ""}`}
+        style={
+          color ? ({ "--property-color": color } as CSSProperties) : undefined
+        }
+      >
+        {icon}
+        {children}
+      </span>
+    </label>
+  );
+}
+
+function GrowingTextarea({
+  className,
+  value,
+  ...props
+}: ComponentPropsWithRef<"textarea"> & { className: string; value: string }) {
+  return (
+    <div className={`growing-textarea ${className}`} data-value={value}>
+      <textarea rows={1} value={value} {...props} />
+    </div>
+  );
+}
+
 export function IssueEditor({
   workspace,
   username,
@@ -93,9 +144,16 @@ export function IssueEditor({
     [preview, setPreview] = useState(false),
     [deleting, setDeleting] = useState(false),
     [confirm, setConfirm] = useState("");
-  const [copyFeedback, setCopyFeedback] = useState("");
+  const [copied, setCopied] = useState<"reference" | "markdown" | null>(null);
+  const [focusMode, setFocusMode] = useState(false);
+  const [showHeaderTitle, setShowHeaderTitle] = useState(false);
+  const wordCount = useMemo(
+    () => draft.description.match(/\S+/g)?.length ?? 0,
+    [draft.description],
+  );
   const description = useRef<HTMLTextAreaElement>(null);
-  const properties = useRef<HTMLHeadingElement>(null);
+  const titleField = useRef<HTMLDivElement>(null);
+  const addedSubtask = useRef<number | null>(null);
   const deletePrompt = useRef<HTMLParagraphElement>(null);
   const deleteTrigger = useRef<HTMLButtonElement>(null);
   const finished = useRef(false);
@@ -192,7 +250,25 @@ export function IssueEditor({
   };
   const current = workspace.issues.find((i) => i.id === draft.id);
   const project = workspace.projects.find((p) => p.id === draft.projectId);
+  const issueReference = current ? `${project?.key}-${current.number}` : null;
+  const completedSubtasks = draft.subtasks.filter((task) => task.done).length;
   const conflict = revision !== workspace.revision;
+  const updateHeaderTitle = (event: UIEvent<HTMLElement>) => {
+    const titleBounds = titleField.current?.getBoundingClientRect();
+    if (titleBounds)
+      setShowHeaderTitle(
+        titleBounds.bottom <= event.currentTarget.getBoundingClientRect().top,
+      );
+  };
+  const copy = async (value: string, target: "reference" | "markdown") => {
+    setCopied(null);
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopied(target);
+    } catch {
+      setError("Could not copy to the clipboard.");
+    }
+  };
   const format = (prefix: string, suffix = prefix) => {
     const input = description.current;
     if (!input) return;
@@ -217,7 +293,51 @@ export function IssueEditor({
   ];
   return (
     <Dialog
-      title={current ? `${project?.key}-${current.number}` : "New issue"}
+      title={issueReference ?? "New issue"}
+      titleContext={
+        project && (
+          <div className="issue-modal-project">
+            <span
+              className="issue-project-mark"
+              style={{ background: colors[project.color] }}
+              aria-hidden="true"
+            />
+            <span className="issue-modal-project-name" title={project.name}>
+              {project.name}
+            </span>
+            <span aria-hidden="true">/</span>
+          </div>
+        )
+      }
+      titleAction={
+        issueReference && (
+          <>
+            <button
+              type="button"
+              className="icon-button"
+              aria-label="Copy issue reference"
+              title={copied === "reference" ? "Copied" : "Copy issue reference"}
+              onClick={() => void copy(issueReference, "reference")}
+            >
+              <Icon
+                name={copied === "reference" ? "check" : "copy"}
+                size={13}
+              />
+            </button>
+            <span className="sr-only" role="status">
+              {copied === "reference" ? "Issue reference copied" : ""}
+            </span>
+          </>
+        )
+      }
+      titleSupplement={
+        showHeaderTitle &&
+        draft.title.trim() && (
+          <span className="issue-header-title" aria-hidden="true">
+            {draft.title}
+          </span>
+        )
+      }
       onClose={discard}
       busy={busy}
       fullScreenOnMobile
@@ -235,62 +355,69 @@ export function IssueEditor({
           }
         }}
       >
-        <div className="editor-scroll">
-          {recovered && (
-            <Notice
-              tone="info"
-              message="Recovered a draft saved on this device."
-            />
-          )}
-          {storageError && (
-            <Notice
-              tone="error"
-              title="Draft storage needs attention"
-              message={storageError}
-            />
-          )}
-          {readOnly && (
-            <Notice
-              tone="error"
-              title="Workspace is read-only"
-              message="Saved data could not be validated. Your draft is preserved. Repair and reload the workspace before saving."
-            />
-          )}
-          {conflict && (
-            <Notice
-              tone="warning"
-              title="This workspace changed on another device."
-              message="Your draft is preserved. Review the latest saved issue before applying your draft."
-            >
-              {current && (
-                <details className="conflict-details">
-                  <summary>Latest saved version</summary>
-                  <p>{current.title}</p>
-                  <pre>{current.description}</pre>
-                  <p>
-                    {statusLabels[current.status]} · {current.priority} ·{" "}
-                    {assigneeLabel(current.assignee)}
-                  </p>
-                </details>
-              )}
-              <button
-                type="button"
-                onClick={() => {
-                  setRevision(workspace.revision);
-                  setRequestId(crypto.randomUUID());
-                  setError("");
-                }}
+        <div
+          className={`editor-scroll${focusMode ? " editor-focus-mode" : ""}`}
+          onScroll={updateHeaderTitle}
+        >
+          <div className="editor-document" onScroll={updateHeaderTitle}>
+            {recovered && (
+              <Notice
+                tone="info"
+                message="Recovered a draft saved on this device."
+              />
+            )}
+            {storageError && (
+              <Notice
+                tone="error"
+                title="Draft storage needs attention"
+                message={storageError}
+              />
+            )}
+            {readOnly && (
+              <Notice
+                tone="error"
+                title="Workspace is read-only"
+                message="Saved data could not be validated. Your draft is preserved. Repair and reload the workspace before saving."
+              />
+            )}
+            {conflict && (
+              <Notice
+                tone="warning"
+                title="This workspace changed on another device."
+                message="Your draft is preserved. Review the latest saved issue before applying your draft."
               >
-                I reviewed it · Use latest revision
-              </button>
-            </Notice>
-          )}
-          <div className="editor-columns">
+                {current && (
+                  <details className="conflict-details">
+                    <summary>Latest saved version</summary>
+                    <p>{current.title}</p>
+                    <pre>{current.description}</pre>
+                    <p>
+                      {statusLabels[current.status]} · {current.priority} ·{" "}
+                      {assigneeLabel(current.assignee)}
+                    </p>
+                  </details>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRevision(workspace.revision);
+                    setRequestId(crypto.randomUUID());
+                    setError("");
+                  }}
+                >
+                  I reviewed it · Use latest revision
+                </button>
+              </Notice>
+            )}
             <section className="editor-main">
               <label className="sr-only" htmlFor="issue-title">
                 Issue title
               </label>
-              <div className="issue-title-field" data-title={draft.title}>
+              <div
+                className="issue-title-field"
+                data-title={draft.title}
+                ref={titleField}
+              >
                 <textarea
                   id="issue-title"
                   className="title-input"
@@ -302,111 +429,154 @@ export function IssueEditor({
                   maxLength={4000}
                 />
               </div>
-              <button
-                type="button"
-                className="editor-properties-link"
-                onClick={() => {
-                  properties.current?.focus({ preventScroll: true });
-                  properties.current?.scrollIntoView({ block: "start" });
-                }}
-              >
-                <StatusIcon status={draft.status} />
-                Properties
-                <Icon name="chevron" />
-              </button>
               <div className="description-header">
-                <span>Description</span>
-                <div className="segmented">
+                <span className="mono">
+                  <Icon name="list" size={14} /> Description
+                </span>
+                <div className="description-actions">
                   <button
                     type="button"
-                    className={!preview ? "selected" : ""}
-                    onClick={() => setPreview(false)}
+                    className="text-button description-focus"
+                    aria-pressed={focusMode}
+                    onClick={() => setFocusMode(!focusMode)}
                   >
-                    Write
+                    <Icon name="expand" size={14} /> Focus
                   </button>
-                  <button
-                    type="button"
-                    className={preview ? "selected" : ""}
-                    onClick={() => setPreview(true)}
-                  >
-                    Preview
-                  </button>
-                </div>
-              </div>
-              {!preview ? (
-                <>
-                  <div className="format-toolbar">
+                  <div className="segmented">
                     <button
                       type="button"
-                      aria-label="Bold"
-                      onClick={() => format("**")}
+                      className={!preview ? "selected" : ""}
+                      aria-pressed={!preview}
+                      onClick={() => setPreview(false)}
                     >
-                      <b>B</b>
+                      Write
                     </button>
                     <button
                       type="button"
-                      aria-label="Italic"
-                      onClick={() => format("*")}
+                      className={preview ? "selected" : ""}
+                      aria-pressed={preview}
+                      onClick={() => setPreview(true)}
                     >
-                      <i>I</i>
-                    </button>
-                    <button
-                      type="button"
-                      aria-label="Code"
-                      onClick={() => format("`")}
-                    >
-                      <code>&lt;/&gt;</code>
-                    </button>
-                    <button type="button" onClick={() => format("\n- ", "")}>
-                      List
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => format("[", "](https://)")}
-                    >
-                      Link
+                      Preview
                     </button>
                   </div>
-                  <label className="sr-only" htmlFor="issue-description">
-                    Description
-                  </label>
-                  <textarea
-                    ref={description}
-                    id="issue-description"
-                    className="description-input"
-                    placeholder="Add context, technical notes, or a little more detail…"
-                    value={draft.description}
-                    onChange={(e) => set("description", e.target.value)}
-                    disabled={busy}
-                    maxLength={1000000}
-                  />
-                  <p className="markdown-hint">Markdown supported</p>
-                </>
-              ) : (
-                <div className="markdown">
-                  <Markdown
-                    remarkPlugins={[remarkGfm]}
-                    components={{
-                      img: ({ alt }) => (
-                        <span className="muted">
-                          [External image: {alt || "image"}]
-                        </span>
-                      ),
-                      a: ({ children, href }) => (
-                        <a
-                          href={href}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                        >
-                          {children}
-                        </a>
-                      ),
-                    }}
-                  >
-                    {draft.description || "Nothing to preview yet."}
-                  </Markdown>
                 </div>
-              )}
+              </div>
+              <div className="markdown-editor">
+                {!preview ? (
+                  <>
+                    <div
+                      className="format-toolbar"
+                      role="group"
+                      aria-label="Markdown formatting"
+                    >
+                      <button
+                        type="button"
+                        aria-label="Bold"
+                        title="Bold"
+                        onClick={() => format("**")}
+                      >
+                        <b>B</b>
+                      </button>
+                      <button
+                        type="button"
+                        aria-label="Italic"
+                        title="Italic"
+                        onClick={() => format("*")}
+                      >
+                        <i>I</i>
+                      </button>
+                      <button
+                        type="button"
+                        aria-label="Code"
+                        title="Inline code"
+                        onClick={() => format("`")}
+                      >
+                        <code>&lt;/&gt;</code>
+                      </button>
+                      <span className="format-divider" aria-hidden="true" />
+                      <button
+                        type="button"
+                        aria-label="Heading 3"
+                        title="Heading 3"
+                        onClick={() => format("\n### ", "")}
+                      >
+                        H3
+                      </button>
+                      <button
+                        type="button"
+                        aria-label="List"
+                        title="Bullet list"
+                        onClick={() => format("\n- ", "")}
+                      >
+                        <Icon name="list" size={14} />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label="Task list"
+                        title="Task list"
+                        onClick={() => format("\n- [ ] ", "")}
+                      >
+                        <Icon name="checklist" size={14} />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label="Link"
+                        title="Insert link"
+                        onClick={() => format("[", "](https://)")}
+                      >
+                        <Icon name="link" size={14} />
+                      </button>
+                    </div>
+                    <label className="sr-only" htmlFor="issue-description">
+                      Description
+                    </label>
+                    <GrowingTextarea
+                      ref={description}
+                      id="issue-description"
+                      className="description-input"
+                      placeholder="Add context, technical notes, or a little more detail…"
+                      value={draft.description}
+                      onChange={(e) => set("description", e.target.value)}
+                      disabled={busy}
+                      maxLength={1000000}
+                    />
+                  </>
+                ) : (
+                  <div className="markdown">
+                    <Markdown
+                      remarkPlugins={[remarkGfm]}
+                      components={{
+                        img: ({ alt }) => (
+                          <span className="muted">
+                            [External image: {alt || "image"}]
+                          </span>
+                        ),
+                        a: ({ children, href }) => (
+                          <a
+                            href={href}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                          >
+                            {children}
+                          </a>
+                        ),
+                      }}
+                    >
+                      {draft.description || "Nothing to preview yet."}
+                    </Markdown>
+                  </div>
+                )}
+                <div className="markdown-editor-footer">
+                  <span>
+                    <Icon name="document" size={14} /> Markdown supported
+                  </span>
+                  <span className="mono">
+                    {wordCount.toLocaleString()} words ·{" "}
+                    {draft.description.length.toLocaleString()} chars
+                  </span>
+                </div>
+              </div>
               {!!current?.pictures.length && (
                 <section className="attachments">
                   <h3>Pictures</h3>
@@ -430,241 +600,349 @@ export function IssueEditor({
                   </p>
                 </section>
               )}
-              <div className="subtasks-header">
-                <h3>Sub-issues</h3>
-                <span className="mono muted">
-                  {draft.subtasks.filter((t) => t.done).length}/
-                  {draft.subtasks.length}
-                </span>
-              </div>
-              <div className="subtasks">
-                {draft.subtasks.map((task, index) => (
-                  <div className="subtask" key={index}>
-                    <input
-                      aria-label={`Complete sub-issue ${index + 1}`}
-                      type="checkbox"
-                      checked={task.done}
-                      disabled={busy}
-                      onChange={(e) =>
-                        set(
-                          "subtasks",
-                          draft.subtasks.map((t, j) =>
-                            j === index ? { ...t, done: e.target.checked } : t,
-                          ),
-                        )
-                      }
-                    />
-                    <input
-                      aria-label={`Sub-issue ${index + 1}`}
-                      value={task.text}
-                      disabled={busy}
-                      onChange={(e) =>
-                        set(
-                          "subtasks",
-                          draft.subtasks.map((t, j) =>
-                            j === index ? { ...t, text: e.target.value } : t,
-                          ),
-                        )
-                      }
-                    />
-                    <button
-                      type="button"
-                      className="icon-button"
-                      disabled={busy}
-                      aria-label={`Remove sub-issue ${index + 1}`}
-                      onClick={() =>
-                        set(
-                          "subtasks",
-                          draft.subtasks.filter((_, j) => j !== index),
-                        )
-                      }
-                    >
-                      <Icon name="close" size={12} />
-                    </button>
-                  </div>
-                ))}
-              </div>
-              <button
-                type="button"
-                className="text-button"
-                disabled={busy}
-                onClick={() =>
-                  set("subtasks", [
-                    ...draft.subtasks,
-                    { text: "", done: false },
-                  ])
-                }
+              <section
+                className="subtasks-section"
+                aria-labelledby="subtasks-heading"
               >
-                <Icon name="plus" size={12} /> Add sub-issue
-              </button>
-            </section>
-            <aside className="editor-inspector">
-              <h3 className="eyebrow" ref={properties} tabIndex={-1}>
-                Properties
-              </h3>
-              <label>
-                Project
-                <select
-                  value={draft.projectId}
-                  disabled={busy || !!draft.id}
-                  onChange={(e) => set("projectId", e.target.value)}
-                >
-                  {workspace.projects.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                Status
-                <span className="select-with-icon">
-                  <StatusIcon status={draft.status} />
-                  <select
-                    aria-label="Status"
-                    value={draft.status}
-                    disabled={busy}
-                    onChange={(e) =>
-                      set("status", e.target.value as IssueInput["status"])
-                    }
-                  >
-                    {statuses.map((s) => (
-                      <option key={s} value={s}>
-                        {statusLabels[s]}
-                      </option>
-                    ))}
-                  </select>
-                </span>
-              </label>
-              <label>
-                Priority
-                <select
-                  value={draft.priority}
-                  disabled={busy}
-                  onChange={(e) =>
-                    set("priority", e.target.value as IssueInput["priority"])
-                  }
-                >
-                  {priorities.map((p) => (
-                    <option key={p}>{p}</option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                Assignee
-                <select
-                  value={draft.assignee}
-                  disabled={busy}
-                  onChange={(e) => set("assignee", e.target.value)}
-                >
-                  {names.map((n) => (
-                    <option key={n} value={n}>
-                      {assigneeLabel(n)}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                Label
-                <input
-                  list="issue-labels"
-                  value={draft.label}
-                  disabled={busy}
-                  onChange={(e) => set("label", e.target.value)}
-                />
-                <datalist id="issue-labels">
-                  {["Design", "Feature", "Improvement", "Bug", "Docs"].map(
-                    (l) => (
-                      <option key={l}>{l}</option>
-                    ),
+                <div className="subtasks-header">
+                  <h3 id="subtasks-heading">Sub-issues</h3>
+                  <span className="subtasks-count mono">
+                    {completedSubtasks}/{draft.subtasks.length}
+                  </span>
+                  {draft.subtasks.length > 0 && (
+                    <progress
+                      aria-label="Completed sub-issues"
+                      max={draft.subtasks.length}
+                      value={completedSubtasks}
+                    />
                   )}
-                </datalist>
-              </label>
-              <label>
-                Estimate
+                </div>
+                <div className="subtasks">
+                  {draft.subtasks.map((task, index) => {
+                    const titleId = `subtask-title-${index}`;
+                    const editId = `edit-${titleId}`;
+                    return (
+                      <div
+                        className={`subtask${task.done ? " subtask-done" : ""}`}
+                        key={index}
+                      >
+                        <input
+                          aria-label={`Complete sub-issue ${index + 1}`}
+                          type="checkbox"
+                          checked={task.done}
+                          disabled={busy}
+                          onChange={(e) =>
+                            set(
+                              "subtasks",
+                              draft.subtasks.map((t, j) =>
+                                j === index
+                                  ? { ...t, done: e.target.checked }
+                                  : t,
+                              ),
+                            )
+                          }
+                        />
+                        <GrowingTextarea
+                          className="subtask-title"
+                          id={titleId}
+                          ref={(field) => {
+                            if (field && addedSubtask.current === index) {
+                              addedSubtask.current = null;
+                              field.focus();
+                            }
+                          }}
+                          aria-label={`Sub-issue ${index + 1}`}
+                          placeholder="Sub-issue title"
+                          value={task.text}
+                          disabled={busy}
+                          onKeyDown={(e) => {
+                            if (
+                              e.key !== "Enter" ||
+                              e.shiftKey ||
+                              e.metaKey ||
+                              e.ctrlKey ||
+                              e.nativeEvent.isComposing
+                            )
+                              return;
+                            e.preventDefault();
+                            const edit =
+                              e.currentTarget.form?.elements.namedItem(editId);
+                            if (edit instanceof HTMLButtonElement) edit.focus();
+                          }}
+                          onChange={(e) =>
+                            set(
+                              "subtasks",
+                              draft.subtasks.map((t, j) =>
+                                j === index
+                                  ? { ...t, text: e.target.value }
+                                  : t,
+                              ),
+                            )
+                          }
+                        />
+                        <div className="subtask-actions">
+                          <button
+                            id={editId}
+                            type="button"
+                            className="icon-button subtask-edit"
+                            disabled={busy}
+                            aria-label={`Edit sub-issue ${index + 1}`}
+                            aria-controls={titleId}
+                            title="Edit sub-issue"
+                            onClick={(e) => {
+                              const title =
+                                e.currentTarget.form?.elements.namedItem(
+                                  titleId,
+                                );
+                              if (title instanceof HTMLTextAreaElement) {
+                                title.focus();
+                                title.select();
+                              }
+                            }}
+                          >
+                            <Icon name="compose" size={14} />
+                          </button>
+                          <button
+                            type="button"
+                            className="icon-button subtask-remove"
+                            disabled={busy}
+                            aria-label={`Remove sub-issue ${index + 1}`}
+                            onClick={() =>
+                              set(
+                                "subtasks",
+                                draft.subtasks.filter((_, j) => j !== index),
+                              )
+                            }
+                          >
+                            <Icon name="trash" size={13} />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                  <button
+                    type="button"
+                    className="add-subtask"
+                    aria-label="Add sub-issue"
+                    disabled={busy}
+                    onClick={() => {
+                      addedSubtask.current = draft.subtasks.length;
+                      set("subtasks", [
+                        ...draft.subtasks,
+                        { text: "", done: false },
+                      ]);
+                    }}
+                  >
+                    <Icon name="plus" size={16} /> Add a sub-issue…
+                  </button>
+                </div>
+              </section>
+            </section>
+            {deleting && current && (
+              <div className="delete-confirmation">
+                <p ref={deletePrompt} tabIndex={-1}>
+                  Permanently delete this issue? Type{" "}
+                  <strong>{issueReference}</strong> to confirm.
+                </p>
                 <input
-                  type="number"
-                  min="0"
-                  max="4294967295"
-                  value={draft.estimate}
+                  aria-label="Confirm issue reference"
+                  value={confirm}
+                  onChange={(e) => setConfirm(e.target.value)}
                   disabled={busy}
-                  onChange={(e) => set("estimate", Number(e.target.value))}
+                  autoCapitalize="characters"
+                  autoComplete="off"
+                  spellCheck={false}
                 />
-              </label>
-              <label>
-                Cycle
-                <input
-                  value={draft.cycle}
-                  disabled={busy}
-                  onChange={(e) => set("cycle", e.target.value)}
-                />
-              </label>
-              <label className="checkbox-label">
-                <input
-                  type="checkbox"
-                  checked={draft.starred}
-                  disabled={busy}
-                  onChange={(e) => set("starred", e.target.checked)}
-                />
-                <Icon name="star" /> Starred
-              </label>
-              <p className="issue-date mono muted">
-                {current?.createdAt != null
-                  ? new Date(current.createdAt * 1000).toLocaleDateString()
-                  : "Creation date unknown"}
-              </p>
-            </aside>
-          </div>
-          {deleting && current && (
-            <div className="delete-confirmation">
-              <p ref={deletePrompt} tabIndex={-1}>
-                Permanently delete this issue? Type{" "}
-                <strong>
-                  {project?.key}-{current.number}
-                </strong>{" "}
-                to confirm.
-              </p>
-              <input
-                aria-label="Confirm issue reference"
-                value={confirm}
-                onChange={(e) => setConfirm(e.target.value)}
-                disabled={busy}
-                autoCapitalize="characters"
-                autoComplete="off"
-                spellCheck={false}
-              />
-              <button type="button" onClick={cancelDeletion} disabled={busy}>
-                Cancel deletion
-              </button>
-              <button
-                type="button"
-                className="danger-button"
-                disabled={
-                  busy || confirm !== `${project?.key}-${current.number}`
-                }
-                onClick={async () => {
-                  setBusy(true);
-                  try {
-                    await onDelete(current.id, revision);
-                    finished.current = true;
+                <button type="button" onClick={cancelDeletion} disabled={busy}>
+                  Cancel deletion
+                </button>
+                <button
+                  type="button"
+                  className="danger-button"
+                  disabled={busy || confirm !== issueReference}
+                  onClick={async () => {
+                    setBusy(true);
                     try {
-                      if (!preserveRecovery.current)
-                        localStorage.removeItem(key);
-                    } catch {
-                      /* The confirmed deletion remains successful. */
+                      await onDelete(current.id, revision);
+                      finished.current = true;
+                      try {
+                        if (!preserveRecovery.current)
+                          localStorage.removeItem(key);
+                      } catch {
+                        /* The confirmed deletion remains successful. */
+                      }
+                      onClose();
+                    } catch (e) {
+                      setError((e as Error).message);
+                    } finally {
+                      setBusy(false);
                     }
-                    onClose();
-                  } catch (e) {
-                    setError((e as Error).message);
-                  } finally {
-                    setBusy(false);
-                  }
-                }}
+                  }}
+                >
+                  Delete issue
+                </button>
+              </div>
+            )}
+          </div>
+          <aside className="editor-inspector">
+            <h3 className="eyebrow">Properties</h3>
+            <IssueProperty
+              label="Project"
+              icon={
+                project && (
+                  <span
+                    className="issue-project-mark"
+                    style={{ background: colors[project.color] }}
+                    aria-hidden="true"
+                  />
+                )
+              }
+            >
+              <select
+                value={draft.projectId}
+                disabled={busy || !!draft.id}
+                onChange={(e) => set("projectId", e.target.value)}
               >
-                Delete issue
-              </button>
-            </div>
-          )}
+                {workspace.projects.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+            </IssueProperty>
+            <IssueProperty
+              label="Status"
+              icon={<StatusIcon status={draft.status} />}
+              color={draft.status === "InReview" ? "var(--accent)" : undefined}
+            >
+              <select
+                aria-label="Status"
+                value={draft.status}
+                disabled={busy}
+                onChange={(e) =>
+                  set("status", e.target.value as IssueInput["status"])
+                }
+              >
+                {statuses.map((s) => (
+                  <option key={s} value={s}>
+                    {statusLabels[s]}
+                  </option>
+                ))}
+              </select>
+            </IssueProperty>
+            <IssueProperty
+              label="Priority"
+              icon={<PriorityIcon priority={draft.priority} decorative />}
+            >
+              <select
+                value={draft.priority}
+                disabled={busy}
+                onChange={(e) =>
+                  set("priority", e.target.value as IssueInput["priority"])
+                }
+              >
+                {priorities.map((p) => (
+                  <option key={p}>{p}</option>
+                ))}
+              </select>
+            </IssueProperty>
+            <IssueProperty
+              label="Assignee"
+              icon={
+                draft.assignee ? (
+                  <span className="issue-assignee-mark" aria-hidden="true">
+                    {draft.assignee === "AI"
+                      ? "AI"
+                      : draft.assignee[0].toUpperCase()}
+                  </span>
+                ) : (
+                  <Icon name="person" />
+                )
+              }
+            >
+              <select
+                value={draft.assignee}
+                disabled={busy}
+                onChange={(e) => set("assignee", e.target.value)}
+              >
+                {names.map((n) => (
+                  <option key={n} value={n}>
+                    {assigneeLabel(n)}
+                  </option>
+                ))}
+              </select>
+            </IssueProperty>
+            <IssueProperty
+              label="Label"
+              color={draft.label ? labelColor(draft.label) : undefined}
+              icon={
+                draft.label && (
+                  <span
+                    className="label-dot"
+                    style={{ color: labelColor(draft.label) }}
+                    aria-hidden="true"
+                  />
+                )
+              }
+            >
+              <input
+                list="issue-labels"
+                placeholder="Add label…"
+                value={draft.label}
+                disabled={busy}
+                onChange={(e) => set("label", e.target.value)}
+              />
+              <datalist id="issue-labels">
+                {["Design", "Feature", "Improvement", "Bug", "Docs"].map(
+                  (l) => (
+                    <option key={l}>{l}</option>
+                  ),
+                )}
+              </datalist>
+            </IssueProperty>
+            <IssueProperty label="Estimate">
+              <input
+                type="number"
+                min="0"
+                max="4294967295"
+                value={draft.estimate}
+                disabled={busy}
+                onChange={(e) => set("estimate", Number(e.target.value))}
+              />
+              <span className="issue-estimate-unit" aria-hidden="true">
+                pts
+              </span>
+            </IssueProperty>
+            <IssueProperty label="Cycle">
+              <input
+                value={draft.cycle}
+                placeholder="Add cycle…"
+                disabled={busy}
+                onChange={(e) => set("cycle", e.target.value)}
+              />
+            </IssueProperty>
+            <label className="issue-starred">
+              <span>
+                <Icon name="star" /> Starred
+              </span>
+              <input
+                type="checkbox"
+                checked={draft.starred}
+                disabled={busy}
+                onChange={(e) => set("starred", e.target.checked)}
+              />
+            </label>
+            {current && (
+              <dl className="issue-date mono muted">
+                <dt>Created</dt>
+                <dd>
+                  {current.createdAt === null
+                    ? "Unknown"
+                    : new Date(current.createdAt * 1000).toLocaleDateString()}
+                </dd>
+              </dl>
+            )}
+          </aside>
         </div>
         {error && <Notice tone="error" message={error} />}
         <footer className="dialog-footer">
@@ -674,6 +952,7 @@ export function IssueEditor({
                 ref={deleteTrigger}
                 type="button"
                 aria-label="Delete issue"
+                title="Delete issue"
                 aria-expanded={deleting}
                 className="icon-button danger-text"
                 disabled={busy || readOnly}
@@ -689,21 +968,18 @@ export function IssueEditor({
               type="button"
               className="icon-button"
               aria-label="Copy issue as Markdown"
-              onClick={async () => {
-                try {
-                  await navigator.clipboard.writeText(
-                    `# ${draft.title}\n\n${draft.description}\n\n${draft.subtasks.map((t) => `- [${t.done ? "x" : " "}] ${t.text}`).join("\n")}`,
-                  );
-                  setCopyFeedback("Copied");
-                } catch {
-                  setError("Could not copy to the clipboard.");
-                }
-              }}
+              title="Copy issue as Markdown"
+              onClick={() =>
+                void copy(
+                  `# ${draft.title}\n\n${draft.description}\n\n${draft.subtasks.map((t) => `- [${t.done ? "x" : " "}] ${t.text}`).join("\n")}`,
+                  "markdown",
+                )
+              }
             >
               <Icon name="copy" />
             </button>
             <span role="status" className="copy-feedback muted">
-              {copyFeedback}
+              {copied === "markdown" ? "Copied" : ""}
             </span>
           </div>
           <div className="dialog-actions">
