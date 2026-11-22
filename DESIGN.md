@@ -531,13 +531,19 @@ successful MongoDB signup or password verification plus workspace loading opens 
 usernames, invalid credentials, and database failures keep the form open. Passwords
 are cleared on submission; only salted hashes are saved remotely. Logout clears
 form state and preserves local workspace data. A successful sign-in atomically
-stores only its username in the local session marker. Restoring a session uses the
-account's validated local cache; no password or hash is stored in the marker.
+stores only its username in the local session marker. Open the window while a
+worker validates the remembered account's local cache. Show Opening saved
+workspaces… until the cache is ready. The title bar remains available during this
+step. No password or hash is stored in the marker.
 Launch queues a background account check. While focused, check at most once a
 minute, including when returning to the app. Keep the board, scroll position, and
 current navigation when the cache is unchanged. Apply changed data after dialogs,
 drags, menus, uploads, membership requests, and deletion checks finish. Keep
 cached data and show feedback when refreshing fails.
+Queue workspace edits in order on a local save worker. Publish saved state after
+the local write succeeds and keep navigation and editing available while the
+queue runs. Use the header spinner to distinguish local saving from MongoDB
+sync. Keep failed editor drafts accessible through the Reopen draft toast.
 Retry sync in a reload error toast queues a full account reload. Keep the error
 visible until reload finishes, and resume pending uploads after a successful reload.
 Explicit sign-in also refreshes remote data. Logout must durably clear the marker before

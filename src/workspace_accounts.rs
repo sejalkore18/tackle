@@ -1,4 +1,4 @@
-use std::sync::mpsc;
+use std::sync::{Arc, mpsc};
 
 use mongodb::bson::{Document, doc, oid::ObjectId};
 use serde::{Deserialize, Serialize};
@@ -38,17 +38,23 @@ pub(super) struct Link {
     pub revision: u64,
 }
 
+type Upload = Result<Option<(Workspace, super::workspace_database::Reconciled)>, String>;
+
 struct Pending {
     id: String,
     revision: u64,
-    removing: bool,
-    snapshot: Option<Workspace>,
-    receiver: mpsc::Receiver<Result<Option<super::workspace_database::Reconciled>, String>>,
+    receiver: mpsc::Receiver<Upload>,
+}
+
+pub(super) struct FinishedUpload {
+    id: String,
+    revision: u64,
+    upload: Upload,
 }
 
 #[derive(Default)]
 pub(super) struct Registry {
-    links: Vec<Link>,
+    links: Arc<Vec<Link>>,
     blocked: Option<String>,
     failed: bool,
     pending: Option<Pending>,
@@ -67,20 +73,31 @@ impl Registry {
             remote
         };
         let (tx, rx) = mpsc::channel();
-        tx.send(Ok(Some(super::workspace_database::Reconciled {
-            state: merged.state,
-            base,
-            revision: Some(ObjectId::new().to_hex()),
-            conflicts: merged.conflicts,
-        })))
+        tx.send(Ok(Some((
+            sent,
+            super::workspace_database::Reconciled {
+                state: merged.state,
+                base,
+                revision: Some(ObjectId::new().to_hex()),
+                conflicts: merged.conflicts,
+            },
+        ))))
         .unwrap();
         self.pending = Some(Pending {
             id: link.workspace_id.clone(),
             revision: link.revision,
-            removing: false,
-            snapshot: Some(sent),
             receiver: rx,
         });
+    }
+    pub fn for_write(&self) -> Self {
+        Self {
+            links: self.links.clone(),
+            blocked: self.blocked.clone(),
+            ..Self::default()
+        }
+    }
+    pub fn install_links(&mut self, saved: Self) {
+        self.links = saved.links;
     }
     pub fn busy(&self) -> bool {
         self.pending.is_some()
@@ -120,7 +137,7 @@ impl Registry {
         });
         match loaded {
             Ok(links) => Self {
-                links,
+                links: Arc::new(links),
                 ..Default::default()
             },
             Err(error) => Self {
@@ -149,8 +166,8 @@ impl Registry {
     #[cfg(feature = "snapshots")]
     pub fn preview_conflict(local_id: u64) -> Self {
         let mut registry = Self::preview(local_id, "preview");
-        registry.links[0].synced = false;
-        registry.links[0].conflicts =
+        Arc::make_mut(&mut registry.links)[0].synced = false;
+        Arc::make_mut(&mut registry.links)[0].conflicts =
             vec!["Issue WEB-1 · title: remote value “Agent updated the title”".into()];
         registry
     }
@@ -158,7 +175,7 @@ impl Registry {
     pub fn preview_failure(local_id: u64) -> Self {
         let mut registry = Self::preview(local_id, "preview");
         registry.failed = true;
-        registry.links[0].synced = false;
+        Arc::make_mut(&mut registry.links)[0].synced = false;
         registry
     }
     pub fn shareable_id(&self, local_id: u64, username: &str) -> Option<&str> {
@@ -189,12 +206,12 @@ impl Registry {
         let registry = Self::load(repo);
         match registry.blocked {
             Some(error) => Err(error),
-            None => Ok(registry.links),
+            None => Ok(Arc::unwrap_or_clone(registry.links)),
         }
     }
     pub fn from_links(links: Vec<Link>) -> Self {
         Self {
-            links,
+            links: Arc::new(links),
             ..Default::default()
         }
     }
@@ -216,7 +233,7 @@ impl Registry {
         if self.busy() {
             return Err("Wait for workspace sync to finish and retry.".into());
         }
-        let mut next = self.links.clone();
+        let mut next = self.links.as_ref().clone();
         let link = next
             .iter_mut()
             .find(|link| link.local_id == local_id)
@@ -241,7 +258,7 @@ impl Registry {
         }
         link.storage = storage;
         repo.save_workspace_links(&next)?;
-        self.links = next;
+        self.links = Arc::new(next);
         self.failed = false;
         Ok(())
     }
@@ -254,7 +271,7 @@ impl Registry {
         if let Some(error) = &self.blocked {
             return Err(error.clone());
         }
-        let mut next = self.links.clone();
+        let mut next = self.links.as_ref().clone();
         for link in &mut next {
             if link.storage != Storage::Mongo {
                 continue;
@@ -270,7 +287,7 @@ impl Registry {
             link.revision = link.revision.wrapping_add(1);
         }
         repo.save_workspace_links(&next)?;
-        self.links = next;
+        self.links = Arc::new(next);
         Ok(())
     }
     pub fn prepare(
@@ -283,7 +300,7 @@ impl Registry {
         if let Some(error) = &self.blocked {
             return Err(error.clone());
         }
-        let mut next = self.links.clone();
+        let mut next = self.links.as_ref().clone();
         // An entry left by a failed local save has never been sent; replace it on retry.
         next.retain(|link| link.local_id != local_id);
         let workspace_id = loop {
@@ -307,12 +324,12 @@ impl Registry {
             revision: 0,
         });
         repo.save_workspace_links(&next)?;
-        self.links = next;
+        self.links = Arc::new(next);
         Ok(())
     }
     #[cfg(test)]
     pub fn changed(&mut self) {
-        for link in &mut self.links {
+        for link in Arc::make_mut(&mut self.links) {
             link.synced = false;
             link.revision = link.revision.wrapping_add(1);
         }
@@ -336,12 +353,12 @@ impl Registry {
         (!fields.is_empty()).then(|| format!("409 Conflict: {}. Local edits are preserved. Review the remote values above and edit the saved item to merge, or keep your local choices and retry sync.", fields.join("; ")))
     }
     pub fn confirm_local_and_retry(&mut self, repo: &Repository) -> Result<(), String> {
-        let mut next = self.links.clone();
+        let mut next = self.links.as_ref().clone();
         for link in &mut next {
             link.conflicts.clear();
         }
         repo.save_workspace_links(&next)?;
-        self.links = next;
+        self.links = Arc::new(next);
         self.retry();
         Ok(())
     }
@@ -353,7 +370,7 @@ impl Registry {
         sent: &Workspace,
         mut result: super::workspace_database::Reconciled,
     ) -> Result<(), String> {
-        let mut next = self.links.clone();
+        let mut next = self.links.as_ref().clone();
         let link = next
             .iter_mut()
             .find(|link| link.workspace_id == id)
@@ -441,9 +458,133 @@ impl Registry {
             *state = combined;
         }
         repo.save_workspace_links(&next)?;
-        self.links = next;
+        self.links = Arc::new(next);
         Ok(())
     }
+    pub fn finished_upload(&mut self) -> Option<FinishedUpload> {
+        let pending = self.pending.as_ref()?;
+        let upload = match pending.receiver.try_recv() {
+            Ok(upload) => upload,
+            Err(mpsc::TryRecvError::Empty) => return None,
+            Err(mpsc::TryRecvError::Disconnected) => {
+                Err("Workspace account update was interrupted.".into())
+            }
+        };
+        let pending = self.pending.take()?;
+        Some(FinishedUpload {
+            id: pending.id,
+            revision: pending.revision,
+            upload,
+        })
+    }
+
+    pub fn apply_upload(
+        &mut self,
+        repo: &Repository,
+        state: &mut Workspace,
+        finished: FinishedUpload,
+    ) -> Result<(), String> {
+        match finished.upload? {
+            Some((sent, result)) => self.accept_sync(repo, state, &finished.id, &sent, result),
+            None => {
+                let mut next = self.links.as_ref().clone();
+                next.retain(|link| {
+                    !(link.workspace_id == finished.id && link.revision == finished.revision)
+                });
+                repo.save_workspace_links(&next)?;
+                self.links = Arc::new(next);
+                Ok(())
+            }
+        }
+    }
+
+    pub fn upload_failed(&mut self) {
+        self.failed = true;
+    }
+
+    pub fn start_upload(
+        &mut self,
+        state: Arc<Workspace>,
+        username: Option<&str>,
+        ctx: &eframe::egui::Context,
+    ) -> Option<String> {
+        if !self.failed
+            && let Some(error) = &self.blocked
+        {
+            self.failed = true;
+            return Some(error.clone());
+        }
+        if self.failed || self.pending.is_some() {
+            return None;
+        }
+        let index = self.links.iter().position(|link| {
+            link.storage == Storage::Mongo
+                && !link.synced
+                && link.conflicts.is_empty()
+                && Some(link.username.as_str()) == username
+                && (link.registered || state.teamspaces.iter().any(|team| team.id == link.local_id))
+        })?;
+        let link = &self.links[index];
+        let (send, receiver) = mpsc::channel();
+        let pending = Pending {
+            id: link.workspace_id.clone(),
+            revision: link.revision,
+            receiver,
+        };
+        let links = self.links.clone();
+        let ctx = ctx.clone();
+        let run = move || {
+            let link = &links[index];
+            let result = (|| {
+                let Some(snapshot) =
+                    super::workspace_database::Snapshot::capture_link(&state, link)?
+                else {
+                    #[cfg(not(test))]
+                    unregister(&link.username, &link.workspace_id)?;
+                    return Ok(None);
+                };
+                let sent = super::account_loading::owned_scope(&state, link.local_id)?;
+                #[cfg(test)]
+                let reconciled = {
+                    let _ = snapshot;
+                    super::workspace_database::Reconciled {
+                        state: sent.clone(),
+                        base: sent.clone(),
+                        revision: Some(ObjectId::new().to_hex()),
+                        conflicts: vec![],
+                    }
+                };
+                #[cfg(not(test))]
+                let reconciled = super::workspace_database::reconcile(
+                    &link.username,
+                    &link.workspace_id,
+                    snapshot,
+                    link.registered,
+                )?;
+                Ok(Some((sent, reconciled)))
+            })();
+            let _ = send.send(result);
+            ctx.request_repaint();
+        };
+        #[cfg(test)]
+        run();
+        #[cfg(not(test))]
+        if std::thread::Builder::new()
+            .name("tackle-workspace-account".into())
+            .spawn(run)
+            .is_err()
+        {
+            self.failed = true;
+            return Some(
+                "Workspace saved locally. Could not start account sync. Retry sync when ready."
+                    .into(),
+            );
+        }
+        self.pending = Some(pending);
+        None
+    }
+
+    #[cfg(test)]
     pub fn update(
         &mut self,
         repo: &Repository,
@@ -451,135 +592,24 @@ impl Registry {
         username: Option<&str>,
         ctx: &eframe::egui::Context,
     ) -> Option<String> {
-        if let Some(Pending {
-            id,
-            revision,
-            removing,
-            snapshot: sent,
-            receiver: rx,
-        }) = &self.pending
-        {
-            let result = match rx.try_recv() {
-                Ok(result) => Some(result),
-                Err(mpsc::TryRecvError::Empty) => None,
-                Err(mpsc::TryRecvError::Disconnected) => {
-                    Some(Err("Workspace account update was interrupted.".into()))
-                }
-            };
-            if let Some(result) = result {
-                let id = id.clone();
-                let revision = *revision;
-                let removing = *removing;
-                let sent = sent.clone();
-                self.pending = None;
-                let result = result.and_then(|result| {
-                    if removing {
-                        let mut next = self.links.clone();
-                        next.retain(|link| !(link.workspace_id == id && link.revision == revision));
-                        repo.save_workspace_links(&next)?;
-                        self.links = next;
-                        Ok(())
-                    } else {
-                        self.accept_sync(
-                            repo,
-                            state,
-                            &id,
-                            &sent.ok_or("Upload snapshot is missing.")?,
-                            result.ok_or("Upload result is missing.")?,
-                        )
-                    }
-                });
-                if let Err(error) = result {
-                    self.failed = true;
-                    return Some(format!(
-                        "Workspace saved locally, but its database sync is pending. {error} Retry sync when ready."
-                    ));
-                }
-                if let Some(message) = self.conflict_message() {
-                    self.failed = true;
-                    return Some(message);
-                }
+        if let Some(finished) = self.finished_upload() {
+            if let Err(error) = self.apply_upload(repo, state, finished) {
+                self.upload_failed();
+                return Some(sync_failure(&error));
+            }
+            if let Some(message) = self.conflict_message() {
+                self.upload_failed();
+                return Some(message);
             }
         }
-        if !self.failed
-            && let Some(error) = &self.blocked
-        {
-            self.failed = true;
-            return Some(error.clone());
-        }
-        if self.failed || self.pending.is_some() || self.blocked.is_some() {
-            return None;
-        }
-        let link = self
-            .links
-            .iter()
-            .find(|link| {
-                link.storage == Storage::Mongo
-                    && !link.synced
-                    && link.conflicts.is_empty()
-                    && Some(link.username.as_str()) == username
-                    && (link.registered
-                        || state.teamspaces.iter().any(|team| team.id == link.local_id))
-            })?
-            .clone();
-        let snapshot = match super::workspace_database::Snapshot::capture_link(state, &link) {
-            Ok(snapshot) => snapshot,
-            Err(error) => {
-                self.failed = true;
-                return Some(error);
-            }
-        };
-        let (tx, rx) = mpsc::channel();
-        self.pending = Some(Pending {
-            id: link.workspace_id.clone(),
-            revision: link.revision,
-            removing: snapshot.is_none(),
-            snapshot: super::account_loading::owned_scope(state, link.local_id).ok(),
-            receiver: rx,
-        });
-        #[cfg(test)]
-        {
-            let _ = snapshot;
-            let result = snapshot.map(|_| {
-                let state = super::account_loading::owned_scope(state, link.local_id).unwrap();
-                super::workspace_database::Reconciled {
-                    base: state.clone(),
-                    state,
-                    revision: Some(ObjectId::new().to_hex()),
-                    conflicts: vec![],
-                }
-            });
-            let _ = tx.send(Ok(result));
-            ctx.request_repaint();
-        }
-        #[cfg(not(test))]
-        {
-            let ctx = ctx.clone();
-            if std::thread::Builder::new()
-                .name("tackle-workspace-account".into())
-                .spawn(move || {
-                    let result = match snapshot {
-                        Some(snapshot) => super::workspace_database::reconcile(
-                            &link.username,
-                            &link.workspace_id,
-                            snapshot,
-                            link.registered,
-                        )
-                        .map(Some),
-                        None => unregister(&link.username, &link.workspace_id).map(|()| None),
-                    };
-                    let _ = tx.send(result);
-                    ctx.request_repaint();
-                })
-                .is_err()
-            {
-                self.pending = None;
-                self.failed = true;
-                return Some("Workspace saved locally. Could not start account sync; sign in again to retry.".into());
-            }
-        }
-        None
+        self.start_upload(Arc::new(state.clone()), username, ctx)
     }
+}
+
+pub(super) fn sync_failure(error: &str) -> String {
+    format!(
+        "Workspace saved locally, but its database sync is pending. {error} Retry sync when ready."
+    )
 }
 
 #[cfg(test)]
@@ -656,8 +686,6 @@ mod tests {
         registry.pending = Some(Pending {
             id: first_id.clone(),
             revision: registry.links[0].revision,
-            removing: false,
-            snapshot: Some(state.clone()),
             receiver: rx,
         });
         let error = registry
@@ -728,10 +756,10 @@ mod tests {
         repo.save(&state).unwrap();
         let mut registry = Registry::load(&repo);
         registry.prepare(&repo, 1, "alice", Storage::Mongo).unwrap();
-        registry.links[0].registered = true;
+        Arc::make_mut(&mut registry.links)[0].registered = true;
         let ctx = eframe::egui::Context::default();
         registry.update(&repo, &mut state, Some("alice"), &ctx);
-        assert!(registry.pending.as_ref().unwrap().removing);
+        assert!(registry.busy());
         registry.update(&repo, &mut state, Some("alice"), &ctx);
         assert!(Registry::read_links(&repo).unwrap().is_empty());
         std::fs::remove_dir_all(repo.path.parent().unwrap()).unwrap();
@@ -751,7 +779,7 @@ mod tests {
         registry
             .prepare(&repo, second, "alice", Storage::Mongo)
             .unwrap();
-        for link in &mut registry.links {
+        for link in Arc::make_mut(&mut registry.links) {
             link.synced = true;
         }
         let mut after = before.clone();

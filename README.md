@@ -48,8 +48,11 @@ duplicate usernames must be resolved before signup can proceed.
 
 Tackle remembers a successful sign-in in `session.json` at the data root. The
 marker stores a version and username only, never a password or password hash.
-Relaunching opens that account's validated local cache without showing Sign In,
-including while offline. Pending local uploads resume when connectivity permits;
+Relaunching opens the window while Tackle validates the remembered account's
+local cache on a worker, including while offline. Workspace edits save locally
+in order on a separate worker while the interface stays responsive. Once durable,
+MongoDB changes sync in the background. Pending uploads resume when connectivity
+permits. A failed local save offers Reopen draft from its error toast.
 Tackle checks for remote changes in the background on launch and at most once a
 minute while the window is active. Switching back to the app uses the same interval.
 An unchanged result leaves the current view and scroll position intact. Automatic

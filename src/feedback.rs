@@ -284,7 +284,7 @@ impl super::Tackle {
             }
         }
         let conflicts = self.workspace_accounts.has_conflicts();
-        let show_error = !self.error.is_empty() || conflicts;
+        let show_error = !self.error.is_empty() || conflicts || self.edits.has_failed_draft();
         if !show_error && self.confirmation.is_none() {
             return;
         }
@@ -319,6 +319,29 @@ impl super::Tackle {
     }
 
     fn error_toast(&mut self, ui: &mut egui::Ui, conflicts: bool) {
+        if let Some(error) = self.edits.failed_draft_error() {
+            let mut reopen = false;
+            Notice {
+                title: "Couldn’t save your changes",
+                body: Cow::Borrowed("Your draft is available to reopen."),
+                details: Some(Details::Text(error)),
+                tone: Tone::Error,
+                compact: false,
+            }
+            .show(ui, Id::new("unsaved_workspace_draft"), true, |ui| {
+                let response = action(ui, "Reopen draft");
+                ui.interact(
+                    response.rect,
+                    Id::new("reopen_unsaved_draft"),
+                    egui::Sense::hover(),
+                );
+                reopen = response.clicked();
+            });
+            if reopen {
+                self.reopen_failed_edit();
+            }
+            return;
+        }
         let reload_failed = self.error.starts_with(super::account_refresh::ERROR_PREFIX);
         let mut notice = Notice::error("Something needs attention", &self.error);
         if conflicts {
@@ -390,7 +413,13 @@ impl super::Tackle {
         if retry && retry_reloads {
             self.account_refresh.request_full();
         } else if retry {
-            match self.workspace_accounts.confirm_local_and_retry(&self.repo) {
+            match self.queue_write(
+                |_, repo, _, registry| {
+                    registry.confirm_local_and_retry(repo)?;
+                    Ok(super::workspace_edits::Effect::ResumeSync)
+                },
+                super::workspace_edits::WriteKind::Edit,
+            ) {
                 Ok(()) => self.error.clear(),
                 Err(error) => self.error = error,
             }

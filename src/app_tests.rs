@@ -12,7 +12,7 @@ fn fixture(name: &str) -> (Tackle, egui::Context, std::path::PathBuf) {
     let mut auth = auth::Service::for_test(Ok(()));
     auth.test_state = Some(state.clone());
     let app = Tackle {
-        state,
+        state: state.into(),
         base_repo: Repository::new(repo.path.clone()),
         base_storage_error: None,
         repo,
@@ -43,7 +43,8 @@ fn fixture(name: &str) -> (Tackle, egui::Context, std::path::PathBuf) {
         confirmation: None,
         collaborators: collaborators::Form::default(),
         workspace_deletion: workspace_deletion::Service::default(),
-        splash_until: None,
+        edits: workspace_edits::Queue::default(),
+        startup: None,
         #[cfg(feature = "snapshots")]
         snapshot_frames: 0,
     };
@@ -60,6 +61,149 @@ fn frame(app: &mut Tackle, ctx: &egui::Context, events: Vec<egui::Event>) {
     };
     let _ = ctx.run(input, |ctx| app.render(ctx));
 }
+fn wait_for_background(app: &mut Tackle, ctx: &egui::Context, done: impl Fn(&Tackle) -> bool) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    while !done(app) {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "Background operation timed out"
+        );
+        frame(app, ctx, vec![]);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+}
+
+#[test]
+fn remembered_cache_opens_on_the_worker_while_the_window_renders() {
+    let (mut app, ctx, dir) = fixture("background_startup");
+    let loaded =
+        account_loading::Loaded::for_test(&app.base_repo, "alice", Workspace::demo()).unwrap();
+    app.finish_sign_in(loaded).unwrap();
+    app.workspace_accounts
+        .prepare(&app.repo, app.teamspace, "alice", Storage::Local)
+        .unwrap();
+    let path = app.repo.path.clone();
+    app.clear_account(&ctx);
+    let (_hold_open, receiver) = std::sync::mpsc::channel();
+    app.startup = Some(receiver);
+    frame(&mut app, &ctx, vec![]);
+    assert!(ctx.read_response(Id::new("sign_in_title_drag")).is_some());
+    assert!(app.auth.username.is_none() && app.state.issues.is_empty());
+
+    app.startup = Some(startup::open(&app.base_repo, &ctx).unwrap());
+    wait_for_background(&mut app, &ctx, |app| app.startup.is_none());
+    assert_eq!(app.auth.username.as_deref(), Some("alice"));
+    assert_eq!(app.repo.path, path);
+    assert!(app.view == View::Board && !app.state.issues.is_empty());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn queued_local_edits_save_in_order_while_navigation_stays_available() {
+    let (mut app, ctx, dir) = fixture("ordered_background_edits");
+    app.edits.background = true;
+    let before = (*app.state).clone();
+    let (entered, started) = std::sync::mpsc::channel();
+    let (release, wait) = std::sync::mpsc::channel();
+    app.commit(move |state| {
+        entered.send(()).map_err(|error| error.to_string())?;
+        wait.recv_timeout(std::time::Duration::from_secs(3))
+            .map_err(|error| error.to_string())?;
+        state.issues[0].title = "First background save".into();
+        Ok(())
+    })
+    .unwrap();
+    frame(&mut app, &ctx, vec![]);
+    started
+        .recv_timeout(std::time::Duration::from_secs(3))
+        .unwrap();
+    press(&mut app, &ctx, egui::Key::Num2, egui::Modifiers::COMMAND);
+    assert!(app.view == View::List);
+    app.commit(|state| {
+        assert_eq!(state.issues[0].title, "First background save");
+        state.issues[0].description = "Second background save".into();
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(app.repo.load().unwrap(), Some(before.clone()));
+    assert_eq!(*app.state, before);
+    release.send(()).unwrap();
+    wait_for_background(&mut app, &ctx, |app| !app.edits.busy());
+    assert_eq!(app.state.issues[0].title, "First background save");
+    assert_eq!(app.state.issues[0].description, "Second background save");
+    assert_eq!(app.repo.load().unwrap(), Some((*app.state).clone()));
+    assert!(app.view == View::List);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn failed_background_sync_receipt_keeps_the_saved_merge_available() {
+    let (mut app, ctx, dir) = fixture("background_receipt_failure");
+    app.workspace_accounts
+        .prepare(&app.repo, app.teamspace, "alice", Storage::Mongo)
+        .unwrap();
+    for _ in 0..2 {
+        app.workspace_accounts.update(
+            &app.repo,
+            Arc::make_mut(&mut app.state),
+            Some("alice"),
+            &ctx,
+        );
+    }
+    app.edits.background = true;
+    let mut remote = (*app.state).clone();
+    remote.issues[0].description = "Saved remote edit".into();
+    app.workspace_accounts.receive_remote(&app.state, remote);
+    let temp = app.repo.path.with_file_name("workspace-links.json.tmp");
+    std::fs::create_dir(&temp).unwrap();
+
+    frame(&mut app, &ctx, vec![]);
+    wait_for_background(&mut app, &ctx, |app| !app.edits.busy());
+    assert!(app.error.contains("database sync is pending"));
+    assert_eq!(app.state.issues[0].description, "Saved remote edit");
+    assert_eq!(app.repo.load().unwrap(), Some((*app.state).clone()));
+
+    std::fs::remove_dir(temp).unwrap();
+    app.commit(|state| {
+        state.issues[0].title = "Later local edit".into();
+        Ok(())
+    })
+    .unwrap();
+    wait_for_background(&mut app, &ctx, |app| !app.edits.busy());
+    let saved = app.repo.load().unwrap().unwrap();
+    assert_eq!(saved.issues[0].title, "Later local edit");
+    assert_eq!(saved.issues[0].description, "Saved remote edit");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn failed_background_save_preserves_disk_and_can_reopen_the_draft() {
+    let (mut app, ctx, dir) = fixture("background_save_recovery");
+    app.edits.background = true;
+    let saved = std::fs::read(&app.repo.path).unwrap();
+    std::fs::create_dir(app.repo.path.with_file_name("workspace-links.json")).unwrap();
+    let mut draft = app.state.issues[0].clone();
+    draft.title = "Keep my draft after a write failure".into();
+    app.show_dialog(Dialog::Issue {
+        draft,
+        is_new: false,
+        confirm_delete: false,
+    });
+    press(&mut app, &ctx, egui::Key::Enter, egui::Modifiers::COMMAND);
+    assert!(app.dialog.is_none());
+    wait_for_background(&mut app, &ctx, |app| app.edits.has_failed_draft());
+    assert_eq!(std::fs::read(&app.repo.path).unwrap(), saved);
+    assert_ne!(
+        app.state.issues[0].title,
+        "Keep my draft after a write failure"
+    );
+    click_control(&mut app, &ctx, Id::new("reopen_unsaved_draft"));
+    assert!(
+        matches!(&app.dialog, Some(Dialog::Issue { draft, .. }) if draft.title == "Keep my draft after a write failure")
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 fn pointer(pos: egui::Pos2, pressed: bool) -> egui::Event {
     egui::Event::PointerButton {
         pos,
@@ -137,7 +281,7 @@ fn keyboard_creates_issue_edits_properties_and_saves_without_activating_focused_
     );
     assert_eq!(
         serde_json::to_value(app.repo.load().unwrap().unwrap()).unwrap(),
-        serde_json::to_value(&app.state).unwrap()
+        serde_json::to_value(&*app.state).unwrap()
     );
     std::fs::remove_dir_all(dir).unwrap();
 }
@@ -347,7 +491,7 @@ fn keyboard_search_opens_list_issue_and_failed_save_keeps_original_data_and_draf
     let (mut app, ctx, dir) = fixture("keyboard_failed_save");
     app.view = View::List;
     let id = app.filtered_issues()[0].id;
-    let original = serde_json::to_value(&app.state).unwrap();
+    let original = serde_json::to_value(&*app.state).unwrap();
     let disk = std::fs::read(dir.join("workspace.json")).unwrap();
     frame(&mut app, &ctx, vec![]);
     press(&mut app, &ctx, egui::Key::F, egui::Modifiers::COMMAND);
@@ -365,7 +509,7 @@ fn keyboard_search_opens_list_issue_and_failed_save_keeps_original_data_and_draf
     assert_eq!(draft.id, id);
     assert!(draft.title.contains("changed"));
     assert!(!app.dialog_error.is_empty());
-    assert_eq!(serde_json::to_value(&app.state).unwrap(), original);
+    assert_eq!(serde_json::to_value(&*app.state).unwrap(), original);
     assert_eq!(std::fs::read(dir.join("workspace.json")).unwrap(), disk);
     std::fs::remove_dir_all(dir).unwrap();
 }
@@ -404,7 +548,7 @@ fn keyboard_moves_focused_issue_and_failed_move_preserves_memory_and_disk() {
             .status,
         Status::InProgress
     );
-    let original = serde_json::to_value(&app.state).unwrap();
+    let original = serde_json::to_value(&*app.state).unwrap();
     let disk = std::fs::read(dir.join("workspace.json")).unwrap();
     app.repo = Repository::new(dir.join("blocked/workspace.json"));
     std::fs::write(dir.join("blocked"), b"occupied").unwrap();
@@ -415,7 +559,7 @@ fn keyboard_moves_focused_issue_and_failed_move_preserves_memory_and_disk() {
         egui::Modifiers::COMMAND | egui::Modifiers::ALT,
     );
     assert!(!app.error.is_empty());
-    assert_eq!(serde_json::to_value(&app.state).unwrap(), original);
+    assert_eq!(serde_json::to_value(&*app.state).unwrap(), original);
     assert_eq!(std::fs::read(dir.join("workspace.json")).unwrap(), disk);
     std::fs::remove_dir_all(dir).unwrap();
 }
@@ -738,7 +882,7 @@ fn drag_reorders_in_column_and_persists() {
 fn outside_drop_and_escape_leave_order_and_status_unchanged() {
     for cancel in [false, true] {
         let (mut app, ctx, dir) = fixture(if cancel { "escape" } else { "outside" });
-        let before = serde_json::to_value(&app.state).unwrap();
+        let before = serde_json::to_value(&*app.state).unwrap();
         frame(&mut app, &ctx, vec![]);
         frame(&mut app, &ctx, vec![]);
         let id = app.state.issues[0].id;
@@ -771,7 +915,7 @@ fn outside_drop_and_escape_leave_order_and_status_unchanged() {
         frame(&mut app, &ctx, vec![pointer(target, false)]);
         assert!(!app.board_state.is_dragging());
         assert!(app.dialog.is_none());
-        assert_eq!(serde_json::to_value(&app.state).unwrap(), before);
+        assert_eq!(serde_json::to_value(&*app.state).unwrap(), before);
         assert_eq!(
             serde_json::to_value(app.repo.load().unwrap().unwrap()).unwrap(),
             before
@@ -783,7 +927,7 @@ fn outside_drop_and_escape_leave_order_and_status_unchanged() {
 #[test]
 fn empty_column_accepts_cards_and_crowded_column_scrolls_while_dragging() {
     let (mut app, ctx, dir) = fixture("empty_scroll");
-    for issue in &mut app.state.issues {
+    for issue in &mut Arc::make_mut(&mut app.state).issues {
         if issue.status == Status::InReview {
             issue.status = Status::Done;
         }
@@ -792,7 +936,7 @@ fn empty_column_accepts_cards_and_crowded_column_scrolls_while_dragging() {
         let mut draft = app.state.issues[0].clone();
         draft.id = 0;
         draft.number = 0;
-        app.state.add_issue(draft).unwrap();
+        Arc::make_mut(&mut app.state).add_issue(draft).unwrap();
     }
     app.repo.save(&app.state).unwrap();
     frame(&mut app, &ctx, vec![]);
@@ -832,7 +976,7 @@ fn losing_focus_cancels_drag_without_committing_on_return() {
     let (mut app, ctx, dir) = fixture("focus_cancel");
     frame(&mut app, &ctx, vec![]);
     frame(&mut app, &ctx, vec![]);
-    let before = serde_json::to_value(&app.state).unwrap();
+    let before = serde_json::to_value(&*app.state).unwrap();
     let id = app.state.issues[0].id;
     let target = card(&ctx, app.state.issues[5].id).center();
     begin_drag(&mut app, &ctx, id);
@@ -846,7 +990,7 @@ fn losing_focus_cancels_drag_without_committing_on_return() {
     );
     assert!(!app.board_state.is_dragging());
     frame(&mut app, &ctx, vec![pointer(target, false)]);
-    assert_eq!(serde_json::to_value(&app.state).unwrap(), before);
+    assert_eq!(serde_json::to_value(&*app.state).unwrap(), before);
     std::fs::remove_dir_all(dir).unwrap();
 }
 
@@ -906,12 +1050,12 @@ fn dragging_at_horizontal_edge_reveals_columns_at_minimum_window_width() {
 #[test]
 fn failed_drop_save_preserves_workspace() {
     let (mut app, _ctx, dir) = fixture("drop_save_failure");
-    let before = serde_json::to_value(&app.state).unwrap();
+    let before = serde_json::to_value(&*app.state).unwrap();
     let id = app.state.issues[0].id;
     app.repo = Repository::new(dir.join("not-a-directory/workspace.json"));
     std::fs::write(dir.join("not-a-directory"), b"occupied").unwrap();
     assert!(app.move_card(id, Status::Done, None).is_err());
-    assert_eq!(serde_json::to_value(&app.state).unwrap(), before);
+    assert_eq!(serde_json::to_value(&*app.state).unwrap(), before);
     std::fs::remove_dir_all(dir).unwrap();
 }
 
@@ -1088,7 +1232,7 @@ fn issue_focus_expands_the_document_and_keeps_footer_actions_reachable() {
 #[test]
 fn deleting_an_issue_requires_its_reference_and_preserves_other_issues() {
     let (mut app, ctx, dir) = fixture("issue_delete_confirmation");
-    let original = app.state.clone();
+    let original = (*app.state).clone();
     let draft = app.state.issues[0].clone();
     let id = draft.id;
     let project = app
@@ -1251,7 +1395,7 @@ fn click_control(app: &mut Tackle, ctx: &egui::Context, id: Id) {
 fn logout_and_local_sign_in_preserve_workspace_and_scope_shortcuts() {
     let (mut app, ctx, dir) = fixture("local_sign_in");
     let before_disk = std::fs::read(&app.base_repo.path).unwrap();
-    let before_state = serde_json::to_value(&app.state).unwrap();
+    let before_state = serde_json::to_value(&*app.state).unwrap();
     let teamspace = app.teamspace;
     let project = app.project;
     app.view = View::Settings;
@@ -1291,7 +1435,7 @@ fn logout_and_local_sign_in_preserve_workspace_and_scope_shortcuts() {
     assert_eq!(app.teamspace, teamspace);
     assert_eq!(app.project, project);
     assert_eq!(app.auth.username.as_deref(), Some("nora"));
-    assert_eq!(serde_json::to_value(&app.state).unwrap(), before_state);
+    assert_eq!(serde_json::to_value(&*app.state).unwrap(), before_state);
     assert_eq!(std::fs::read(&app.base_repo.path).unwrap(), before_disk);
 
     app.view = View::Settings;
@@ -1376,7 +1520,7 @@ fn welcome_fits_minimum_window_and_retains_read_only_storage_error() {
     let (mut app, ctx, dir) = fixture("sign_in_read_only");
     let malformed = b"Unsupported or damaged workspace";
     std::fs::write(&app.repo.path, malformed).unwrap();
-    app.state = Workspace::empty();
+    app.state = Workspace::empty().into();
     app.teamspace = 0;
     app.project = None;
     app.storage_blocked = true;
@@ -1480,7 +1624,8 @@ fn custom_issue_properties_save_and_clear_without_changing_the_saved_draft_early
 #[test]
 fn long_project_and_label_badges_stay_inside_their_modal_columns() {
     let (mut app, ctx, dir) = fixture("long_badges");
-    app.state.projects[0].name = "Platform infrastructure and developer experience ".repeat(6);
+    Arc::make_mut(&mut app.state).projects[0].name =
+        "Platform infrastructure and developer experience ".repeat(6);
     for size in [Vec2::new(1000.0, 600.0), Vec2::new(1480.0, 940.0)] {
         for is_new in [false, true] {
             let mut draft = app.state.issues[0].clone();
@@ -1704,8 +1849,10 @@ fn description_pictures_wrap_and_close_button_removes_only_the_draft_picture() {
 #[test]
 fn deletion_dialog_actions_remain_near_the_confirmation_field() {
     let (mut app, ctx, dir) = fixture("deletion_dialog_layout");
-    app.state.projects[0].name = "Platform infrastructure and developer experience ".repeat(2);
-    app.state.teamspaces[0].name = "Design and engineering workspace ".repeat(3);
+    Arc::make_mut(&mut app.state).projects[0].name =
+        "Platform infrastructure and developer experience ".repeat(2);
+    Arc::make_mut(&mut app.state).teamspaces[0].name =
+        "Design and engineering workspace ".repeat(3);
     for size in [Vec2::new(1000.0, 600.0), Vec2::new(1480.0, 940.0)] {
         for kind in ["project", "workspace"] {
             for show_error in [false, true] {
@@ -1793,7 +1940,7 @@ fn settings_scroll_stays_below_the_fixed_header() {
     let (mut app, ctx, dir) = fixture("settings_scroll");
     app.view = View::Settings;
     for number in 1..=5 {
-        app.state
+        Arc::make_mut(&mut app.state)
             .add_project(
                 app.teamspace,
                 "Extra project",
@@ -1879,8 +2026,12 @@ fn settings_delete_requires_confirmation_without_backup_and_selects_remaining_wo
     let (mut app, ctx, dir) = fixture("settings_delete");
     let deleting = app.teamspace;
     let name = app.state.teamspaces[0].name.clone();
-    let keep = app.state.add_teamspace("Keep this workspace").unwrap();
-    let project = app.state.add_project(keep, "Keep", "KEEP", "", 0).unwrap();
+    let keep = Arc::make_mut(&mut app.state)
+        .add_teamspace("Keep this workspace")
+        .unwrap();
+    let project = Arc::make_mut(&mut app.state)
+        .add_project(keep, "Keep", "KEEP", "", 0)
+        .unwrap();
     app.repo.save(&app.state).unwrap();
     let before = std::fs::read(&app.repo.path).unwrap();
     let click = |app: &mut Tackle, id: &str| {
@@ -2040,7 +2191,7 @@ fn settings_deletes_one_project_with_confirmation_backup_and_empty_project_handl
 #[test]
 fn workspace_delete_failure_or_external_changes_preserve_app_state() {
     let (mut app, ctx, dir) = fixture("settings_failure");
-    let before = serde_json::to_value(&app.state).unwrap();
+    let before = serde_json::to_value(&*app.state).unwrap();
     let bytes = std::fs::read(&app.repo.path).unwrap();
     let id = app.teamspace;
     let name = app.state.teamspaces[0].name.clone();
@@ -2048,17 +2199,17 @@ fn workspace_delete_failure_or_external_changes_preserve_app_state() {
     app.delete_workspace(id, &name, &ctx).unwrap();
     frame(&mut app, &ctx, vec![]);
     assert!(!app.dialog_error.is_empty());
-    assert_eq!(serde_json::to_value(&app.state).unwrap(), before);
+    assert_eq!(serde_json::to_value(&*app.state).unwrap(), before);
     assert_eq!(std::fs::read(&app.repo.path).unwrap(), bytes);
     std::fs::remove_file(dir.join("backups")).unwrap();
     std::fs::create_dir(app.repo.path.with_extension("json.tmp")).unwrap();
     app.delete_workspace(id, &name, &ctx).unwrap();
     frame(&mut app, &ctx, vec![]);
     assert!(!app.dialog_error.is_empty());
-    assert_eq!(serde_json::to_value(&app.state).unwrap(), before);
+    assert_eq!(serde_json::to_value(&*app.state).unwrap(), before);
     assert_eq!(std::fs::read(&app.repo.path).unwrap(), bytes);
     std::fs::remove_dir(app.repo.path.with_extension("json.tmp")).unwrap();
-    let mut changed = app.state.clone();
+    let mut changed = (*app.state).clone();
     changed.add_teamspace("Changed elsewhere").unwrap();
     app.repo.save(&changed).unwrap();
     assert!(
@@ -2066,7 +2217,7 @@ fn workspace_delete_failure_or_external_changes_preserve_app_state() {
             .unwrap_err()
             .contains("another app instance")
     );
-    assert_eq!(serde_json::to_value(&app.state).unwrap(), before);
+    assert_eq!(serde_json::to_value(&*app.state).unwrap(), before);
     assert_eq!(app.repo.load().unwrap().unwrap().teamspaces.len(), 2);
     std::fs::remove_dir_all(dir).unwrap();
 }
@@ -2077,12 +2228,12 @@ fn permanent_workspace_deletion_failure_keeps_saved_data_and_can_be_retried() {
     let id = app.teamspace;
     let name = app.state.teamspaces[0].name.clone();
     let before = std::fs::read(&app.repo.path).unwrap();
-    let memory = serde_json::to_value(&app.state).unwrap();
+    let memory = serde_json::to_value(&*app.state).unwrap();
     app.workspace_deletion.test_result = Some(Err("Could not connect to MongoDB.".into()));
     app.delete_workspace(id, &name, &ctx).unwrap();
     assert!(app.workspace_deletion.busy());
     frame(&mut app, &ctx, vec![]);
-    assert_eq!(serde_json::to_value(&app.state).unwrap(), memory);
+    assert_eq!(serde_json::to_value(&*app.state).unwrap(), memory);
     assert_eq!(std::fs::read(&app.repo.path).unwrap(), before);
     assert!(app.dialog_error.contains("Could not connect"));
     assert!(!dir.join("backups").exists());
@@ -2107,7 +2258,7 @@ fn deletion_receipts_prevent_another_instance_from_saving_stale_workspace_conten
     app.base_repo.save_deleted_workspace_ids(&[remote]).unwrap();
     let before = std::fs::read(&app.repo.path).unwrap();
     assert!(
-        app.commit(|state| {
+        app.commit(move |state| {
             state
                 .teamspaces
                 .iter_mut()
@@ -2119,7 +2270,7 @@ fn deletion_receipts_prevent_another_instance_from_saving_stale_workspace_conten
         .is_err()
     );
     assert!(
-        app.commit_with_backup(|state| state.delete_teamspace(id))
+        app.commit_with_backup(move |state| state.delete_teamspace(id))
             .is_err()
     );
     assert_eq!(std::fs::read(&app.repo.path).unwrap(), before);
@@ -2209,12 +2360,10 @@ fn teamspace_editor_focuses_name_and_keeps_validation_in_the_dialog() {
 #[test]
 fn workspace_menu_switches_teamspaces_and_opens_creation() {
     let (mut app, ctx, dir) = fixture("workspace_menu");
-    let second = app
-        .state
+    let second = Arc::make_mut(&mut app.state)
         .add_teamspace("A second workspace with a long name")
         .unwrap();
-    let project = app
-        .state
+    let project = Arc::make_mut(&mut app.state)
         .add_project(second, "Mobile", "MOB", "", 1)
         .unwrap();
     app.search = "PLT".into();
@@ -2256,10 +2405,11 @@ fn today_aggregates_workspace_projects_and_excludes_old_done_and_backlog() {
         .find(|i| i.project_id == website)
         .unwrap()
         .id;
-    app.state.move_issue(id, Status::InReview, None).unwrap();
+    Arc::make_mut(&mut app.state)
+        .move_issue(id, Status::InReview, None)
+        .unwrap();
     let now = chrono::Utc::now().timestamp();
-    let old = app
-        .state
+    let old = Arc::make_mut(&mut app.state)
         .issues
         .iter_mut()
         .find(|i| i.status == Status::Done)
@@ -2273,15 +2423,16 @@ fn today_aggregates_workspace_projects_and_excludes_old_done_and_backlog() {
         .find(|i| i.status == Status::Done && i.id != old_id)
         .unwrap()
         .id;
-    let other = app.state.add_teamspace("Another workspace").unwrap();
-    let other_project = app
-        .state
+    let other = Arc::make_mut(&mut app.state)
+        .add_teamspace("Another workspace")
+        .unwrap();
+    let other_project = Arc::make_mut(&mut app.state)
         .add_project(other, "Other", "OTHER", "", 0)
         .unwrap();
     let mut issue = app.state.issues[0].clone();
     issue.project_id = other_project;
     issue.status = Status::InProgress;
-    let foreign = app.state.add_issue(issue).unwrap();
+    let foreign = Arc::make_mut(&mut app.state).add_issue(issue).unwrap();
     app.open_today();
     app.project = Some(app.state.projects[0].id);
     let today = app.filtered_issues();
@@ -2295,7 +2446,7 @@ fn today_aggregates_workspace_projects_and_excludes_old_done_and_backlog() {
     app.search = "WEB-1".into();
     assert_eq!(app.filtered_issues().len(), 1);
     app.search.clear();
-    app.state
+    Arc::make_mut(&mut app.state)
         .issues
         .iter_mut()
         .find(|i| i.id == current)
@@ -2317,7 +2468,9 @@ fn dragging_today_updates_real_project_and_project_moves_update_today() {
         .unwrap()
         .id;
     let number = app.state.issues.iter().find(|i| i.id == id).unwrap().number;
-    app.state.move_issue(id, Status::InProgress, None).unwrap();
+    Arc::make_mut(&mut app.state)
+        .move_issue(id, Status::InProgress, None)
+        .unwrap();
     app.repo.save(&app.state).unwrap();
     for _ in 0..6 {
         frame(&mut app, &ctx, vec![]);
@@ -2437,7 +2590,9 @@ fn filters_respect_teamspace_project_priority_and_search() {
     assert_eq!(app.filtered_issues().len(), 1);
     app.select_project(None);
     assert_eq!(app.filtered_issues().len(), 11);
-    app.teamspace = app.state.add_teamspace("Another team").unwrap();
+    app.teamspace = Arc::make_mut(&mut app.state)
+        .add_teamspace("Another team")
+        .unwrap();
     assert!(app.filtered_issues().is_empty());
     std::fs::remove_dir_all(dir).unwrap();
 }
@@ -2574,7 +2729,7 @@ fn cancelled_and_failed_drops_return_visually_without_changing_saved_issues() {
             "animated_cancel"
         });
         let saved_path = app.repo.path.clone();
-        let before = serde_json::to_value(&app.state).unwrap();
+        let before = serde_json::to_value(&*app.state).unwrap();
         frame(&mut app, &ctx, vec![]);
         frame(&mut app, &ctx, vec![]);
         let id = app.state.issues[0].id;
@@ -2592,7 +2747,7 @@ fn cancelled_and_failed_drops_return_visually_without_changing_saved_issues() {
         frame(&mut app, &ctx, vec![pointer(target, false)]);
         assert!(app.board_state.is_settling());
         assert!(!app.board_state.is_dragging());
-        assert_eq!(serde_json::to_value(&app.state).unwrap(), before);
+        assert_eq!(serde_json::to_value(&*app.state).unwrap(), before);
         for _ in 0..20 {
             frame(&mut app, &ctx, vec![]);
         }
@@ -2612,7 +2767,7 @@ fn cancelled_and_failed_drops_return_visually_without_changing_saved_issues() {
 fn searching_matches_all_text_fields_and_keeps_workspace_order() {
     let (mut app, _ctx, dir) = fixture("search_fields");
     let project = app.project.unwrap();
-    let first = &mut app.state.issues[0];
+    let first = &mut Arc::make_mut(&mut app.state).issues[0];
     first.title = "Café search".into();
     first.description = "Description needle".into();
     first.label = "Label needle".into();
@@ -2684,7 +2839,7 @@ fn rendered_text_center(app: &mut Tackle, ctx: &egui::Context, label: &str) -> e
 fn list_opens_complete_issue_drafts_and_empty_state_creates_an_issue() {
     let (mut app, ctx, dir) = fixture("list_actions");
     app.view = View::List;
-    app.state.issues[0]
+    Arc::make_mut(&mut app.state).issues[0]
         .pictures
         .push(tackle::pictures::Picture::from_rgba(1, 1, &[10, 20, 30, 128]).unwrap());
     app.repo.save(&app.state).unwrap();
@@ -2930,7 +3085,7 @@ fn issue_assignee_choices_follow_workspace_access_and_save_ai_separately() {
     app.create_workspace("Shared workspace", Storage::Mongo)
         .unwrap();
     let shared_workspace = app.teamspace;
-    app.commit(|state| {
+    app.commit(move |state| {
         state.add_project(shared_workspace, "Shared project", "SHR", "", 0)?;
         Ok(())
     })
@@ -2999,7 +3154,7 @@ fn open_assignee_menu_grows_when_workspace_members_load() {
     app.create_workspace("Shared workspace", Storage::Mongo)
         .unwrap();
     let workspace = app.teamspace;
-    app.commit(|state| {
+    app.commit(move |state| {
         state.add_project(workspace, "Shared project", "SHR", "", 0)?;
         Ok(())
     })
@@ -3155,7 +3310,7 @@ fn projects_page_edits_the_clicked_project_with_keyboard_fields_and_persists_det
     app.view = View::Projects;
     let project = app.state.projects[1].clone();
     let selected = app.project;
-    let mut expected = serde_json::to_value(&app.state).unwrap();
+    let mut expected = serde_json::to_value(&*app.state).unwrap();
     for _ in 0..4 {
         frame(&mut app, &ctx, vec![]);
     }
@@ -3217,7 +3372,7 @@ fn projects_page_edits_the_clicked_project_with_keyboard_fields_and_persists_det
     expected["projects"][1]["description"] = "Launch plan\n\nUpdated goals.".into();
     expected["projects"][1]["key"] = "SHIP".into();
     expected["projects"][1]["color"] = 4.into();
-    assert_eq!(serde_json::to_value(&app.state).unwrap(), expected);
+    assert_eq!(serde_json::to_value(&*app.state).unwrap(), expected);
     assert_eq!(
         serde_json::to_value(app.repo.load().unwrap().unwrap()).unwrap(),
         expected
@@ -3235,7 +3390,7 @@ fn cancelling_invalid_or_failed_project_edits_preserves_workspace_and_disk() {
     let (mut app, ctx, dir) = fixture("edit_project_failure");
     app.view = View::Projects;
     let id = app.state.projects[0].id;
-    let before = serde_json::to_value(&app.state).unwrap();
+    let before = serde_json::to_value(&*app.state).unwrap();
     let disk = std::fs::read(&app.repo.path).unwrap();
     app.edit_project(id);
     if let Some(Dialog::EditProject {
@@ -3254,7 +3409,7 @@ fn cancelling_invalid_or_failed_project_edits_preserves_workspace_and_disk() {
     frame(&mut app, &ctx, vec![]);
     press(&mut app, &ctx, egui::Key::Escape, egui::Modifiers::NONE);
     assert!(app.dialog.is_none());
-    assert_eq!(serde_json::to_value(&app.state).unwrap(), before);
+    assert_eq!(serde_json::to_value(&*app.state).unwrap(), before);
     app.edit_project(id);
     if let Some(Dialog::EditProject { name, .. }) = &mut app.dialog {
         *name = "  ".into();
@@ -3293,7 +3448,7 @@ fn cancelling_invalid_or_failed_project_edits_preserves_workspace_and_disk() {
             && description == "Recoverable details" && *color == 3)
     );
     assert!(!app.dialog_error.is_empty());
-    assert_eq!(serde_json::to_value(&app.state).unwrap(), before);
+    assert_eq!(serde_json::to_value(&*app.state).unwrap(), before);
     assert_eq!(std::fs::read(dir.join("workspace.json")).unwrap(), disk);
     std::fs::remove_dir_all(dir).unwrap();
 }
@@ -3301,8 +3456,10 @@ fn cancelling_invalid_or_failed_project_edits_preserves_workspace_and_disk() {
 #[test]
 fn project_edit_is_keyboard_reachable_and_long_details_fit_minimum_window() {
     let (mut app, ctx, dir) = fixture("project_edit_layout");
-    app.state.projects[0].name = "Platform infrastructure and developer experience ".repeat(3);
-    app.state.projects[0].description = "Detailed project goals and milestones.\n".repeat(20);
+    Arc::make_mut(&mut app.state).projects[0].name =
+        "Platform infrastructure and developer experience ".repeat(3);
+    Arc::make_mut(&mut app.state).projects[0].description =
+        "Detailed project goals and milestones.\n".repeat(20);
     app.view = View::Projects;
     let id = app.state.projects[0].id;
     for _ in 0..4 {
@@ -3529,7 +3686,9 @@ fn project_copy_chooses_a_destination_and_only_navigates_after_save() {
     let (mut app, ctx, dir) = fixture("copy_project");
     let source = app.teamspace;
     let project = app.state.projects[1].clone();
-    let destination = app.state.add_teamspace("Destination").unwrap();
+    let destination = Arc::make_mut(&mut app.state)
+        .add_teamspace("Destination")
+        .unwrap();
     app.repo.save(&app.state).unwrap();
     let before = std::fs::read(&app.repo.path).unwrap();
     app.view = View::Projects;
@@ -3637,8 +3796,7 @@ fn column_history_is_recoverable_from_board_and_list_and_remembered_without_writ
         if list {
             app.view = View::List;
         }
-        let done_ids: Vec<_> = app
-            .state
+        let done_ids: Vec<_> = Arc::make_mut(&mut app.state)
             .issues
             .iter_mut()
             .filter(|i| i.status == Status::Done)
@@ -3830,7 +3988,7 @@ fn page_and_column_assignee_filters_include_members_without_issues() {
     app.create_workspace("Shared workspace", Storage::Mongo)
         .unwrap();
     let workspace = app.teamspace;
-    app.commit(|state| {
+    app.commit(move |state| {
         state.add_project(workspace, "Shared project", "SHR", "", 0)?;
         Ok(())
     })
@@ -4071,7 +4229,8 @@ fn column_badge_opens_a_visible_editor_when_its_list_group_is_below_the_viewport
     let (mut app, ctx, dir) = fixture("filter_badge_offscreen_group");
     app.view = View::List;
     for _ in 0..40 {
-        app.state.add_issue(app.state.issues[0].clone()).unwrap();
+        let draft = app.state.issues[0].clone();
+        Arc::make_mut(&mut app.state).add_issue(draft).unwrap();
     }
     click_control(
         &mut app,
@@ -4097,14 +4256,14 @@ fn column_badge_opens_a_visible_editor_when_its_list_group_is_below_the_viewport
 fn workspace_creation_saves_unique_account_links_and_preserves_state_on_failure() {
     let (mut app, ctx, dir) = fixture("workspace_account_creation");
     let before_disk = std::fs::read(&app.repo.path).unwrap();
-    let before_state = serde_json::to_value(&app.state).unwrap();
+    let before_state = serde_json::to_value(&*app.state).unwrap();
     let links = dir.join("workspace-links.json");
     std::fs::create_dir(&links).unwrap();
     assert!(
         app.create_workspace("Cannot save links", Storage::Mongo)
             .is_err()
     );
-    assert_eq!(serde_json::to_value(&app.state).unwrap(), before_state);
+    assert_eq!(serde_json::to_value(&*app.state).unwrap(), before_state);
     assert_eq!(std::fs::read(&app.repo.path).unwrap(), before_disk);
     std::fs::remove_dir(&links).unwrap();
     let original = dir.join("original.json");
@@ -4114,7 +4273,7 @@ fn workspace_creation_saves_unique_account_links_and_preserves_state_on_failure(
         app.create_workspace("Cannot save workspace", Storage::Mongo)
             .is_err()
     );
-    assert_eq!(serde_json::to_value(&app.state).unwrap(), before_state);
+    assert_eq!(serde_json::to_value(&*app.state).unwrap(), before_state);
     assert_eq!(std::fs::read(&original).unwrap(), before_disk);
     std::fs::remove_dir(&app.repo.path).unwrap();
     std::fs::rename(original, &app.repo.path).unwrap();
@@ -4270,7 +4429,7 @@ fn remembered_account_restores_without_sign_in_and_logout_survives_restart() {
 fn reopen_refreshes_complete_account_data_and_manual_reload_preserves_the_page() {
     let (mut app, ctx, dir) = fixture("reload_account");
     let loaded =
-        account_loading::Loaded::for_test(&app.base_repo, "alice", app.state.clone()).unwrap();
+        account_loading::Loaded::for_test(&app.base_repo, "alice", (*app.state).clone()).unwrap();
     app.finish_sign_in(loaded).unwrap();
     for team in &app.state.teamspaces {
         app.workspace_accounts
@@ -4279,7 +4438,7 @@ fn reopen_refreshes_complete_account_data_and_manual_reload_preserves_the_page()
     }
     app.clear_account(&ctx);
     app.restore_session(&ctx);
-    let mut fresh = app.state.clone();
+    let mut fresh = (*app.state).clone();
     fresh.issues[0].title = "Changed on another device".into();
     fresh.issues[0]
         .pictures
@@ -4289,7 +4448,7 @@ fn reopen_refreshes_complete_account_data_and_manual_reload_preserves_the_page()
     frame(&mut app, &ctx, vec![]);
     assert!(app.account_refresh.busy());
     assert!(
-        app.commit(|state| {
+        app.commit(move |state| {
             state.issues.clear();
             Ok(())
         })
@@ -4297,7 +4456,7 @@ fn reopen_refreshes_complete_account_data_and_manual_reload_preserves_the_page()
     );
     frame(&mut app, &ctx, vec![]);
     assert_eq!(
-        serde_json::to_value(&app.state).unwrap(),
+        serde_json::to_value(&*app.state).unwrap(),
         serde_json::to_value(&fresh).unwrap()
     );
     assert_eq!(
@@ -4320,7 +4479,7 @@ fn reopen_refreshes_complete_account_data_and_manual_reload_preserves_the_page()
     assert_eq!(app.filters.starred, Some(true));
     // The same shared icon action supports keyboard activation.
     frame(&mut app, &ctx, vec![]);
-    let mut fresh = app.state.clone();
+    let mut fresh = (*app.state).clone();
     fresh.issues[0].title = "Reloaded by keyboard".into();
     app.account_refresh.test_result = Some(Ok(fresh));
     ctx.memory_mut(|memory| memory.request_focus(Id::new("reload_data")));
@@ -4334,7 +4493,7 @@ fn reopen_refreshes_complete_account_data_and_manual_reload_preserves_the_page()
 fn focus_refresh_waits_for_drafts_and_failure_preserves_memory_and_disk() {
     let (mut app, ctx, dir) = fixture("focus_reload");
     let loaded =
-        account_loading::Loaded::for_test(&app.base_repo, "alice", app.state.clone()).unwrap();
+        account_loading::Loaded::for_test(&app.base_repo, "alice", (*app.state).clone()).unwrap();
     app.finish_sign_in(loaded).unwrap();
     frame(&mut app, &ctx, vec![]);
     app.show_dialog(Dialog::Issue {
@@ -4360,7 +4519,7 @@ fn focus_refresh_waits_for_drafts_and_failure_preserves_memory_and_disk() {
         panic!()
     };
     assert_eq!(draft.title, "Unsaved draft");
-    let before = serde_json::to_value(&app.state).unwrap();
+    let before = serde_json::to_value(&*app.state).unwrap();
     let disk = std::fs::read(&app.repo.path).unwrap();
     app.account_refresh.test_result = Some(Err("Offline".into()));
     press(&mut app, &ctx, egui::Key::Escape, egui::Modifiers::NONE);
@@ -4369,10 +4528,10 @@ fn focus_refresh_waits_for_drafts_and_failure_preserves_memory_and_disk() {
     assert!(app.dialog.is_none());
     assert!(app.error.contains("Offline"));
     assert!(!app.account_refresh.busy());
-    assert_eq!(serde_json::to_value(&app.state).unwrap(), before);
+    assert_eq!(serde_json::to_value(&*app.state).unwrap(), before);
     assert_eq!(std::fs::read(&app.repo.path).unwrap(), disk);
     assert!(!app.storage_blocked, "Offline data remains editable");
-    app.commit(|state| {
+    app.commit(move |state| {
         state.issues[0].title = "Offline edit".into();
         Ok(())
     })
@@ -4383,12 +4542,12 @@ fn focus_refresh_waits_for_drafts_and_failure_preserves_memory_and_disk() {
     assert!(app.error.contains("Still offline"));
     assert_eq!(std::fs::read(&app.repo.path).unwrap(), offline_disk);
 
-    let mut fresh = app.state.clone();
+    let mut fresh = (*app.state).clone();
     fresh.issues[0].description = "New remote description".into();
     app.account_refresh.test_result = Some(Ok(fresh.clone()));
     click_control(&mut app, &ctx, Id::new("retry_workspace_sync"));
     assert!(app.error.is_empty());
-    assert_eq!(app.state, fresh);
+    assert_eq!(*app.state, fresh);
     assert_eq!(app.repo.load().unwrap(), Some(fresh));
     std::fs::remove_dir_all(dir).unwrap();
 }
@@ -4397,7 +4556,7 @@ fn focus_refresh_waits_for_drafts_and_failure_preserves_memory_and_disk() {
 fn rapid_focus_changes_skip_reload_and_an_unchanged_check_stays_interactive() {
     let (mut app, ctx, dir) = fixture("unchanged_focus_refresh");
     let loaded =
-        account_loading::Loaded::for_test(&app.base_repo, "alice", app.state.clone()).unwrap();
+        account_loading::Loaded::for_test(&app.base_repo, "alice", (*app.state).clone()).unwrap();
     app.finish_sign_in(loaded).unwrap();
     // The cached state and local link match the account's durable data.
     app.workspace_accounts
@@ -4423,7 +4582,7 @@ fn rapid_focus_changes_skip_reload_and_an_unchanged_check_stays_interactive() {
     assert!(app.account_refresh.busy());
     assert!(!app.account_refresh.writing() && !app.account_refresh.reloading());
     assert!(ctx.read_response(Id::new("reload_data")).unwrap().enabled());
-    app.commit(|state| {
+    app.commit(move |state| {
         state.issues[0].title = "Saved while checking for updates".into();
         Ok(())
     })
@@ -4432,7 +4591,7 @@ fn rapid_focus_changes_skip_reload_and_an_unchanged_check_stays_interactive() {
     assert!(!app.account_refresh.busy());
     assert_eq!(app.project, selected);
     assert_eq!(app.error, "An unrelated action needs attention.");
-    assert_eq!(app.repo.load().unwrap(), Some(app.state.clone()));
+    assert_eq!(app.repo.load().unwrap(), Some((*app.state).clone()));
     assert_eq!(
         app.state.issues[0].title,
         "Saved while checking for updates"
@@ -4444,18 +4603,18 @@ fn rapid_focus_changes_skip_reload_and_an_unchanged_check_stays_interactive() {
 fn reload_rejects_malformed_cache_and_keeps_it_read_only() {
     let (mut app, ctx, dir) = fixture("reload_corrupt_cache");
     let loaded =
-        account_loading::Loaded::for_test(&app.base_repo, "alice", app.state.clone()).unwrap();
+        account_loading::Loaded::for_test(&app.base_repo, "alice", (*app.state).clone()).unwrap();
     app.finish_sign_in(loaded).unwrap();
-    let original = serde_json::to_value(&app.state).unwrap();
+    let original = serde_json::to_value(&*app.state).unwrap();
     std::fs::write(&app.repo.path, "malformed workspace").unwrap();
     app.account_refresh.request();
     frame(&mut app, &ctx, vec![]);
     frame(&mut app, &ctx, vec![]);
     assert!(app.storage_blocked);
     assert!(!app.error.is_empty());
-    assert_eq!(serde_json::to_value(&app.state).unwrap(), original);
+    assert_eq!(serde_json::to_value(&*app.state).unwrap(), original);
     assert!(
-        app.commit(|state| {
+        app.commit(move |state| {
             state.issues.clear();
             Ok(())
         })
@@ -4472,7 +4631,7 @@ fn reload_rejects_malformed_cache_and_keeps_it_read_only() {
 fn reload_handles_removed_selection_and_header_button_fits_minimum_window() {
     let (mut app, ctx, dir) = fixture("reload_removed_selection");
     let loaded =
-        account_loading::Loaded::for_test(&app.base_repo, "alice", app.state.clone()).unwrap();
+        account_loading::Loaded::for_test(&app.base_repo, "alice", (*app.state).clone()).unwrap();
     app.finish_sign_in(loaded).unwrap();
     for view in [View::Board, View::List, View::Today, View::Projects] {
         app.view = view;
@@ -4655,7 +4814,7 @@ fn workspace_owner_removes_the_selected_collaborator_and_failed_removal_keeps_th
             .is_none()
     );
     let before = std::fs::read(&app.repo.path).unwrap();
-    let state_before = serde_json::to_value(&app.state).unwrap();
+    let state_before = serde_json::to_value(&*app.state).unwrap();
     app.collaborators.test_result = Some(Err("Could not remove collaborator. Retry.".into()));
     let remove = Id::new(("settings_remove_collaborator", "teammate"));
     click_control(&mut app, &ctx, remove);
@@ -4681,7 +4840,7 @@ fn workspace_owner_removes_the_selected_collaborator_and_failed_removal_keeps_th
     assert!(ctx.read_response(remove).is_none());
     rendered_text_center(&mut app, &ctx, "another-person");
     assert_eq!(std::fs::read(&app.repo.path).unwrap(), before);
-    assert_eq!(serde_json::to_value(&app.state).unwrap(), state_before);
+    assert_eq!(serde_json::to_value(&*app.state).unwrap(), state_before);
     std::fs::remove_dir_all(dir).unwrap();
 }
 
@@ -4760,7 +4919,7 @@ fn appearance_themes_persist_and_keep_workspace_actions_on_the_original_issue() 
         frame(&mut app, &ctx, vec![]);
         assert!(ctx.style().visuals.dark_mode);
         assert!(app.appearance.selected == selected);
-        app.state = app.repo.load().unwrap().unwrap();
+        app.state = app.repo.load().unwrap().unwrap().into();
         app.teamspace = app.state.teamspaces[0].id;
         app.project = Some(original.project_id);
         app.view = View::Board;
@@ -4930,7 +5089,7 @@ fn confirmed_cloud_to_local_move_preserves_current_data_and_resumes_cleanup() {
     app.workspace_accounts
         .prepare(&app.repo, id, "test-user", Storage::Mongo)
         .unwrap();
-    app.state.issues[0]
+    Arc::make_mut(&mut app.state).issues[0]
         .pictures
         .push(tackle::pictures::Picture::from_rgba(1, 1, &[3, 4, 5, 255]).unwrap());
     app.repo.save(&app.state).unwrap();
@@ -5040,8 +5199,12 @@ fn agent_sync_during_active_issue_draft_merges_fields_without_clobbering_unsaved
         .prepare(&app.repo, app.teamspace, "alice", Storage::Mongo)
         .unwrap();
     for _ in 0..2 {
-        app.workspace_accounts
-            .update(&app.repo, &mut app.state, Some("alice"), &ctx);
+        app.workspace_accounts.update(
+            &app.repo,
+            Arc::make_mut(&mut app.state),
+            Some("alice"),
+            &ctx,
+        );
     }
     let original = app.state.issues[0].clone();
     app.show_dialog(Dialog::Issue {
@@ -5052,7 +5215,7 @@ fn agent_sync_during_active_issue_draft_merges_fields_without_clobbering_unsaved
     if let Some(Dialog::Issue { draft, .. }) = &mut app.dialog {
         draft.title = "Unsaved local title".into();
     }
-    let mut remote = app.state.clone();
+    let mut remote = (*app.state).clone();
     remote.issues[0].description = "Agent changed description".into();
     app.workspace_accounts.receive_remote(&app.state, remote);
     frame(&mut app, &ctx, vec![]);
@@ -5083,7 +5246,7 @@ fn concurrent_same_field_issue_draft_reports_conflict_and_keeps_draft_and_saved_
     if let Some(Dialog::Issue { draft, .. }) = &mut app.dialog {
         draft.title = "My title".into();
     }
-    app.commit(|state| {
+    app.commit(move |state| {
         state.issues[0].title = "Agent title".into();
         Ok(())
     })
@@ -5097,7 +5260,7 @@ fn concurrent_same_field_issue_draft_reports_conflict_and_keeps_draft_and_saved_
     assert_eq!(std::fs::read(&app.repo.path).unwrap(), disk);
     // A fresh edit after the review must conflict again, rather than treating the
     // second Save as unconditional last-write-wins.
-    app.commit(|state| {
+    app.commit(move |state| {
         state.issues[0].title = "Second agent title".into();
         state.issues[0].description = "Independent remote change".into();
         Ok(())
@@ -5124,7 +5287,7 @@ fn project_drafts_merge_independent_fields_and_reject_conflicting_fields() {
     if let Some(Dialog::EditProject { name, .. }) = &mut app.dialog {
         *name = "Local project name".into();
     }
-    app.commit(|state| {
+    app.commit(move |state| {
         state.projects[0].description = "Remote project description".into();
         Ok(())
     })
@@ -5140,7 +5303,7 @@ fn project_drafts_merge_independent_fields_and_reject_conflicting_fields() {
     if let Some(Dialog::EditProject { description, .. }) = &mut app.dialog {
         *description = "Local description".into();
     }
-    app.commit(|state| {
+    app.commit(move |state| {
         state.projects[0].description = "New remote description".into();
         Ok(())
     })
@@ -5173,11 +5336,15 @@ fn conflict_toast_requires_explicit_retry_and_preserves_local_choices() {
         .prepare(&app.repo, app.teamspace, "alice", Storage::Mongo)
         .unwrap();
     for _ in 0..2 {
-        app.workspace_accounts
-            .update(&app.repo, &mut app.state, Some("alice"), &ctx);
+        app.workspace_accounts.update(
+            &app.repo,
+            Arc::make_mut(&mut app.state),
+            Some("alice"),
+            &ctx,
+        );
     }
-    let mut remote = app.state.clone();
-    app.commit(|state| {
+    let mut remote = (*app.state).clone();
+    app.commit(move |state| {
         state.issues[0].title = "My local choice".into();
         Ok(())
     })
