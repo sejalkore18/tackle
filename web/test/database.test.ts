@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { MongoMemoryReplSet } from "mongodb-memory-server";
 import { NextRequest } from "next/server";
 import { blankIssue } from "../src/lib/model";
@@ -8,6 +9,8 @@ import {
   commitWorkspace,
   createWorkspace,
   database,
+  listWorkspaces,
+  loadPicture,
   loadWorkspace,
   type MongoRecord,
 } from "../src/server/database";
@@ -97,6 +100,102 @@ test("authorization checks both membership and owner/collaborator metadata", asy
     .collection("user_workspaces")
     .insertOne({ username: "revoked", workspace_ids: [id] });
   await assert.rejects(loadWorkspace("revoked", id), /access/);
+  assert.deepEqual(await listWorkspaces("revoked"), []);
+});
+test("background revalidation checks access and detects native membership updates without a new revision", async () => {
+  const client = await database();
+  const metadata = client.db(id).collection<MongoRecord>("workspace_metadata");
+  const owner = await loadWorkspace("test-user", id);
+  assert.ok(owner.loadVersion);
+  const current = { current: owner.loadVersion };
+  assert.equal(await loadWorkspace("test-user", id, current), undefined);
+  await assert.rejects(loadWorkspace("revoked", id, current), /access/);
+  try {
+    await metadata.updateOne(
+      { _id: id },
+      { $set: { collaborators: ["revoked"] } },
+    );
+    const updated = await loadWorkspace("test-user", id, current);
+    assert.equal(updated?.revision, owner.revision);
+    assert.notEqual(updated?.loadVersion, owner.loadVersion);
+    assert.deepEqual(updated?.members, ["test-user", "revoked"]);
+    assert.deepEqual(await listWorkspaces("revoked"), [
+      { id, name: owner.name },
+    ]);
+  } finally {
+    await metadata.updateOne({ _id: id }, { $set: { collaborators: [] } });
+  }
+});
+test("opening a workspace defers picture bytes while image reads and writes validate them", async () => {
+  const db = (await database()).db(id);
+  const issues = db.collection<MongoRecord>("issues");
+  const pictures = db.collection<MongoRecord>("pictures");
+  const png = readFileSync(
+    new URL("../../assets/Tackle-mark.png", import.meta.url),
+  );
+  const picture = {
+    id: "native-picture",
+    width: png.readUInt32BE(16),
+    height: png.readUInt32BE(20),
+  };
+  const key = "5:native-picture";
+  try {
+    await issues.updateOne({ _id: "5" }, { $set: { picture_ids: [key] } });
+    await pictures.insertOne({
+      _id: key,
+      ...picture,
+      issue_id: "5",
+      png_base64: png.toString("base64"),
+    });
+    const snapshot = await loadWorkspace("test-user", id);
+    assert.deepEqual(snapshot.issues[0].pictures, [picture]);
+    assert.deepEqual(await loadPicture("test-user", id, "5", picture.id), png);
+    await assert.rejects(
+      loadPicture("test-user", id, "6", picture.id),
+      /not found/,
+    );
+
+    const damaged = Buffer.from(png);
+    damaged[damaged.length - 1] ^= 1;
+    const png_base64 = damaged.toString("base64");
+    await pictures.updateOne({ _id: key }, { $set: { png_base64 } });
+    assert.deepEqual(
+      (await loadWorkspace("test-user", id)).issues[0].pictures,
+      [picture],
+    );
+    await assert.rejects(
+      loadPicture("test-user", id, "5", picture.id),
+      /preserved/,
+    );
+    await assert.rejects(
+      loadWorkspace("test-user", id, {
+        current: snapshot.loadVersion,
+        verifyPictures: true,
+      }),
+      /preserved/,
+    );
+    await assert.rejects(
+      commitWorkspace(
+        "test-user",
+        id,
+        snapshot.revision,
+        { type: "renameWorkspace", name: "Skipped" },
+        randomUUID(),
+      ),
+      /preserved/,
+    );
+    assert.equal(
+      (await pictures.findOne({ _id: key }))?.png_base64,
+      png_base64,
+    );
+    assert.equal(
+      (await loadWorkspace("test-user", id)).revision,
+      snapshot.revision,
+    );
+  } finally {
+    await issues.updateOne({ _id: "5" }, { $set: { picture_ids: [] } });
+    await pictures.deleteOne({ _id: key });
+  }
 });
 test("transactional saves are revision-safe and retrying a lost response never duplicates an issue", async () => {
   const original = await loadWorkspace("test-user", id),
@@ -181,6 +280,11 @@ test("permanent deletion receipts prevent stale web clients from recreating nati
     .db("tackle_users")
     .collection<MongoRecord>("workspace_lifecycle")
     .updateOne({ _id: id }, { $set: { deleted: true } }, { upsert: true });
+  assert.deepEqual(await listWorkspaces("test-user"), []);
+  await assert.rejects(
+    loadWorkspace("test-user", id, { current: original.loadVersion }),
+    /access/,
+  );
   await assert.rejects(
     commitWorkspace(
       "test-user",

@@ -10,13 +10,16 @@
       background: #0a0c12;
       color: #f1f5f9;
       font: 16px system-ui;
-      min-height: 100dvh;
+      min-height: 100svh;
       display: grid;
       place-items: center;
     }
     main {
       max-width: 360px;
-      padding: 32px;
+      padding: max(32px, env(safe-area-inset-top))
+        max(32px, env(safe-area-inset-right))
+        max(32px, env(safe-area-inset-bottom))
+        max(32px, env(safe-area-inset-left));
     }
     img {
       width: 36px;
@@ -46,4 +49,12 @@
     </p>
     <a href="/">Try again</a>
   </main>
+  <script>
+    const reconnect = () => window.location.replace("/");
+    window.addEventListener("online", reconnect);
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible" && navigator.onLine)
+        reconnect();
+    });
+  </script>
 </html>

@@ -102,7 +102,41 @@ export interface Records {
   issues: Document[];
   pictures: Document[];
 }
-export function restore(id: string, records: Records): Workspace {
+function pictureDimensions(picture: Document) {
+  const width = Number(integer(picture.width)),
+    height = Number(integer(picture.height));
+  if (
+    !width ||
+    !height ||
+    width > 8192 ||
+    height > 8192 ||
+    width * height > 20_000_000
+  )
+    throw invalid();
+  return { width, height };
+}
+export function decodePicture(picture: Document) {
+  const { width, height } = pictureDimensions(picture);
+  const base64 = string(picture.png_base64);
+  if (base64.length > 11184812) throw invalid();
+  const bytes = Buffer.from(base64, "base64");
+  if (
+    bytes.length > 8 * 1024 * 1024 ||
+    bytes.length < 24 ||
+    bytes.toString("base64") !== base64 ||
+    bytes.subarray(0, 8).toString("hex") !== "89504e470d0a1a0a" ||
+    bytes.readUInt32BE(16) !== width ||
+    bytes.readUInt32BE(20) !== height
+  )
+    throw invalid();
+  validatePng(bytes);
+  return bytes;
+}
+export function restore(
+  id: string,
+  records: Records,
+  pictureContents: "full" | "metadata" = "full",
+): Workspace {
   const { metadata: m } = records;
   if (
     m._id !== id ||
@@ -140,12 +174,13 @@ export function restore(id: string, records: Records): Workspace {
       };
     },
   );
+  const projectsById = new Map(projects.map((p) => [p.id, p]));
   const numbers = new Set<string>();
   const pictures = new Map(records.pictures.map((p) => [p._id, p]));
   const issues: Issue[] = ordered(m.issue_order, records.issues).map((i) => {
     const iid = useId(i.id),
       projectId = integer(i.project_id).toString();
-    const project = projects.find((p) => p.id === projectId),
+    const project = projectsById.get(projectId),
       number = integer(i.number).toString();
     const title = string(i.title),
       status = i.status === "Todo" ? "Backlog" : i.status;
@@ -190,33 +225,19 @@ export function restore(id: string, records: Records): Workspace {
     let encodedSize = 0;
     const attached = i.picture_ids.map((key: string) => {
       const p = pictures.get(key);
-      if (!p || p.issue_id !== iid || `${iid}:${p.id}` !== key || !p.id)
-        throw invalid();
-      const width = Number(integer(p.width)),
-        height = Number(integer(p.height)),
-        base64 = string(p.png_base64);
-      encodedSize += base64.length;
       if (
         version === 1 ||
-        !width ||
-        !height ||
-        width > 8192 ||
-        height > 8192 ||
-        width * height > 20_000_000 ||
-        base64.length > 11184812
+        !p ||
+        p.issue_id !== iid ||
+        `${iid}:${p.id}` !== key ||
+        !p.id
       )
         throw invalid();
-      const bytes = Buffer.from(base64, "base64");
-      if (
-        bytes.length > 8 * 1024 * 1024 ||
-        bytes.length < 24 ||
-        bytes.toString("base64") !== base64 ||
-        bytes.subarray(0, 8).toString("hex") !== "89504e470d0a1a0a" ||
-        bytes.readUInt32BE(16) !== width ||
-        bytes.readUInt32BE(20) !== height
-      )
-        throw invalid();
-      validatePng(bytes);
+      const { width, height } = pictureDimensions(p);
+      if (pictureContents === "full") {
+        decodePicture(p);
+        encodedSize += p.png_base64.length;
+      }
       pictures.delete(key);
       return { id: string(p.id), width, height };
     });
@@ -246,12 +267,13 @@ export function restore(id: string, records: Records): Workspace {
     0n,
   );
   if (m.next_id !== undefined && integer(m.next_id) <= highest) throw invalid();
+  const users = members(m);
   return {
     id,
     name: string(m.name),
     revision: m.revision ?? null,
-    owner: members(m)[0],
-    members: members(m),
+    owner: users[0],
+    members: users,
     projects,
     issues,
   };

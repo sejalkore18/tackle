@@ -808,8 +808,11 @@ the primary action. Keep visible labels above the 48-pixel recessed fields and
 place the password visibility control inside the field.
 
 Connectivity, failed saves, and revision conflicts stay visible without discarding
-an editor. A pending PWA update waits until the user finishes editing and
-explicitly activates it. Do not put private workspace data in service-worker caches.
+an editor. Offer Home Screen installation instructions before sign-in on iPhone
+and iPad, and show installation guidance or status in Settings. A pending PWA
+update waits until the user finishes editing and explicitly activates it. An
+offline launch shows a reconnect page that retries when the connection returns.
+Do not put private workspace data in service-worker caches.
 
 See [web/README.md](web/README.md) for platform differences, browser verification,
 and the physical iPhone/installed-PWA checks required before release.

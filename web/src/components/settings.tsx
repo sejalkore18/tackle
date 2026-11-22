@@ -4,6 +4,7 @@ import { colors, type Project, type Workspace } from "../lib/model";
 import { Avatar } from "./issue-views";
 import { Icon } from "./icons";
 import { Notice } from "./notice";
+import { HomeScreenInstructions, useHomeScreen } from "./pwa";
 
 type Feedback = {
   section: "account" | "workspace" | "people";
@@ -39,6 +40,7 @@ export function Settings({
   const [member, setMember] = useState("");
   const [name, setName] = useState(workspace?.name ?? "");
   const [feedback, setFeedback] = useState<Feedback>();
+  const homeScreen = useHomeScreen();
   const page = useRef<HTMLDivElement>(null);
   const canInvite = workspace?.owner === username;
   const showPeople = canInvite || (workspace?.members.length ?? 0) > 1;
@@ -62,7 +64,7 @@ export function Settings({
           ["appearance", "Appearance"],
           ["account", "Account"],
           ...(workspace ? [["workspace", "Workspace"]] : []),
-          ["install", "Install"],
+          ["install", "Home Screen"],
         ].map(([id, label]) => (
           <button
             type="button"
@@ -275,17 +277,18 @@ export function Settings({
 
       <section className="settings-section">
         <h2 id="settings-install" tabIndex={-1}>
-          Install on iPhone
+          Home Screen
         </h2>
         <div className="settings-card settings-install">
-          <ol>
-            <li>Open Tackle in Safari.</li>
-            <li>Tap Share, then Add to Home Screen.</li>
-            <li>Open Tackle from its Home Screen icon.</li>
-          </ol>
+          {homeScreen === "installed" ? (
+            <p>Running as an installed app.</p>
+          ) : (
+            <HomeScreenInstructions />
+          )}
           <p className="muted">
-            Drafts stay on this device until you save or cancel. Reconnect and
-            sign in to recover drafts after an offline reload.
+            {homeScreen === "installed"
+              ? "Reconnect and sign in to recover drafts after an offline reload."
+              : "Sign in if prompted. Drafts are stored in the app where you edit them."}
           </p>
         </div>
       </section>

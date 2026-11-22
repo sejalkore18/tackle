@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { api, post } from "../lib/client";
 import { Icon } from "./icons";
 import { Notice } from "./notice";
-import { Pwa } from "./pwa";
+import { HomeScreenHelp, Pwa } from "./pwa";
 export function AuthForm({
   onSignedIn,
   appError,
@@ -24,7 +24,7 @@ export function AuthForm({
   }, []);
   return (
     <main className="welcome">
-      <Pwa editing={false} />
+      <Pwa editing={busy} />
       <div className="welcome-brand">
         <span>
           <img src="/Tackle-mark.svg" alt="" width="24" height="24" />
@@ -137,6 +137,7 @@ export function AuthForm({
           {create ? "Back to sign in" : "Create new user"}
         </button>
       </section>
+      <HomeScreenHelp disabled={busy} />
     </main>
   );
 }

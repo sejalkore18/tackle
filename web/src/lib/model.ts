@@ -93,6 +93,9 @@ export interface Workspace extends WorkspaceSummary {
   projects: Project[];
   issues: Issue[];
 }
+export interface WorkspaceSnapshot extends Workspace {
+  loadVersion: string | null;
+}
 export const mutation = z.discriminatedUnion("type", [
   z.object({ type: z.literal("saveIssue"), issue: issueInput }).strict(),
   z.object({ type: z.literal("deleteIssue"), id: recordId }).strict(),

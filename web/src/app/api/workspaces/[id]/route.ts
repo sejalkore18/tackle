@@ -2,19 +2,31 @@ import type { NextRequest } from "next/server";
 import { mutationRequest, workspaceId } from "../../../../lib/model";
 import { sessionUser } from "../../../../server/auth";
 import { commitWorkspace, loadWorkspace } from "../../../../server/database";
-import { body, checkOrigin, handle, json } from "../../../../server/http";
+import {
+  body,
+  checkOrigin,
+  handle,
+  json,
+  privateHeaders,
+} from "../../../../server/http";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 type Context = { params: Promise<{ id: string }> };
 export async function GET(request: NextRequest, context: Context) {
-  return handle(async () =>
-    json(
-      await loadWorkspace(
-        await sessionUser(request),
-        workspaceId.parse((await context.params).id),
-      ),
-    ),
-  );
+  return handle(async () => {
+    const workspace = await loadWorkspace(
+      await sessionUser(request),
+      workspaceId.parse((await context.params).id),
+      {
+        current: request.headers.get("x-tackle-workspace-version"),
+        verifyPictures:
+          request.nextUrl.searchParams.get("verifyPictures") === "1",
+      },
+    );
+    return workspace
+      ? json(workspace)
+      : new Response(null, { status: 204, headers: privateHeaders });
+  });
 }
 export async function POST(request: NextRequest, context: Context) {
   return handle(async () => {
