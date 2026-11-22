@@ -1,4 +1,5 @@
 import {
+  BSON,
   MongoClient,
   ObjectId,
   type ClientSession,
@@ -8,9 +9,10 @@ import { AppError } from "../lib/errors";
 import {
   workspaceId,
   type Mutation,
+  type WorkspaceSnapshot,
   type WorkspaceSummary,
 } from "../lib/model";
-import { members, restore, type Records } from "./records";
+import { decodePicture, members, restore, type Records } from "./records";
 import { applyMutation, equalRecords } from "./mutations";
 import { createHash, randomUUID } from "node:crypto";
 export interface MongoRecord extends Document {
@@ -52,7 +54,40 @@ export async function transaction<T>(
   );
 }
 const accountDb = (client: MongoClient) => client.db("tackle_users");
-export async function authorize(
+const accessDenied = () =>
+  new AppError("You no longer have access to this workspace.", 403);
+
+async function workspaceMetadata(
+  client: MongoClient,
+  session: ClientSession,
+  username: string,
+  id: string,
+  summaryOnly = false,
+) {
+  const metadata = await client
+    .db(id)
+    .collection("workspace_metadata")
+    .findOne(
+      { _id: id as never, workspace_id: id, deleting: { $ne: true } },
+      {
+        session,
+        projection: summaryOnly
+          ? { username: 1, owner: 1, collaborators: 1, name: 1 }
+          : undefined,
+      },
+    );
+  if (!metadata)
+    throw new AppError(
+      "This workspace is unavailable or has been deleted.",
+      403,
+    );
+  const names = members(metadata);
+  if (metadata.collaborators !== undefined && !names.includes(username))
+    throw accessDenied();
+  return metadata;
+}
+
+async function authorize(
   client: MongoClient,
   session: ClientSession,
   username: string,
@@ -64,34 +99,20 @@ export async function authorize(
     .collection("user_workspaces")
     .findOne(
       { username, workspace_ids: id },
-      { session, collation: { locale: "simple" } },
+      { session, collation: { locale: "simple" }, projection: { _id: 1 } },
     );
+  if (!link) throw accessDenied();
   const receipt = await accounts
-    .collection("workspace_lifecycle")
-    .findOne({ _id: id as never, deleted: true }, { session });
-  if (!link || receipt)
-    throw new AppError("You no longer have access to this workspace.", 403);
-  const metadata = await client
-    .db(id)
-    .collection("workspace_metadata")
-    .findOne(
-      { _id: id as never, workspace_id: id, deleting: { $ne: true } },
-      { session },
-    );
-  if (!metadata)
-    throw new AppError(
-      "This workspace is unavailable or has been deleted.",
-      403,
-    );
-  const names = members(metadata);
-  if (metadata.collaborators !== undefined && !names.includes(username))
-    throw new AppError("You no longer have access to this workspace.", 403);
+    .collection<MongoRecord>("workspace_lifecycle")
+    .findOne({ _id: id, deleted: true }, { session, projection: { _id: 1 } });
+  if (receipt) throw accessDenied();
+  const metadata = await workspaceMetadata(client, session, username, id);
   // Legacy workspaces used account links as the membership source. Match native
   // migration semantics without rewriting legacy metadata during reads.
   if (metadata.collaborators === undefined) {
     const links = await accounts
       .collection("user_workspaces")
-      .find({ workspace_ids: id }, { session })
+      .find({ workspace_ids: id }, { session, projection: { username: 1 } })
       .toArray();
     metadata.collaborators = [
       ...new Set(
@@ -102,11 +123,12 @@ export async function authorize(
   }
   return metadata;
 }
-export async function readRecords(
+async function readRecords(
   client: MongoClient,
   session: ClientSession,
   id: string,
   metadata: Document,
+  pictureContents: "full" | "metadata",
 ): Promise<Records> {
   const db = client.db(id);
   // MongoDB does not support parallel operations on a transaction's session.
@@ -117,7 +139,16 @@ export async function readRecords(
   const issues = await db.collection("issues").find({}, { session }).toArray();
   const pictures = await db
     .collection("pictures")
-    .find({}, { session })
+    .find(
+      {},
+      {
+        session,
+        projection:
+          pictureContents === "metadata"
+            ? { id: 1, issue_id: 1, width: 1, height: 1 }
+            : undefined,
+      },
+    )
     .toArray();
   return { metadata, projects, issues, pictures };
 }
@@ -127,7 +158,14 @@ export async function listWorkspaces(
   return transaction(async (client, session) => {
     const link = await accountDb(client)
       .collection("user_workspaces")
-      .findOne({ username }, { session });
+      .findOne(
+        { username },
+        {
+          session,
+          collation: { locale: "simple" },
+          projection: { workspace_ids: 1 },
+        },
+      );
     const ids = link?.workspace_ids ?? [];
     if (
       !Array.isArray(ids) ||
@@ -137,10 +175,21 @@ export async function listWorkspaces(
         "Invalid workspace membership data. Nothing was changed.",
         422,
       );
+    const uniqueIds = [...new Set<string>(ids)];
+    if (!uniqueIds.length) return [];
+    const receipts = await accountDb(client)
+      .collection<MongoRecord>("workspace_lifecycle")
+      .find(
+        { _id: { $in: uniqueIds }, deleted: true },
+        { session, projection: { _id: 1 } },
+      )
+      .toArray();
+    const deleted = new Set(receipts.map((r) => r._id));
     const result = [];
-    for (const id of [...new Set<string>(ids)]) {
+    for (const id of uniqueIds) {
+      if (deleted.has(id)) continue;
       try {
-        const m = await authorize(client, session, username, id);
+        const m = await workspaceMetadata(client, session, username, id, true);
         result.push({ id, name: m.name });
       } catch (error) {
         if (!(error instanceof AppError && error.status === 403)) throw error;
@@ -149,18 +198,42 @@ export async function listWorkspaces(
     return result;
   });
 }
-export function loadWorkspace(username: string, id: string) {
-  return transaction(async (client, session) =>
-    restore(
+type WorkspaceLoadOptions = {
+  current?: string | null;
+  verifyPictures?: boolean;
+};
+export function loadWorkspace(
+  username: string,
+  id: string,
+): Promise<WorkspaceSnapshot>;
+export function loadWorkspace(
+  username: string,
+  id: string,
+  options: WorkspaceLoadOptions,
+): Promise<WorkspaceSnapshot | undefined>;
+export function loadWorkspace(
+  username: string,
+  id: string,
+  { current, verifyPictures }: WorkspaceLoadOptions = {},
+) {
+  return transaction(async (client, session) => {
+    const metadata = await authorize(client, session, username, id);
+    // Native membership changes can leave the content revision intact.
+    const loadVersion =
+      typeof metadata.revision === "string"
+        ? createHash("sha256").update(BSON.serialize(metadata)).digest("hex")
+        : null;
+    if (!verifyPictures && loadVersion && loadVersion === current) return;
+    const pictureContents = verifyPictures ? "full" : "metadata";
+    const records = await readRecords(
+      client,
+      session,
       id,
-      await readRecords(
-        client,
-        session,
-        id,
-        await authorize(client, session, username, id),
-      ),
-    ),
-  );
+      metadata,
+      pictureContents,
+    );
+    return { ...restore(id, records, pictureContents), loadVersion };
+  });
 }
 export async function createWorkspace(
   username: string,
@@ -255,7 +328,7 @@ export function commitWorkspace(
   return transaction(async (client, session) => {
     const metadata = await authorize(client, session, username, id),
       db = client.db(id);
-    const source = await readRecords(client, session, id, metadata);
+    const source = await readRecords(client, session, id, metadata, "full");
     restore(id, source); // Refuse every mutation if any saved record is malformed.
     const receiptId = `${username}:${requestId}`;
     const receipts = db.collection<MongoRecord>("web_mutations");
@@ -367,13 +440,16 @@ export function loadPicture(
       key = `${issueId}:${pictureId}`;
     const issue = await db
       .collection<MongoRecord>("issues")
-      .findOne({ _id: issueId, picture_ids: key }, { session });
+      .findOne(
+        { _id: issueId, picture_ids: key },
+        { session, projection: { _id: 1 } },
+      );
     const picture =
       issue &&
       (await db
         .collection<MongoRecord>("pictures")
         .findOne({ _id: key, issue_id: issueId }, { session }));
     if (!picture) throw new AppError("Picture not found.", 404);
-    return Buffer.from(picture.png_base64, "base64");
+    return decodePicture(picture);
   });
 }

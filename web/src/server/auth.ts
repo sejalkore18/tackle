@@ -13,18 +13,18 @@ let indexes: Promise<unknown> | undefined;
 async function accounts() {
   const db = (await database()).db("tackle_users");
   indexes ??= (async () => {
-    await db
-      .collection("web_sessions")
-      .createIndex({ expires_at: 1 }, { expireAfterSeconds: 0 });
-    await db
-      .collection("web_login_limits")
-      .createIndex({ expires_at: 1 }, { expireAfterSeconds: 0 });
-    await db
-      .collection("user_auth")
-      .createIndex({ username: 1 }, { unique: true });
-    await db
-      .collection("user_workspaces")
-      .createIndex({ username: 1 }, { unique: true });
+    await Promise.all([
+      db
+        .collection("web_sessions")
+        .createIndex({ expires_at: 1 }, { expireAfterSeconds: 0 }),
+      db
+        .collection("web_login_limits")
+        .createIndex({ expires_at: 1 }, { expireAfterSeconds: 0 }),
+      db.collection("user_auth").createIndex({ username: 1 }, { unique: true }),
+      db
+        .collection("user_workspaces")
+        .createIndex({ username: 1 }, { unique: true }),
+    ]);
   })().catch((error) => {
     indexes = undefined;
     throw error;

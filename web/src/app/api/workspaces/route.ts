@@ -6,9 +6,15 @@ import { body, checkOrigin, handle, json } from "../../../server/http";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export async function GET(request: NextRequest) {
-  return handle(async () =>
-    json(await listWorkspaces(await sessionUser(request))),
-  );
+  return handle(async () => {
+    const username = await sessionUser(request);
+    const workspaces = await listWorkspaces(username);
+    return json(
+      request.nextUrl.searchParams.get("session") === "1"
+        ? { username, workspaces }
+        : workspaces,
+    );
+  });
 }
 export async function POST(request: NextRequest) {
   return handle(async () => {

@@ -37,8 +37,28 @@ async function openFixtureWorkspace(page: Page, baseURL: string) {
 }
 test("native-style views and themes fit desktop and mobile widths", async ({
   page,
+  baseURL,
 }, info) => {
-  await signIn(page);
+  const requests: string[] = [];
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if (request.method() === "GET" && url.pathname.startsWith("/api/"))
+      requests.push(url.pathname + url.search);
+  });
+  await openFixtureWorkspace(page, baseURL!);
+  const workspacePath = "/api/workspaces/0123456789abcdef01234567";
+  expect(requests).toEqual(["/api/workspaces?session=1", workspacePath]);
+
+  const refreshed = page.waitForResponse(
+    (response) => new URL(response.url()).pathname === workspacePath,
+  );
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  const response = await refreshed;
+  expect(response.status()).toBe(204);
+  expect(response.headers()["cache-control"]).toContain("no-store");
+  await expect(
+    page.getByRole("button", { name: /Explore keyboard-first/ }),
+  ).toBeVisible();
   await expect(page.locator("html")).toHaveJSProperty(
     "scrollWidth",
     await page.locator("html").evaluate((el) => el.clientWidth),
@@ -387,6 +407,10 @@ test("workspace screens keep navigation and content readable", async ({
   baseURL,
 }, info) => {
   const phone = info.project.name === "iphone";
+  if (phone)
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, "standalone", { value: true });
+    });
   await page.setViewportSize(
     phone ? { width: 320, height: 700 } : { width: 1440, height: 900 },
   );
@@ -464,12 +488,14 @@ test("workspace screens keep navigation and content readable", async ({
   await page.screenshot({
     path: `test-results/${info.project.name}-refreshed-settings.png`,
   });
-  await page.getByRole("button", { name: "Install", exact: true }).click();
+  await page.getByRole("button", { name: "Home Screen", exact: true }).click();
   await expect(
-    page.getByRole("heading", { name: "Install on iPhone" }),
+    page.getByRole("heading", { name: "Home Screen", exact: true }),
   ).toBeFocused();
   await expect(
-    page.getByText("Open Tackle in Safari.", { exact: true }),
+    page.getByText(
+      phone ? "Running as an installed app." : "Open Tackle in Safari and tap",
+    ),
   ).toBeInViewport();
 });
 
@@ -851,7 +877,7 @@ test("revision conflicts keep the draft until the user reviews the current versi
   await expect(page.getByRole("dialog")).not.toBeVisible();
 });
 
-test("PWA caches only public assets and serves an offline landing page", async ({
+test("PWA recovers after reconnecting and waits for drafts before updating", async ({
   page,
   context,
 }) => {
@@ -860,6 +886,10 @@ test("PWA caches only public assets and serves an offline landing page", async (
     await page.request.get("/manifest.webmanifest")
   ).json();
   expect(manifest.display).toBe("standalone");
+  await expect(page.locator('link[rel="apple-touch-icon"]')).toHaveAttribute(
+    "href",
+    "/icons/apple-touch-icon.png",
+  );
   expect(
     manifest.icons.some((i: { purpose: string }) => i.purpose === "maskable"),
   ).toBeTruthy();
@@ -882,13 +912,38 @@ test("PWA caches only public assets and serves an offline landing page", async (
   });
   expect(cached).toContain("/offline.html");
   expect(cached.some((url) => url.startsWith("/api/"))).toBeFalsy();
+  const worker = await page.request.get("/sw.js");
+  expect(worker.headers()["cache-control"]).toContain("no-cache");
+  expect(await worker.text()).toMatch(/^const BUILD_ID = "[a-f0-9-]+";/);
   await context.setOffline(true);
   await page.reload();
   await expect(
     page.getByRole("heading", { name: "You’re offline" }),
   ).toBeVisible();
+  await expect(page.getByRole("link", { name: "Try again" })).toBeVisible();
   await context.setOffline(false);
-  await page.getByRole("link", { name: "Try again" }).click();
+  await expect(
+    page.getByRole("button", { name: /Explore keyboard-first/ }),
+  ).toBeVisible();
+
+  await page.getByRole("button", { name: /Explore keyboard-first/ }).click();
+  const draft = page.getByLabel("Description", { exact: true });
+  await draft.fill("Draft while the PWA update waits");
+  // Registering a new script URL exercises the real waiting worker lifecycle.
+  await page.evaluate(async () => {
+    await navigator.serviceWorker.register("/sw.js?update-test", {
+      updateViaCache: "none",
+    });
+  });
+  await expect(page.getByText("An update is ready")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Update now" })).toHaveCount(0);
+  await expect(draft).toHaveValue("Draft while the PWA update waits");
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  const reloaded = page.waitForEvent("framenavigated", {
+    predicate: (frame) => frame === page.mainFrame(),
+  });
+  await page.getByRole("button", { name: "Update now" }).click();
+  await reloaded;
   await expect(
     page.getByRole("button", { name: /Explore keyboard-first/ }),
   ).toBeVisible();
@@ -908,12 +963,12 @@ test.describe("saved-data failure", () => {
     await page.route("**/api/workspaces/0123456789abcdef01234567", (route) =>
       route.request().method() === "POST"
         ? route.fulfill({
-            status: 422,
-            contentType: "application/json",
-            body: JSON.stringify({
-              error: diagnostic,
-            }),
-          })
+          status: 422,
+          contentType: "application/json",
+          body: JSON.stringify({
+            error: diagnostic,
+          }),
+        })
         : route.continue(),
     );
     await page.getByRole("button", { name: "Save", exact: true }).click();

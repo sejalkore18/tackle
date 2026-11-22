@@ -1,11 +1,12 @@
 // Only public static resources are cached. Authenticated documents, API results,
 // pictures, and workspace data never enter Cache Storage.
-const CACHE = "tackle-public-v1";
+const CACHE = `tackle-public-${BUILD_ID}`;
 const PUBLIC = [
   "/offline.html",
   "/Tackle-mark.svg",
   "/icons/icon-192.png",
   "/icons/icon-512.png",
+  "/icons/maskable-512.png",
   "/icons/apple-touch-icon.png",
 ];
 self.addEventListener("install", (event) =>
@@ -38,7 +39,10 @@ self.addEventListener("fetch", (event) => {
     return;
   if (event.request.mode === "navigate") {
     event.respondWith(
-      fetch(event.request).catch(() => caches.match("/offline.html")),
+      fetch(event.request).catch(async () => {
+        const cache = await caches.open(CACHE);
+        return (await cache.match("/offline.html")) ?? Response.error();
+      }),
     );
   } else if (
     PUBLIC.includes(url.pathname) ||
@@ -46,19 +50,17 @@ self.addEventListener("fetch", (event) => {
     url.pathname.startsWith("/fonts/")
   ) {
     event.respondWith(
-      caches.match(event.request).then(
-        (cached) =>
-          cached ||
-          fetch(event.request).then((response) => {
-            if (response.ok && response.type === "basic") {
-              const copy = response.clone();
-              void caches
-                .open(CACHE)
-                .then((cache) => cache.put(event.request, copy));
-            }
-            return response;
-          }),
-      ),
+      (async () => {
+        const cache = await caches.open(CACHE).catch(() => undefined);
+        const cached = await cache?.match(event.request).catch(() => undefined);
+        if (cached) return cached;
+        const response = await fetch(event.request);
+        if (cache && response.ok && response.type === "basic")
+          event.waitUntil(
+            cache.put(event.request, response.clone()).catch(() => {}),
+          );
+        return response;
+      })(),
     );
   }
 });

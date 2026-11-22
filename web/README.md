@@ -54,6 +54,10 @@ configuration files. Development uses exactly the URI you explicitly set.
 - Native metadata, IDs, issue numbers, saved order, unknown dates, Markdown, and
   existing pictures are preserved. Formats 1–5 load; editing richer issue details
   deliberately upgrades the format to 5, which native supports.
+- Opening a workspace reads picture metadata. Picture bytes are loaded and
+  validated when the issue editor requests them. Background refresh reuses the
+  open workspace when its version and membership metadata are unchanged. The
+  Reload data button runs full validation.
 - Transactions validate records, membership, and revision before saving. Invalid
   or unsupported data blocks writes. Native permanent-deletion receipts fence
   writes so stale clients cannot recreate deleted workspaces.
@@ -72,8 +76,10 @@ to dragging.
 
 The service worker caches **public assets only**. API results, authenticated
 pictures, and workspace records never enter Cache Storage. An offline reload
-shows a reconnect page. An already-open workspace remains in memory and can be
-edited, but saving requires a connection. There is no offline mutation replay.
+shows a reconnect page that retries when the connection returns or when the app
+returns to the foreground with a connection. An already-open workspace remains
+in memory and can be edited, but saving requires a connection. There is no offline
+mutation replay.
 
 Issue drafts are saved to browser local storage by account/workspace/issue, with
 one new-issue draft per workspace. Reopen that editor after reconnecting/signing
@@ -81,7 +87,9 @@ in to recover it. Save or Cancel removes the recovery copy. Logout clears visibl
 state while retaining account-scoped drafts. Malformed copies are preserved.
 Storage failures appear in the editor; keep it open or copy the draft. Private
 browsing, site-data clearing, or browser eviction can remove browser storage.
-PWA updates wait for an explicit action while no editor is open.
+Each production build has its own service worker version. The app checks for
+updates on reconnect and when it returns to the foreground. Apply an update
+with **Update now** after closing open editors.
 
 Desktop shortcuts: N/Command-N for new issue, Command-F for search, Command-comma
 for Settings, Command-1/2 for Board/List, Command-Return to save, and Escape to
@@ -99,9 +107,11 @@ cancel a dialog. Control also works for modifier shortcuts.
 3. Deploy and verify sign-in, workspace load, issue save/reload, and access
    isolation. No dedicated backend host or local filesystem persistence is needed.
    Prefer an isolated database for preview deployments.
-4. On iPhone 15, open the URL in Safari, tap **Share → Add to Home Screen**, and
-   launch from the icon. The manifest uses standalone display and bundled icons,
-   including an opaque maskable icon and Apple touch icon.
+4. On iPhone, open the HTTPS URL in Safari and tap **Share → Add to Home Screen**.
+   Turn on **Open as Web App** if shown, tap **Add**, and launch Tackle from its
+   Home Screen icon. Installation steps are available before sign-in and in
+   **Settings → Home Screen**. Sign in if prompted. Drafts are stored in the
+   browser or installed app where you edit them.
 
 ## Verify
 

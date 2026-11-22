@@ -11,7 +11,7 @@
     "build": "next build --webpack",
     "start": "next start --hostname 127.0.0.1",
     "typecheck": "tsc --noEmit",
-    "format:check": "prettier --check src test scripts *.ts *.mjs *.json public/sw.js public/offline.html",
+    "format:check": "prettier --check src test scripts *.ts *.mjs *.json public/offline.html",
     "test": "tsx --test test/*.test.ts",
     "test:e2e": "playwright test",
     "icons": "node scripts/generate-icons.mjs && python3 ../scripts/optimize-icons.py public/icons/icon-192.png public/icons/icon-512.png public/icons/maskable-512.png public/icons/apple-touch-icon.png"

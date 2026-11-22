@@ -16,6 +16,7 @@ import {
   type ProjectInput,
   type Status,
   type Workspace,
+  type WorkspaceSnapshot,
   type WorkspaceSummary,
 } from "../lib/model";
 import { AuthForm } from "./auth-form";
@@ -34,8 +35,11 @@ const sidebarPreference = "tackle:sidebar-collapsed";
 export function TackleApp() {
   const [username, setUsername] = useState<string | null>(null),
     [loading, setLoading] = useState(true);
+  const [sessionCheck, setSessionCheck] = useState(0);
   const [workspaces, setWorkspaces] = useState<WorkspaceSummary[]>([]),
-    [workspace, setWorkspace] = useState<Workspace | null>(null);
+    [workspace, setWorkspace] = useState<
+      (Workspace & { loadVersion?: string | null }) | null
+    >(null);
   const [page, setPage] = useState<Page>("all"),
     [view, setView] = useState<"board" | "list">("board"),
     [theme, setTheme] = useState("dark");
@@ -109,6 +113,7 @@ export function TackleApp() {
     setUsername(null);
     setWorkspace(null);
     setWorkspaces([]);
+    setReadOnly(false);
     setEditor(null);
     setProjectEditor(undefined);
     setWorkspaceEditor(false);
@@ -127,21 +132,29 @@ export function TackleApp() {
     } catch {
       /* Use the default layout and appearance when storage is unavailable. */
     }
-    void api<{ username: string }>("/auth")
-      .then((user) => setUsername(user.username))
-      .catch((e) => {
-        setLoading(false);
-        if (!(e instanceof RequestError && e.status === 401))
-          setError(e.message);
-      });
   }, []);
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
   }, [theme]);
   const load = useCallback(
-    async (id: string) => {
+    async (
+      id: string,
+      {
+        current,
+        verifyPictures,
+      }: {
+        current?: string | null;
+        verifyPictures?: boolean;
+      } = {},
+    ) => {
       try {
-        const w = await api<Workspace>(`/workspaces/${id}`);
+        const w = await api<WorkspaceSnapshot | undefined>(
+          `/workspaces/${id}${verifyPictures ? "?verifyPictures=1" : ""}`,
+          current
+            ? { headers: { "x-tackle-workspace-version": current } }
+            : undefined,
+        );
+        if (!w) return;
         setWorkspace(w);
         setReadOnly(false);
         setError("");
@@ -166,13 +179,16 @@ export function TackleApp() {
     [clearAccount, username],
   );
   useEffect(() => {
-    if (!username) return;
     let active = true;
     setLoading(true);
     void (async () => {
       try {
-        const list = await api<WorkspaceSummary[]>("/workspaces");
+        const { username, workspaces: list } = await api<{
+          username: string;
+          workspaces: WorkspaceSummary[];
+        }>("/workspaces?session=1");
         if (!active) return;
+        setUsername(username);
         try {
           purgeUnavailableDrafts(
             username,
@@ -192,11 +208,10 @@ export function TackleApp() {
         }
         const selected = list.find((w) => w.id === preferred) ?? list[0];
         if (selected) {
-          const w = await api<Workspace>(`/workspaces/${selected.id}`);
+          const w = await api<WorkspaceSnapshot>(`/workspaces/${selected.id}`);
           if (active) {
             setWorkspace(w);
             setReadOnly(false);
-            setError("");
           }
         } else {
           setWorkspace(null);
@@ -204,8 +219,12 @@ export function TackleApp() {
         }
       } catch (e) {
         if (active) {
-          setError((e as Error).message);
           if (e instanceof RequestError && e.status === 401) clearAccount();
+          else {
+            setError((e as Error).message);
+            if (e instanceof RequestError && e.status === 422)
+              setReadOnly(true);
+          }
         }
       } finally {
         if (active) setLoading(false);
@@ -214,46 +233,57 @@ export function TackleApp() {
     return () => {
       active = false;
     };
-  }, [username, clearAccount]);
-  const refresh = useCallback(async () => {
-    if (locked.current || isEditing || !username) return;
-    locked.current = true;
-    setBusy(true);
-    try {
-      const list = await api<WorkspaceSummary[]>("/workspaces");
-      setWorkspaces(list);
+  }, [sessionCheck, clearAccount]);
+  const refresh = useCallback(
+    async (automatic = false) => {
+      if (locked.current || isEditing || loading || !username) return;
+      const verifyPictures = !automatic || readOnly;
+      locked.current = true;
+      setBusy(true);
       try {
-        purgeUnavailableDrafts(
-          username,
-          list.map((w) => w.id),
-        );
-      } catch {
-        setError(
-          "Could not remove drafts for unavailable workspaces from this device.",
-        );
+        const list = await api<WorkspaceSummary[]>("/workspaces");
+        setWorkspaces(list);
+        try {
+          purgeUnavailableDrafts(
+            username,
+            list.map((w) => w.id),
+          );
+        } catch {
+          setError(
+            "Could not remove drafts for unavailable workspaces from this device.",
+          );
+        }
+        if (workspace && list.some((w) => w.id === workspace.id))
+          await load(workspace.id, {
+            current: automatic ? workspace.loadVersion : null,
+            verifyPictures,
+          });
+        else {
+          setWorkspace(null);
+          if (list[0]) await load(list[0].id, { verifyPictures });
+        }
+      } catch (e) {
+        if (e instanceof RequestError && e.status === 401) clearAccount();
+        else setError((e as Error).message);
+      } finally {
+        locked.current = false;
+        setBusy(false);
       }
-      if (workspace && list.some((w) => w.id === workspace.id))
-        await load(workspace.id);
-      else {
-        setWorkspace(null);
-        if (list[0]) await load(list[0].id);
-      }
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      locked.current = false;
-      setBusy(false);
-    }
-  }, [isEditing, username, workspace, load]);
+    },
+    [isEditing, loading, username, workspace, load, readOnly, clearAccount],
+  );
   useEffect(() => {
     const focus = () => {
-      if (navigator.onLine) void refresh();
+      if (navigator.onLine && document.visibilityState === "visible")
+        void refresh(true);
     };
     window.addEventListener("focus", focus);
     window.addEventListener("online", focus);
+    document.addEventListener("visibilitychange", focus);
     return () => {
       window.removeEventListener("focus", focus);
       window.removeEventListener("online", focus);
+      document.removeEventListener("visibilitychange", focus);
     };
   }, [refresh]);
   const navigate = (next: string) => {
@@ -361,7 +391,8 @@ export function TackleApp() {
     }
   };
   const selectWorkspace = async (id: string) => {
-    if (busy || workspace?.id === id) return;
+    if (locked.current || workspace?.id === id) return;
+    locked.current = true;
     setBusy(true);
     setWorkspace(null);
     navigate("all");
@@ -371,6 +402,7 @@ export function TackleApp() {
     } catch (e) {
       setError((e as Error).message);
     } finally {
+      locked.current = false;
       setBusy(false);
     }
   };
@@ -407,10 +439,10 @@ export function TackleApp() {
     return (
       <AuthForm
         appError={error}
-        onSignedIn={(name) => {
+        onSignedIn={() => {
           setError("");
           setLoading(true);
-          setUsername(name);
+          setSessionCheck((check) => check + 1);
         }}
       />
     );
@@ -684,7 +716,7 @@ export function TackleApp() {
             </button>
           </div>
         </header>
-        <Pwa editing={isEditing} />
+        <Pwa editing={isEditing || busy} />
         {error && (
           <Notice
             tone="error"
