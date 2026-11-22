@@ -917,7 +917,17 @@ test("PWA recovers after reconnecting and waits for drafts before updating", asy
   const worker = await page.request.get("/sw.js");
   expect(worker.headers()["cache-control"]).toContain("no-cache");
   expect(await worker.text()).toMatch(/^const BUILD_ID = "[a-f0-9-]+";/);
+  const toolbar = page.locator(".toolbar");
+  const beforeOffline = await toolbar.boundingBox();
+  expect(beforeOffline).not.toBeNull();
   await context.setOffline(true);
+  const toasts = page.locator(".toast-viewport");
+  await expect(
+    toasts.getByText("You’re offline", { exact: true }),
+  ).toBeVisible();
+  await expect(toasts).toHaveCSS("position", "fixed");
+  await expect(toasts).toBeInViewport();
+  expect(await toolbar.boundingBox()).toEqual(beforeOffline);
   await page.reload();
   await expect(
     page.getByRole("heading", { name: "You’re offline" }),
@@ -937,7 +947,7 @@ test("PWA recovers after reconnecting and waits for drafts before updating", asy
       updateViaCache: "none",
     });
   });
-  await expect(page.getByText("An update is ready")).toBeVisible();
+  await expect(toasts.getByText("An update is ready")).toBeVisible();
   await expect(page.getByRole("button", { name: "Update now" })).toHaveCount(0);
   await expect(draft).toHaveValue("Draft while the PWA update waits");
   await page.getByRole("button", { name: "Cancel", exact: true }).click();
@@ -988,6 +998,15 @@ test.describe("saved-data failure", () => {
     await expect(page.getByLabel("Description", { exact: true })).toHaveValue(
       "Preserved while read-only",
     );
+    await page.getByRole("button", { name: "Cancel", exact: true }).click();
+    const toast = page.locator(".toast-viewport").getByRole("alert");
+    await expect(toast).toContainText("Saved data needs attention");
+    await expect(toast).toBeInViewport();
+    await expect(
+      toast.getByRole("button", { name: "Dismiss notice" }),
+    ).toHaveCount(0);
+    await toast.getByText("Details", { exact: true }).click();
+    await expect(toast.getByText(diagnostic, { exact: false })).toBeVisible();
   });
 });
 

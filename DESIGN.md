@@ -224,7 +224,9 @@ surface, and a 1-point border. Error borders mix `BORDER` with `danger` at 22%;
 concurrent-edit notices use `high` amber with a 3.5% tint in `CARD`. Titles use
 12-point semibold `TEXT`; guidance uses 11.5-point `MUTED`. Compact inline
 validation omits a redundant title and keeps the actionable message beside the
-form. Banners sit below the page header with 20-point horizontal clearance.
+form. App-wide toasts stack in the bottom-right corner with a 20-point inset,
+8-point spacing, and a maximum width of 400 points. They overlay the current page
+without moving its content and sit below open dialogs.
 
 Long messages and diagnostic codes belong in a Details popup, with the existing
 dropdown surface, a scroll area capped at 35% of the viewport (100–260 points),
@@ -534,7 +536,7 @@ Launch and focus regain queue a background account refresh; the header reload
 action uses the same flow. Preserve pending local data, drafts, and valid navigation.
 Wait for dialogs, drags, menus, uploads, membership requests, and deletion checks
 before starting; keep cached data and visible feedback when refreshing fails.
-Retry sync in a reload error banner queues a full account reload. Keep the error
+Retry sync in a reload error toast queues a full account reload. Keep the error
 visible until reload finishes, and resume pending uploads after a successful reload.
 Explicit sign-in also refreshes remote data. Logout must durably clear the marker before
 closing the account; a clear failure remains visible and leaves the account open.
@@ -608,8 +610,10 @@ save.
 
 Use the shared error notice close to the affected dialog/control and keep the draft
 open so the user can correct it. Reserve room for notices in small dialogs; bound
-long diagnostics in Details so Save/Cancel and destructive confirmations stay visible. Storage errors belong in the app-level error
-surface and must not imply that a failed change was saved. Clipboard feedback is
+long diagnostics in Details so Save/Cancel and destructive confirmations stay visible. Storage errors belong in an app-wide toast and must not imply that a
+failed change was saved. Errors and toasts with recovery actions stay visible
+until resolved or dismissed. Native success confirmations can be dismissed and
+expire after eight seconds. Clipboard feedback is
 local to the triggering control; the agent-prompt copy confirmation lasts 3 seconds.
 
 Workspace/project deletion includes an impact description, typed-name confirmation,
@@ -767,8 +771,11 @@ branding, semantic colors, surface treatments, and draft/Save/Cancel hierarchy.
 Its CSS variables map to `Palette` roles; Dark and Light retain their existing
 blue-black appearance. Keep mobile adaptations within this visual language.
 Align the sidebar brand with its left-aligned workspace and navigation content.
-Web errors, connectivity warnings, and update messages use the same bounded notice
-treatment as native feedback. Keep full long diagnostics in Details, and keep
+Global web errors, connectivity warnings, and update messages use the same
+bottom-corner toast treatment as native feedback. On phones, use 12-pixel
+insets with room for device safe areas. Offline and update toasts follow their
+underlying conditions so reconnect and update actions stay available. Keep full
+long diagnostics in Details, and keep
 modal headers and Save/Cancel actions visible while the body scrolls.
 
 The desktop issue toolbar keeps the view switch, label tabs, dropdowns, and

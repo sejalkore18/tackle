@@ -40,7 +40,7 @@ fn fixture(name: &str) -> (Tackle, egui::Context, std::path::PathBuf) {
         board_state: board::State::default(),
         picture_editor: description_images::Editor::default(),
         issue_editor: issue_editor::State::default(),
-        settings_message: String::new(),
+        confirmation: None,
         collaborators: collaborators::Form::default(),
         workspace_deletion: workspace_deletion::Service::default(),
         splash_until: None,
@@ -5118,7 +5118,7 @@ fn project_drafts_merge_independent_fields_and_reject_conflicting_fields() {
 }
 
 #[test]
-fn conflict_banner_requires_explicit_retry_and_preserves_local_choices() {
+fn conflict_toast_requires_explicit_retry_and_preserves_local_choices() {
     let (mut app, ctx, dir) = fixture("conflict_banner_retry");
     app.auth.username = Some("alice".into());
     app.workspace_accounts
@@ -5155,6 +5155,54 @@ fn conflict_banner_requires_explicit_retry_and_preserves_local_choices() {
         app.repo.load().unwrap().unwrap().issues[0],
         app.state.issues[0]
     );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn global_toasts_leave_the_toolbar_in_place_and_only_confirmations_expire() {
+    let (mut app, ctx, dir) = fixture("global_toasts");
+    let render_at = |app: &mut Tackle, time| {
+        for _ in 0..4 {
+            let _ = ctx.run(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        Vec2::new(1000.0, 600.0),
+                    )),
+                    time: Some(time),
+                    ..Default::default()
+                },
+                |ctx| app.render(ctx),
+            );
+        }
+    };
+    render_at(&mut app, 0.0);
+    let toolbar = ctx.read_response(Id::new("toolbar_bounds")).unwrap().rect;
+    app.confirm("Project deleted. A local backup was saved.");
+    app.error = "Could not save the appearance preference.".into();
+    render_at(&mut app, 1.0);
+    let error = ctx.read_response(Id::new("workspace_error")).unwrap().rect;
+    let confirmation = ctx
+        .read_response(Id::new("workspace_confirmation"))
+        .unwrap()
+        .rect;
+    assert!((ctx.content_rect().right() - error.right() - 20.0).abs() < 1.0);
+    assert!((ctx.content_rect().bottom() - error.bottom() - 20.0).abs() < 1.0);
+    assert!(confirmation.bottom() < error.top());
+    assert_eq!(
+        ctx.read_response(Id::new("toolbar_bounds")).unwrap().rect,
+        toolbar
+    );
+
+    render_at(&mut app, 10.0);
+    assert!(app.confirmation.is_none());
+    assert!(
+        ctx.read_response(Id::new("workspace_confirmation"))
+            .is_none()
+    );
+    assert!(ctx.read_response(Id::new("workspace_error")).is_some());
+    click_control(&mut app, &ctx, Id::new("dismiss_workspace_error"));
+    assert!(app.error.is_empty());
     std::fs::remove_dir_all(dir).unwrap();
 }
 

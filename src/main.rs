@@ -153,7 +153,7 @@ struct Tackle {
     board_state: board::State,
     picture_editor: description_images::Editor,
     issue_editor: issue_editor::State,
-    settings_message: String,
+    confirmation: Option<feedback::Confirmation>,
     collaborators: collaborators::Form,
     workspace_deletion: workspace_deletion::Service,
     splash_until: Option<std::time::Instant>,
@@ -254,7 +254,7 @@ impl Tackle {
             board_state: board::State::default(),
             picture_editor: description_images::Editor::new(&cc.egui_ctx),
             issue_editor: issue_editor::State::default(),
-            settings_message: String::new(),
+            confirmation: None,
             collaborators: collaborators::Form::default(),
             workspace_deletion: workspace_deletion::Service::default(),
             splash_until: if cfg!(feature = "snapshots") {
@@ -944,7 +944,9 @@ impl Tackle {
             );
             self.view = view;
         }
-        self.settings_message = format!("Deleted project “{name}”. A local backup was saved.");
+        self.confirm(format!(
+            "Deleted project “{name}”. A local backup was saved."
+        ));
         Ok(())
     }
     #[cfg(any(not(feature = "snapshots"), test))]
@@ -993,7 +995,7 @@ impl Tackle {
         self.board_state = board::State::default();
         self.picture_editor.reset();
         self.error.clear();
-        self.settings_message.clear();
+        self.confirmation = None;
         self.collaborators = collaborators::Form::default();
         self.sign_in = sign_in::Draft::default();
         self.view = if self.teamspace == 0 {
@@ -1044,7 +1046,7 @@ impl Tackle {
         self.dialog_return_focus = None;
         self.focus_dialog = false;
         self.focus_search = false;
-        self.settings_message.clear();
+        self.confirmation = None;
         self.collaborators = collaborators::Form::default();
         self.picture_editor.reset();
         self.board_state.cancel();
@@ -1069,7 +1071,6 @@ impl Tackle {
     }
     fn settings(&mut self, ui: &mut egui::Ui) {
         let header_action = settings::header(ui);
-        self.error_banner(ui);
         self.prepare_collaborators(self.teamspace, ui.ctx());
         let workspace_id = self
             .auth
@@ -1090,7 +1091,6 @@ impl Tackle {
             &self.state,
             self.teamspace,
             !self.storage_blocked,
-            &self.settings_message,
             &mut self.collaborators,
             storage_control,
         )
@@ -1360,7 +1360,6 @@ impl Tackle {
                                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                     if settings::button(ui, self.view == View::Settings) {
                                         self.view = View::Settings;
-                                        self.settings_message.clear();
                                     }
                                 });
                             });
@@ -2200,7 +2199,7 @@ impl Tackle {
                 Ok(workspace_deletion::Event::Deleted(request)) => {
                     match self.reload_after_workspace_deletion(ctx) {
                         Ok(()) => {
-                            self.settings_message = if self
+                            let message = if self
                                 .state
                                 .teamspaces
                                 .iter()
@@ -2215,7 +2214,8 @@ impl Tackle {
                                     "Permanently deleted “{}”. No backup was created.",
                                     request.name
                                 )
-                            }
+                            };
+                            self.confirm(message);
                         }
                         Err(error) => {
                             self.storage_blocked = true;
@@ -2300,7 +2300,6 @@ impl Tackle {
             }
             if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Comma)) {
                 self.view = View::Settings;
-                self.settings_message.clear();
             }
             if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::F)) {
                 if matches!(self.view, View::Settings | View::Projects) {
@@ -2385,7 +2384,6 @@ impl Tackle {
                 ui.spacing_mut().item_spacing.y = 0.0;
                 if self.view == View::SignIn {
                     sign_in::header(ui);
-                    self.error_banner(ui);
                     if let Some(result) = self.auth.poll() {
                         match result {
                             Ok(loaded) => {
@@ -2413,7 +2411,6 @@ impl Tackle {
                     return;
                 }
                 self.header(ui);
-                self.error_banner(ui);
                 if self.view == View::Projects {
                     Frame::new()
                         .inner_margin(Margin::symmetric(24, 28))
@@ -2482,6 +2479,7 @@ impl Tackle {
                     }
                 }
             });
+        self.show_toasts(ctx, !data_busy);
         self.dialogs(ctx);
         if !data_busy
             && let Some(error) = self.workspace_accounts.update(

@@ -33,7 +33,7 @@ import { ProjectEditor, WorkspaceEditor } from "./project-editor";
 import { Settings } from "./settings";
 import { Projects } from "./projects";
 import { Pwa } from "./pwa";
-import { Notice } from "./notice";
+import { Notice, ToastViewport } from "./notice";
 
 type Page = "today" | "all" | "projects" | "settings" | string;
 const sidebarPreference = "tackle:sidebar-collapsed";
@@ -814,20 +814,6 @@ export function TackleApp() {
             </button>
           </div>
         </header>
-        <Pwa editing={isEditing || busy} />
-        {error && (
-          <Notice
-            tone="error"
-            title={
-              readOnly
-                ? "Saved data needs attention"
-                : "Something needs attention"
-            }
-            message={`${error}${readOnly ? " Read-only until the saved data is repaired." : ""}`}
-            className="banner-notice"
-            onDismiss={readOnly ? undefined : () => setError("")}
-          />
-        )}
         {page === "settings" ? (
           <Settings
             key={workspace?.id ?? "none"}
@@ -1024,6 +1010,21 @@ export function TackleApp() {
             />
           </>
         )}
+        <ToastViewport>
+          <Pwa editing={isEditing || busy} />
+          {error && (
+            <Notice
+              tone="error"
+              title={
+                readOnly
+                  ? "Saved data needs attention"
+                  : "Something needs attention"
+              }
+              message={`${error}${readOnly ? " Read-only until the saved data is repaired." : ""}`}
+              onDismiss={readOnly ? undefined : () => setError("")}
+            />
+          )}
+        </ToastViewport>
       </main>
       {editor && workspace && (
         <IssueEditor

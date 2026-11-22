@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api, post } from "../lib/client";
 import { Icon } from "./icons";
-import { Notice } from "./notice";
+import { Notice, ToastViewport } from "./notice";
 import { HomeScreenHelp, Pwa } from "./pwa";
 export function AuthForm({
   onSignedIn,
@@ -24,7 +24,6 @@ export function AuthForm({
   }, []);
   return (
     <main className="welcome">
-      <Pwa editing={busy} />
       <div className="welcome-brand">
         <span>
           <img src="/Tackle-mark.svg" alt="" width="24" height="24" />
@@ -40,9 +39,6 @@ export function AuthForm({
             ? "Create an account to start a workspace."
             : "Sign in to access your workspaces."}
         </p>
-        {appError && (
-          <Notice tone="error" title="Could not connect" message={appError} />
-        )}
         <form
           onSubmit={async (e) => {
             e.preventDefault();
@@ -138,6 +134,12 @@ export function AuthForm({
         </button>
       </section>
       <HomeScreenHelp disabled={busy} />
+      <ToastViewport>
+        <Pwa editing={busy} />
+        {appError && (
+          <Notice tone="error" title="Could not connect" message={appError} />
+        )}
+      </ToastViewport>
     </main>
   );
 }

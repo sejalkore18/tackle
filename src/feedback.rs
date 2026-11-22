@@ -1,5 +1,5 @@
-//! Consistent, bounded error notices. Full diagnostics stay available on demand.
-use std::borrow::Cow;
+//! Inline notices and global toasts with full diagnostics available on demand.
+use std::{borrow::Cow, time::Duration};
 
 use eframe::egui::{self, Frame, Id, Margin, RichText, Stroke, Vec2};
 
@@ -10,11 +10,22 @@ enum Details<'a> {
     Conflicts(Vec<&'a str>),
 }
 
+enum Tone {
+    Error,
+    Warning,
+    Success,
+}
+
+pub(super) struct Confirmation {
+    message: String,
+    expires_at: Option<f64>,
+}
+
 struct Notice<'a> {
     title: &'a str,
     body: Cow<'a, str>,
     details: Option<Details<'a>>,
-    caution: bool,
+    tone: Tone,
     compact: bool,
 }
 
@@ -36,7 +47,7 @@ impl<'a> Notice<'a> {
                     "Your draft is safe. Review the latest values in Details, then save again to keep or merge your changes."
                 }),
                 details: Some(Details::Text(details.trim())),
-                caution: true,
+                tone: Tone::Warning,
                 compact: true,
             };
         }
@@ -83,7 +94,7 @@ impl<'a> Notice<'a> {
             title,
             body,
             details: extensive.then_some(Details::Text(original)),
-            caution: false,
+            tone: Tone::Error,
             compact: true,
         }
     }
@@ -96,18 +107,26 @@ impl<'a> Notice<'a> {
         add_actions: impl FnOnce(&mut egui::Ui),
     ) {
         let colors = crate::theme::palette(ui.ctx());
-        let tint = if self.caution {
-            colors.high
-        } else {
-            colors.danger
+        let (tint, fill, icon) = match self.tone {
+            Tone::Error => (
+                colors.danger,
+                design::mix(colors.card, colors.error_bg, 0.16),
+                design::Icon::Alert,
+            ),
+            Tone::Warning => (
+                colors.high,
+                design::mix(colors.card, colors.high, 0.035),
+                design::Icon::Alert,
+            ),
+            Tone::Success => (
+                colors.categories[1],
+                design::mix(colors.card, colors.categories[1], 0.035),
+                design::Icon::Check,
+            ),
         };
         let width = ui.available_width();
         let frame = Frame::new()
-            .fill(if self.caution {
-                design::mix(colors.card, tint, 0.035)
-            } else {
-                design::mix(colors.card, colors.error_bg, 0.16)
-            })
+            .fill(fill)
             .stroke(Stroke::new(1.0_f32, design::mix(colors.border, tint, 0.22)))
             .corner_radius(8)
             .inner_margin(Margin::same(12))
@@ -118,7 +137,7 @@ impl<'a> Notice<'a> {
                     let (rect, _) = ui.allocate_exact_size(Vec2::splat(20.0), egui::Sense::hover());
                     ui.painter()
                         .rect_filled(rect, 5, design::mix(colors.card, tint, 0.10));
-                    design::draw(ui.painter(), rect.shrink(2.0), design::Icon::Alert, tint);
+                    design::draw(ui.painter(), rect.shrink(2.0), icon, tint);
                     ui.vertical(|ui| {
                         ui.set_width(ui.available_width());
                         if !self.compact || self.details.is_some() {
@@ -247,11 +266,59 @@ pub(super) fn error(ui: &mut egui::Ui, id: impl std::hash::Hash, title: &str, me
 }
 
 impl super::Tackle {
-    pub(super) fn error_banner(&mut self, ui: &mut egui::Ui) {
+    pub(super) fn confirm(&mut self, message: impl Into<String>) {
+        self.confirmation = Some(Confirmation {
+            message: message.into(),
+            expires_at: None,
+        });
+    }
+
+    pub(super) fn show_toasts(&mut self, ctx: &egui::Context, enabled: bool) {
+        if let Some(confirmation) = &mut self.confirmation {
+            let now = ctx.input(|input| input.time);
+            let expires_at = *confirmation.expires_at.get_or_insert(now + 8.0);
+            if now >= expires_at {
+                self.confirmation = None;
+            } else {
+                ctx.request_repaint_after(Duration::from_secs_f64(expires_at - now));
+            }
+        }
         let conflicts = self.workspace_accounts.has_conflicts();
-        if self.error.is_empty() && !conflicts {
+        let show_error = !self.error.is_empty() || conflicts;
+        if !show_error && self.confirmation.is_none() {
             return;
         }
+        egui::Area::new(Id::new("global_toasts"))
+            .order(egui::Order::Middle)
+            .anchor(egui::Align2::RIGHT_BOTTOM, Vec2::splat(-20.0))
+            .default_width(400.0)
+            .enabled(enabled)
+            .show(ctx, |ui| {
+                ui.set_width(400.0);
+                ui.spacing_mut().item_spacing.y = 8.0;
+                if let Some(confirmation) = &self.confirmation {
+                    let mut dismiss = false;
+                    Notice {
+                        title: "",
+                        body: Cow::Borrowed(&confirmation.message),
+                        details: None,
+                        tone: Tone::Success,
+                        compact: true,
+                    }
+                    .show(ui, Id::new("workspace_confirmation"), true, |ui| {
+                        dismiss = action(ui, "Dismiss").clicked();
+                    });
+                    if dismiss {
+                        self.confirmation = None;
+                    }
+                }
+                if show_error {
+                    self.error_toast(ui, conflicts);
+                }
+            });
+    }
+
+    fn error_toast(&mut self, ui: &mut egui::Ui, conflicts: bool) {
         let reload_failed = self.error.starts_with(super::account_refresh::ERROR_PREFIX);
         let mut notice = Notice::error("Something needs attention", &self.error);
         if conflicts {
@@ -263,7 +330,7 @@ impl super::Tackle {
                 details: Some(Details::Conflicts(
                     self.workspace_accounts.conflict_fields().collect(),
                 )),
-                caution: true,
+                tone: Tone::Warning,
                 compact: false,
             };
         } else if self.storage_blocked {
@@ -297,8 +364,11 @@ impl super::Tackle {
         let dismissible = !conflicts && !self.storage_blocked;
         let mut retry = false;
         let mut dismiss = false;
-        Frame::new().inner_margin(Margin { left: 20, right: 20, top: 12, bottom: 8 }).show(ui, |ui| {
-            notice.show(ui, Id::new("workspace_error"), retry_available || dismissible, |ui| {
+        notice.show(
+            ui,
+            Id::new("workspace_error"),
+            retry_available || dismissible,
+            |ui| {
                 if retry_available {
                     let (label, hint) = if conflicts {
                         ("Keep local and sync", "Use your local choices for the reviewed conflicts. New remote changes will be checked again.")
@@ -316,8 +386,8 @@ impl super::Tackle {
                     ui.interact(button.rect, Id::new("dismiss_workspace_error"), egui::Sense::hover());
                     dismiss = button.clicked();
                 }
-            });
-        });
+            },
+        );
         if retry && retry_reloads {
             self.account_refresh.request_full();
         } else if retry {

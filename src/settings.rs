@@ -91,7 +91,6 @@ pub fn show(
     state: &Workspace,
     current: u64,
     writable: bool,
-    message: &str,
     collaborators: &mut super::collaborators::Form,
     storage: StorageControl,
 ) -> Option<Action> {
@@ -158,21 +157,6 @@ pub fn show(
                         );
                     });
                     ui.add_space(22.0);
-                    if !message.is_empty() {
-                        Frame::new()
-                            .fill(mix(colors.bg, colors.categories[1], 0.1))
-                            .corner_radius(7)
-                            .inner_margin(12)
-                            .show(ui, |ui| {
-                                ui.set_width(ui.available_width());
-                                ui.label(
-                                    RichText::new(message)
-                                        .size(11.0)
-                                        .color(colors.categories[1]),
-                                );
-                            });
-                        ui.add_space(14.0);
-                    }
                     if !state.teamspaces.iter().any(|team| team.id == current) {
                         card(colors).show(ui, |ui| {
                             ui.set_width(ui.available_width());
