@@ -100,7 +100,8 @@ Open Codex in the project's code repository and enter `$work sm-tracker` or
 such as `work sm-tracker` can also select the skill when the project is clear.
 When multiple workspaces have a matching project, select one with
 `$work sm-tracker --workspace "Personal"` or use the workspace ID.
-Codex submits verified work to **In Review**. When a ticket is blocked, Codex
+Codex checks off verified subtasks and submits verified tickets to **In Review**.
+When a ticket is blocked, Codex
 appends a blocker note to its description, leaves it **In Progress**, and
 continues with independent tickets.
 
@@ -118,10 +119,14 @@ continues with independent tickets.
    identifiers and an `attachmentIndex` from 1 through the attachment count.
    Each call returns one synced PNG as an image for Codex to inspect. The
    `$work` skill opens these images before implementation.
-4. Once the work is implemented and verified, call
+4. To check off verified subtasks, fetch the current ticket with `get_issue`
+   and pass its internal ID and revision to `update_issue`. Send the full
+   current subtask list with only the verified items newly marked complete.
+   Refetch after a conflict before retrying.
+5. Once the work is implemented and verified, call
    `submit_ai_issue_for_review` with the same workspace, project, and issue IDs.
    The ticket moves to **In Review** for a human to review and close.
-5. If work or verification is blocked, call `record_ai_issue_blocker` with
+6. If work or verification is blocked, call `record_ai_issue_blocker` with
    `workspaceId`, `projectKey`, `issueId`, and a `blocker` note. The tool
    appends the note to the existing description and keeps the ticket **In Progress**.
 
