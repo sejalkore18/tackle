@@ -800,6 +800,9 @@ On touch, project and workspace dialogs also focus their heading. On desktop,
 those forms focus their first field. Mobile page containers and dialog footers
 use a 6-pixel minimum bottom inset. Count space that browser chrome or the
 keyboard already excludes from the viewport toward the device safe area.
+Keep the mobile board's outer bottom gap at 6 pixels. Reserve any additional
+home-indicator clearance inside each column's scrollable content so its final
+action can scroll above the indicator.
 The stacked issue editor places Properties below Sub-issues. On phones, Write,
 Preview, property fields, and sub-issue titles use 14-pixel text. Opening inline
 issue deletion brings the issue reference confirmation into view. Status selection
