@@ -10,18 +10,20 @@ enum Format {
     Bold,
     Italic,
     Code,
+    Heading,
+    List,
     Checklist,
+    Link,
 }
 
 pub fn show(ui: &mut egui::Ui, text: &mut String, images: &mut description_images::Editor) -> bool {
     let colors = crate::theme::palette(ui.ctx());
     let mut formatted = false;
     Frame::new()
-        .fill(colors.bg)
-        .stroke(Stroke::new(1.0_f32, colors.border))
+        .fill(design::mix(colors.card, colors.text, 0.03))
         .corner_radius(egui::CornerRadius {
-            nw: 9,
-            ne: 9,
+            nw: 11,
+            ne: 11,
             sw: 0,
             se: 0,
         })
@@ -49,13 +51,25 @@ pub fn show(ui: &mut egui::Ui, text: &mut String, images: &mut description_image
                         "</>",
                         "Inline code · Wrap selected text in `code`",
                     ),
+                    (Format::Heading, "description_heading", "H3", "Heading 3"),
+                    (Format::List, "description_list", "", "Bullet list"),
                     (
                         Format::Checklist,
                         "description_checklist",
                         "",
                         "Checklist · Toggle tasks for the selected lines",
                     ),
+                    (Format::Link, "description_link", "", "Insert link"),
                 ] {
+                    if matches!(format, Format::Heading) {
+                        let (divider, _) =
+                            ui.allocate_exact_size(Vec2::new(5.0, 16.0), egui::Sense::hover());
+                        design::hairline(
+                            ui.painter(),
+                            divider.center_top(),
+                            divider.center_bottom(),
+                        );
+                    }
                     let (_, rect) = ui.allocate_space(Vec2::splat(28.0));
                     let response = ui.interact(rect, Id::new(id), egui::Sense::click());
                     if response.hovered() || response.has_focus() {
@@ -88,6 +102,13 @@ pub fn show(ui: &mut egui::Ui, text: &mut String, images: &mut description_image
                             ],
                             Stroke::new(1.2_f32, color),
                         );
+                    } else if matches!(format, Format::List | Format::Link) {
+                        let glyph = if matches!(format, Format::List) {
+                            design::Icon::List
+                        } else {
+                            design::Icon::Link
+                        };
+                        design::draw(ui.painter(), rect.shrink(7.0), glyph, color);
                     } else {
                         let label = match format {
                             Format::Bold => RichText::new(label).font(design::semibold(13.0)),
@@ -204,11 +225,23 @@ fn edit(text: &mut String, range: Range<usize>, format: Format) -> Range<usize> 
             from..from + length
         };
     }
+    let insertion = match format {
+        Format::Heading => Some(("\n### ", "")),
+        Format::List => Some(("\n- ", "")),
+        Format::Link => Some(("[", "](https://)")),
+        _ => None,
+    };
+    if let Some((prefix, suffix)) = insertion {
+        let replacement = format!("{prefix}{}{suffix}", &text[start..end]);
+        text.replace_range(start..end, &replacement);
+        let from = range.start + prefix.len();
+        return from..from + range.len();
+    }
     let marker = match format {
         Format::Bold => "**",
         Format::Italic => "*",
         Format::Code => "`",
-        Format::Checklist => "- [ ] ",
+        _ => return range,
     };
     let n = marker.len();
     // A pair of asterisks is bold, so toggling italic must preserve that pair.

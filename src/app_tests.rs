@@ -39,6 +39,7 @@ fn fixture(name: &str) -> (Tackle, egui::Context, std::path::PathBuf) {
         dialog_return_focus: None,
         board_state: board::State::default(),
         picture_editor: description_images::Editor::default(),
+        issue_editor: issue_editor::State::default(),
         settings_message: String::new(),
         collaborators: collaborators::Form::default(),
         workspace_deletion: workspace_deletion::Service::default(),
@@ -93,6 +94,9 @@ fn keyboard_creates_issue_edits_properties_and_saves_without_activating_focused_
     let (mut app, ctx, dir) = fixture("keyboard_create");
     frame(&mut app, &ctx, vec![]);
     press(&mut app, &ctx, egui::Key::N, egui::Modifiers::COMMAND);
+    assert!(!ctx.memory(|memory| memory.has_focus(Id::new("issue_title"))));
+    assert!(app.picture_editor.markdown_preview);
+    press(&mut app, &ctx, egui::Key::Num1, egui::Modifiers::COMMAND);
     assert!(ctx.memory(|memory| memory.has_focus(Id::new("issue_title"))));
     frame(
         &mut app,
@@ -164,6 +168,7 @@ fn issue_modal_tabs_both_directions_through_fields_and_keeps_focus_inside() {
     let (mut app, ctx, dir) = fixture("keyboard_tab");
     frame(&mut app, &ctx, vec![]);
     press(&mut app, &ctx, egui::Key::N, egui::Modifiers::COMMAND);
+    press(&mut app, &ctx, egui::Key::Num2, egui::Modifiers::COMMAND);
     let mut visited = std::collections::HashSet::new();
     for _ in 0..90 {
         if let Some(id) = ctx.memory(|memory| memory.focused()) {
@@ -232,27 +237,17 @@ fn keyboard_opens_original_issue_and_escape_restores_its_focus() {
 }
 
 #[test]
-fn keyboard_can_select_every_editable_issue_property() {
+fn keyboard_can_edit_every_issue_property() {
     let (mut app, ctx, dir) = fixture("keyboard_properties");
-    for issue in &mut app.state.issues {
-        issue.cycle.clear();
-    }
-    app.state.issues[0].cycle = "Sprint 1".into();
     frame(&mut app, &ctx, vec![]);
     press(&mut app, &ctx, egui::Key::N, egui::Modifiers::COMMAND);
+    press(&mut app, &ctx, egui::Key::Num1, egui::Modifiers::COMMAND);
     frame(
         &mut app,
         &ctx,
         vec![egui::Event::Text("Property tour".into())],
     );
-    for key_code in [
-        egui::Key::Num4,
-        egui::Key::Num5,
-        egui::Key::Num6,
-        egui::Key::Num7,
-        egui::Key::Num8,
-        egui::Key::Num9,
-    ] {
+    for key_code in [egui::Key::Num4, egui::Key::Num5, egui::Key::Num7] {
         press(&mut app, &ctx, key_code, egui::Modifiers::COMMAND);
         press(&mut app, &ctx, egui::Key::Space, egui::Modifiers::NONE);
         assert!(egui::Popup::is_any_open(&ctx), "{key_code:?}");
@@ -262,6 +257,16 @@ fn keyboard_can_select_every_editable_issue_property() {
         press(&mut app, &ctx, egui::Key::ArrowDown, egui::Modifiers::NONE);
         press(&mut app, &ctx, egui::Key::Enter, egui::Modifiers::NONE);
         assert!(!egui::Popup::is_any_open(&ctx));
+    }
+    for (key, field, value) in [
+        (egui::Key::Num6, "issue_label_picker", "Feature"),
+        (egui::Key::Num8, "issue_cycle", "Sprint 1"),
+        (egui::Key::Num9, "issue_estimate", "21"),
+    ] {
+        press(&mut app, &ctx, key, egui::Modifiers::COMMAND);
+        assert!(ctx.memory(|memory| memory.has_focus(Id::new(field))));
+        press(&mut app, &ctx, egui::Key::A, egui::Modifiers::COMMAND);
+        frame(&mut app, &ctx, vec![egui::Event::Text(value.into())]);
     }
     press(&mut app, &ctx, egui::Key::Enter, egui::Modifiers::COMMAND);
     assert!(app.dialog.is_none(), "{}", app.dialog_error);
@@ -276,7 +281,7 @@ fn keyboard_can_select_every_editable_issue_property() {
     assert_eq!(issue.label, "Feature");
     assert_eq!(issue.project_id, app.state.projects[1].id);
     assert_eq!(issue.cycle, "Sprint 1");
-    assert_eq!(issue.estimate, 1);
+    assert_eq!(issue.estimate, 21);
     std::fs::remove_dir_all(dir).unwrap();
 }
 
@@ -349,6 +354,7 @@ fn keyboard_search_opens_list_issue_and_failed_save_keeps_original_data_and_draf
     press(&mut app, &ctx, egui::Key::ArrowDown, egui::Modifiers::NONE);
     assert!(ctx.memory(|memory| memory.has_focus(Id::new(("issue_list", id)))));
     press(&mut app, &ctx, egui::Key::Enter, egui::Modifiers::NONE);
+    press(&mut app, &ctx, egui::Key::Num1, egui::Modifiers::COMMAND);
     frame(&mut app, &ctx, vec![egui::Event::Text(" changed".into())]);
     app.repo = Repository::new(dir.join("blocked/workspace.json"));
     std::fs::write(dir.join("blocked"), b"occupied").unwrap();
@@ -435,6 +441,7 @@ fn keyboard_view_shortcuts_plain_n_and_save_next_keep_the_original_issue_identit
         _ => panic!(),
     };
     let expected = app.filtered_issues()[1].id;
+    press(&mut app, &ctx, egui::Key::Num1, egui::Modifiers::COMMAND);
     frame(&mut app, &ctx, vec![egui::Event::Text(" edited".into())]);
     ctx.memory_mut(|memory| memory.request_focus(Id::new("issue_star")));
     press(
@@ -447,7 +454,8 @@ fn keyboard_view_shortcuts_plain_n_and_save_next_keep_the_original_issue_identit
         panic!()
     };
     assert_eq!(draft.id, expected);
-    assert!(ctx.memory(|memory| memory.has_focus(Id::new("issue_title"))));
+    assert!(!ctx.memory(|memory| memory.has_focus(Id::new("issue_title"))));
+    assert!(app.picture_editor.markdown_preview);
     assert!(
         app.state
             .issues
@@ -993,8 +1001,9 @@ fn issue_editor_keeps_content_and_properties_visible_at_small_window_sizes() {
                 );
             }
             let title = ctx.read_response(Id::new("issue_title")).unwrap().rect;
+            assert!(!ctx.memory(|memory| memory.has_focus(Id::new("issue_title"))));
             let description = ctx
-                .read_response(Id::new("issue_description"))
+                .read_response(Id::new("issue_markdown_preview"))
                 .unwrap()
                 .rect;
             let assignee = ctx
@@ -1006,9 +1015,11 @@ fn issue_editor_keeps_content_and_properties_visible_at_small_window_sizes() {
                 .unwrap()
                 .rect;
             if !is_new {
-                let created = ctx.read_response(Id::new("issue_created_at")).unwrap().rect;
-                assert!(created.top() > label.bottom(), "{created:?} vs {label:?}");
-                assert!(created.bottom() < size.y - 50.0, "{created:?} in {size:?}");
+                let created = ctx.read_response(Id::new("issue_created_at")).unwrap();
+                assert!(created.rect.top() > label.bottom());
+                if size.y > 600.0 {
+                    assert!(created.interact_rect.is_positive());
+                }
             }
 
             assert!(title.left() >= 0.0 && title.top() >= 0.0, "{title:?}");
@@ -1021,13 +1032,100 @@ fn issue_editor_keeps_content_and_properties_visible_at_small_window_sizes() {
                 "{assignee:?} vs {label:?}"
             );
             assert!(assignee.height() >= 20.0 && label.height() >= 20.0);
-            assert!(assignee.width() <= 128.0 && assignee.width() > 40.0);
+            assert!(assignee.width() <= 150.0 && assignee.width() > 40.0);
+            let save = ctx.read_response(Id::new("issue_save")).unwrap();
+            assert!(save.rect.bottom() < size.y && save.interact_rect.is_positive());
             assert!(
                 label.right() <= size.x && label.bottom() < size.y - 50.0,
                 "{label:?} in {size:?}"
             );
         }
     }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn issue_focus_expands_the_document_and_keeps_footer_actions_reachable() {
+    let (mut app, ctx, dir) = fixture("issue_focus");
+    let mut draft = app.state.issues[0].clone();
+    draft.description = "A line of notes that should scroll in the main document.\n".repeat(50);
+    let description = draft.description.clone();
+    app.show_dialog(Dialog::Issue {
+        draft,
+        is_new: false,
+        confirm_delete: false,
+    });
+    frame(&mut app, &ctx, vec![]);
+    frame(&mut app, &ctx, vec![]);
+    let title = Id::new("issue_title");
+    let save = Id::new("issue_save");
+    let focus = Id::new("issue_focus_mode");
+    let normal_width = ctx.read_response(title).unwrap().rect.width();
+    click_control(&mut app, &ctx, focus);
+    for _ in 0..4 {
+        frame(&mut app, &ctx, vec![]);
+    }
+    let expanded = ctx.read_response(title).unwrap().rect.width();
+    assert!(
+        expanded > normal_width + 100.0,
+        "normal {normal_width} expanded {expanded}; focus {:?}; requested modal {:?}",
+        ctx.read_response(focus),
+        app.issue_editor.size(ctx.content_rect().size())
+    );
+
+    assert!(ctx.read_response(save).unwrap().interact_rect.is_positive());
+    click_control(&mut app, &ctx, focus);
+    for _ in 0..4 {
+        frame(&mut app, &ctx, vec![]);
+    }
+    assert!((ctx.read_response(title).unwrap().rect.width() - normal_width).abs() < 1.0);
+    assert!(
+        matches!(&app.dialog, Some(Dialog::Issue { draft, .. }) if draft.description == description)
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn deleting_an_issue_requires_its_reference_and_preserves_other_issues() {
+    let (mut app, ctx, dir) = fixture("issue_delete_confirmation");
+    let original = app.state.clone();
+    let draft = app.state.issues[0].clone();
+    let id = draft.id;
+    let project = app
+        .state
+        .projects
+        .iter()
+        .find(|project| project.id == draft.project_id)
+        .unwrap();
+    let reference = format!("{}-{}", project.key, draft.number);
+    app.show_dialog(Dialog::Issue {
+        draft,
+        is_new: false,
+        confirm_delete: false,
+    });
+    click_control(&mut app, &ctx, Id::new("issue_delete"));
+    let field = Id::new("issue_delete_reference");
+    let confirm = Id::new("issue_confirm_delete");
+    assert!(ctx.memory(|memory| memory.has_focus(field)));
+    frame(
+        &mut app,
+        &ctx,
+        vec![egui::Event::Text(reference.to_lowercase())],
+    );
+    click_control(&mut app, &ctx, confirm);
+    assert_eq!(app.repo.load().unwrap().unwrap().issues, original.issues);
+
+    click_control(&mut app, &ctx, field);
+    press(&mut app, &ctx, egui::Key::A, egui::Modifiers::COMMAND);
+    frame(&mut app, &ctx, vec![egui::Event::Text(reference)]);
+    click_control(&mut app, &ctx, confirm);
+    assert!(app.dialog.is_none());
+    let remaining: Vec<_> = original
+        .issues
+        .into_iter()
+        .filter(|issue| issue.id != id)
+        .collect();
+    assert_eq!(app.repo.load().unwrap().unwrap().issues, remaining);
     std::fs::remove_dir_all(dir).unwrap();
 }
 
@@ -1043,11 +1141,13 @@ fn markdown_preview_switches_without_changing_or_saving_the_draft() {
         is_new: false,
         confirm_delete: false,
     });
-    for control in [
-        "issue_description_preview",
-        "issue_description_write",
-        "issue_description_preview",
-    ] {
+    frame(&mut app, &ctx, vec![]);
+    assert!(app.picture_editor.markdown_preview);
+    assert!(
+        ctx.read_response(Id::new("issue_markdown_preview"))
+            .is_some()
+    );
+    for control in ["issue_description_write", "issue_description_preview"] {
         for _ in 0..8 {
             frame(&mut app, &ctx, vec![]);
         }
@@ -1077,13 +1177,14 @@ fn markdown_preview_switches_without_changing_or_saving_the_draft() {
             original.description
         );
     }
+    click_control(&mut app, &ctx, Id::new("issue_description_write"));
     save_dialog(&mut app, &ctx);
     assert_eq!(
         app.repo.load().unwrap().unwrap().issues[0].description,
         source
     );
     app.new_issue(Status::Backlog);
-    assert!(!app.picture_editor.markdown_preview);
+    assert!(app.picture_editor.markdown_preview);
     std::fs::remove_dir_all(dir).unwrap();
 }
 
@@ -1095,13 +1196,10 @@ fn modal_dropdowns_open_when_clicking_their_label_centers() {
             "status",
             "priority",
             "issue_assignee_picker",
-            "issue_label_picker",
-            "issue_cycle",
-            "issue_estimate",
+            "issue_label_suggestions",
             "issue_project",
-            "issue_header_project",
         ] {
-            if !is_new && ["issue_project", "issue_header_project"].contains(&control) {
+            if !is_new && control == "issue_project" {
                 continue;
             }
             egui::Popup::close_all(&ctx);
@@ -1126,17 +1224,6 @@ fn modal_dropdowns_open_when_clicking_their_label_centers() {
             frame(&mut app, &ctx, vec![pointer(pos, false)]);
             frame(&mut app, &ctx, vec![]);
             assert!(egui::Popup::is_any_open(&ctx), "{control} did not open");
-            for input in [
-                "issue_assignee",
-                "issue_label",
-                "issue_new_cycle",
-                "issue_custom_estimate",
-            ] {
-                assert!(
-                    ctx.read_response(Id::new(input)).is_none(),
-                    "unexpected text entry: {input}"
-                );
-            }
         }
     }
     std::fs::remove_dir_all(dir).unwrap();
@@ -1333,39 +1420,30 @@ fn welcome_fits_minimum_window_and_retains_read_only_storage_error() {
 }
 
 #[test]
-fn cycle_and_estimate_dropdowns_save_selected_and_cleared_values() {
-    let (mut app, ctx, dir) = fixture("cycle_estimate_dropdowns");
+fn custom_issue_properties_save_and_clear_without_changing_the_saved_draft_early() {
+    let (mut app, ctx, dir) = fixture("custom_issue_properties");
     let count = app.state.issues.len();
     app.new_issue(Status::Backlog);
     if let Some(Dialog::Issue { draft, .. }) = &mut app.dialog {
         draft.title = "Plan the launch".into();
     }
-    click_control(&mut app, &ctx, Id::new("issue_cycle"));
-    click_control(
-        &mut app,
-        &ctx,
-        Id::new(("issue_cycle_choice", "Cycle 14 · Active")),
-    );
-    click_control(&mut app, &ctx, Id::new("issue_estimate"));
-    for value in [0_u32, 1, 2, 3, 5, 8, 13] {
-        assert!(
-            ctx.read_response(Id::new(("issue_estimate_choice", value)))
-                .is_some()
-        );
+    for (field, value) in [
+        ("issue_label_picker", "Accessibility"),
+        ("issue_cycle", "Cycle 21"),
+        ("issue_estimate", "4294967295"),
+    ] {
+        click_control(&mut app, &ctx, Id::new(field));
+        press(&mut app, &ctx, egui::Key::A, egui::Modifiers::COMMAND);
+        frame(&mut app, &ctx, vec![egui::Event::Text(value.into())]);
     }
-    assert!(
-        ctx.read_response(Id::new(("issue_estimate_choice", 21_u32)))
-            .is_none()
-    );
-    assert!(
-        ctx.read_response(Id::new("issue_custom_estimate"))
-            .is_none()
-    );
-    click_control(&mut app, &ctx, Id::new(("issue_estimate_choice", 8_u32)));
-    assert!(
-        matches!(&app.dialog, Some(Dialog::Issue { draft, .. }) if draft.cycle == "Cycle 14 · Active" && draft.estimate == 8)
-    );
     assert_eq!(app.repo.load().unwrap().unwrap().issues.len(), count);
+    press(&mut app, &ctx, egui::Key::A, egui::Modifiers::COMMAND);
+    frame(&mut app, &ctx, vec![egui::Event::Text("4294967296".into())]);
+    press(&mut app, &ctx, egui::Key::Enter, egui::Modifiers::COMMAND);
+    assert!(app.dialog.is_some());
+    assert_eq!(app.repo.load().unwrap().unwrap().issues.len(), count);
+    press(&mut app, &ctx, egui::Key::A, egui::Modifiers::COMMAND);
+    frame(&mut app, &ctx, vec![egui::Event::Text("4294967295".into())]);
     save_dialog(&mut app, &ctx);
     let saved = app
         .repo
@@ -1376,58 +1454,26 @@ fn cycle_and_estimate_dropdowns_save_selected_and_cleared_values() {
         .last()
         .unwrap()
         .clone();
-    assert_eq!(saved.cycle, "Cycle 14 · Active");
-    assert_eq!(saved.estimate, 8);
+    assert_eq!(saved.label, "Accessibility");
+    assert_eq!(saved.cycle, "Cycle 21");
+    assert_eq!(saved.estimate, u32::MAX);
+
+    let id = saved.id;
     app.show_dialog(Dialog::Issue {
         draft: saved,
         is_new: false,
         confirm_delete: false,
     });
-    click_control(&mut app, &ctx, Id::new("issue_cycle"));
-    click_control(&mut app, &ctx, Id::new("issue_no_cycle"));
-    click_control(&mut app, &ctx, Id::new("issue_estimate"));
-    click_control(&mut app, &ctx, Id::new(("issue_estimate_choice", 0_u32)));
-    save_dialog(&mut app, &ctx);
-    let saved = app
-        .repo
-        .load()
-        .unwrap()
-        .unwrap()
-        .issues
-        .last()
-        .unwrap()
-        .clone();
-    assert!(saved.cycle.is_empty());
-    assert_eq!(saved.estimate, 0);
-    app.new_issue(Status::Backlog);
-    std::fs::remove_dir_all(dir).unwrap();
-}
-
-#[test]
-fn standalone_label_badge_opens_its_picker() {
-    let (mut app, ctx, dir) = fixture("label_badge");
-    app.new_issue(Status::Backlog);
-    for _ in 0..8 {
-        frame(&mut app, &ctx, vec![]);
+    for field in ["issue_label_picker", "issue_cycle", "issue_estimate"] {
+        click_control(&mut app, &ctx, Id::new(field));
+        press(&mut app, &ctx, egui::Key::A, egui::Modifiers::COMMAND);
+        press(&mut app, &ctx, egui::Key::Backspace, egui::Modifiers::NONE);
     }
-    let pos = ctx
-        .read_response(Id::new("issue_label_picker"))
-        .unwrap()
-        .rect
-        .center();
-    frame(
-        &mut app,
-        &ctx,
-        vec![egui::Event::PointerMoved(pos), pointer(pos, true)],
-    );
-    frame(&mut app, &ctx, vec![pointer(pos, false)]);
-    frame(&mut app, &ctx, vec![]);
-    assert!(egui::Popup::is_any_open(&ctx));
-    assert!(ctx.read_response(Id::new("issue_label")).is_none());
-    assert!(matches!(
-        app.dialog,
-        Some(Dialog::Issue { is_new: true, .. })
-    ));
+    save_dialog(&mut app, &ctx);
+    let state = app.repo.load().unwrap().unwrap();
+    let saved = state.issues.iter().find(|issue| issue.id == id).unwrap();
+    assert!(saved.label.is_empty() && saved.cycle.is_empty());
+    assert_eq!(saved.estimate, 0);
     std::fs::remove_dir_all(dir).unwrap();
 }
 
@@ -1459,7 +1505,7 @@ fn long_project_and_label_badges_stay_inside_their_modal_columns() {
                 .unwrap()
                 .rect;
             assert!(
-                header.width() <= 220.0 && header.left() >= title.left() - 8.0,
+                header.width() <= 240.0 && header.left() >= title.left() - 12.0,
                 "{header:?} vs {title:?}"
             );
             for (control, caption) in [
@@ -1473,7 +1519,7 @@ fn long_project_and_label_badges_stay_inside_their_modal_columns() {
                     .rect;
                 assert!(badge.left() >= label.right(), "{badge:?} vs {label:?}");
                 assert!(
-                    badge.right() <= size.x && badge.height() <= 26.0,
+                    badge.right() <= size.x && badge.height() <= 32.0,
                     "{badge:?}"
                 );
             }
@@ -1545,7 +1591,10 @@ fn pictures_are_draft_only_until_saved_and_reopen_in_the_editor() {
         confirm_delete: false,
     });
     frame(&mut app, &ctx, vec![]);
-    assert!(ctx.read_response(Id::new("issue_description")).is_some());
+    assert!(
+        ctx.read_response(Id::new("issue_markdown_preview"))
+            .is_some()
+    );
     frame(&mut app, &ctx, vec![]);
     let picture_id = app.state.issues[0].pictures[0].id.clone();
     let pos = ctx
@@ -1598,6 +1647,7 @@ fn description_pictures_wrap_and_close_button_removes_only_the_draft_picture() {
     for _ in 0..6 {
         frame(&mut app, &ctx, vec![]);
     }
+    click_control(&mut app, &ctx, Id::new("issue_description_write"));
     let rects: Vec<_> = ids
         .iter()
         .map(|id| {
@@ -2419,8 +2469,9 @@ fn star_and_subissue_controls_save_and_reopen() {
         !app.state.issues[1].starred,
         "Star changes must stay in the draft until saved"
     );
-    let input = Id::new(("subtask_input", id));
-    ctx.memory_mut(|m| m.request_focus(input));
+    click_control(&mut app, &ctx, Id::new(("subtask_add", id)));
+    let input = Id::new(("subtask_edit", id, 0_usize));
+    assert!(ctx.memory(|memory| memory.has_focus(input)));
     frame(
         &mut app,
         &ctx,
@@ -2706,6 +2757,7 @@ fn description_toolbar_formats_selected_text_supports_undo_and_keeps_changes_in_
     for _ in 0..8 {
         frame(&mut app, &ctx, vec![]);
     }
+    click_control(&mut app, &ctx, Id::new("issue_description_write"));
     let select = |start, end| {
         let id = Id::new("issue_description");
         let mut state = egui::TextEdit::load_state(&ctx, id).unwrap();
@@ -2752,6 +2804,8 @@ fn description_toolbar_formats_selected_text_supports_undo_and_keeps_changes_in_
     );
     click_control(&mut app, &ctx, Id::new("issue_description_preview"));
     assert!(app.picture_editor.markdown_preview);
+    assert!(ctx.read_response(Id::new("description_italic")).is_none());
+    click_control(&mut app, &ctx, Id::new("issue_description_write"));
     click_control(&mut app, &ctx, Id::new("description_italic"));
     assert!(!app.picture_editor.markdown_preview);
     assert_eq!(
@@ -4322,6 +4376,19 @@ fn focus_refresh_waits_for_drafts_and_failure_preserves_memory_and_disk() {
         Ok(())
     })
     .unwrap();
+    let offline_disk = std::fs::read(&app.repo.path).unwrap();
+    app.account_refresh.test_result = Some(Err("Still offline".into()));
+    click_control(&mut app, &ctx, Id::new("retry_workspace_sync"));
+    assert!(app.error.contains("Still offline"));
+    assert_eq!(std::fs::read(&app.repo.path).unwrap(), offline_disk);
+
+    let mut fresh = app.state.clone();
+    fresh.issues[0].description = "New remote description".into();
+    app.account_refresh.test_result = Some(Ok(fresh.clone()));
+    click_control(&mut app, &ctx, Id::new("retry_workspace_sync"));
+    assert!(app.error.is_empty());
+    assert_eq!(app.state, fresh);
+    assert_eq!(app.repo.load().unwrap(), Some(fresh));
     std::fs::remove_dir_all(dir).unwrap();
 }
 

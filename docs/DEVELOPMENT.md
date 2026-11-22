@@ -43,7 +43,7 @@ TACKLE_SNAPSHOT_TO="$PWD/board.png" \
 cargo run --locked --features snapshots
 ```
 
-Scenes: `keyboard` (keyboard-opened status menu and focus outline), `shortcuts`, `shortcuts-editor`, `shortcuts-controls`, `filter-badges`, `filter-dropdown-checked`, `filter-dropdown`, `filter-assignee`, `column-filter`, `filtered-history`, `today`, `settings`, `delete-project`, `delete-workspace`, `delete-project-after-issue`, `delete-workspace-after-issue`, `board`, `image`, `workspace`, `drag`, `list`, `projects`, `issue`, `subtasks`, `cycle-dropdown`, `estimate-dropdown`, `splash`, `icons`, `label-dropdown`, `markdown`, `modal-long`, `new-issue`, `project`, `project-edit`, `project-edit-long`, `project-copy`, `project-order`, and `teamspace`. Add `TACKLE_SNAPSHOT_SMALL=1` to capture at the minimum 1000 × 600 window size. The snapshot build exits after saving a settled frame. Checked examples are in `assets/previews/`.
+Scenes: `keyboard` (keyboard-opened status menu and focus outline), `shortcuts`, `shortcuts-editor`, `shortcuts-controls`, `filter-badges`, `filter-dropdown-checked`, `filter-dropdown`, `filter-assignee`, `column-filter`, `filtered-history`, `today`, `settings`, `delete-project`, `delete-workspace`, `delete-project-after-issue`, `delete-workspace-after-issue`, `board`, `image`, `workspace`, `drag`, `list`, `projects`, `issue`, `issue-focus`, `issue-delete`, `subtasks`, `cycle-field`, `estimate-field`, `splash`, `icons`, `label-dropdown`, `markdown`, `modal-long`, `new-issue`, `project`, `project-edit`, `project-edit-long`, `project-copy`, `project-order`, and `teamspace`. Add `TACKLE_SNAPSHOT_SMALL=1` to capture at the minimum 1000 × 600 window size. The snapshot build exits after saving a settled frame. Checked examples are in `assets/previews/`.
 
 
 Collaborator settings scenes are `collaborators`, `collaborators-error`, and
@@ -51,7 +51,7 @@ Collaborator settings scenes are `collaborators`, `collaborators-error`, and
 
 Error scenes are `conflict` (saved local/remote conflict banner), `conflict-details`
 (open diagnostic popup), `issue-conflict`, `project-conflict`, `storage-error`,
-`sync-error`, `unexpected-error`, `sign-in-error`, `project-error`,
+`sync-error`, `reload-error`, `unexpected-error`, `sign-in-error`, `project-error`,
 `workspace-error`, and `image-error`.
 Check representative banners, forms, and Details at normal and minimum window
 sizes in both appearances. Error notices must keep recovery actions reachable and
@@ -82,8 +82,9 @@ The reference groups shortcuts into Workspace, Issue editor, and Controls.
 Switch sections with `⌘1` / `⌘2` / `⌘3` or Tab then Return. Scroll with `↑` / `↓`,
 `Page Up` / `Page Down`, or `Home` / `End`.
 Global shortcuts apply outside dialogs and menus. Inside an issue editor, `⌘1`–`⌘9`
-focus fields instead of switching views. New issue and project dialogs focus their
-first input. Closing a dialog returns focus to the control that opened it.
+focus fields instead of switching views. Issue dialogs open in Preview with no
+field focused. New project dialogs focus their first input. Closing a dialog
+returns focus to the control that opened it.
 
 | Shortcut | Action |
 | --- | --- |
@@ -109,10 +110,10 @@ Issue editor field shortcuts: `⌘1` title, `⌘2` description (switches to Writ
 menu, use `↑` / `↓` or `Tab` / `⇧Tab` to choose, then `Return` / `Space` to apply.
 `Escape` dismisses the menu and restores its trigger without closing the editor.
 
-Tab order starts at the title, continues through the description controls,
-attachments and subtasks, then properties and footer actions, and wraps through
-header actions. `⇧Tab` reverses the order. Description and project multiline inputs
-use Tab for navigation; Return inserts a newline. Subtask inputs use Return to add
-or finish editing. Standard text selection, copy/paste, and undo shortcuts remain
-available. Creation dates are automatic; existing issue project/number identifiers
-remain read-only. All edits stay in the draft until saved.
+Tab cycles through header actions, the title, description controls, attachments
+and sub-issues, properties, and footer actions. `⇧Tab` reverses the order. Return
+inserts a newline in the title, description, and project notes. In a sub-issue
+title, Return moves focus to its edit button and Shift-Return inserts a newline.
+Standard text selection, copy/paste, and undo shortcuts remain available.
+Creation dates are automatic. The project and issue reference are fixed after
+creation. All edits stay in the draft until saved.

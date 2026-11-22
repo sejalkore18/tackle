@@ -363,15 +363,6 @@ pub fn menu_value<T: PartialEq>(
     menu_choice(ui, response)
 }
 
-pub fn menu_label(
-    ui: &mut egui::Ui,
-    selected: bool,
-    label: impl Into<egui::WidgetText>,
-) -> Response {
-    let response = ui.selectable_label(selected, label);
-    menu_choice(ui, response)
-}
-
 /// Constrain keyboard traversal to a property menu and restore its trigger on
 /// selection/Escape. This also prevents arrow keys escaping into the editor.
 pub fn property_menu(

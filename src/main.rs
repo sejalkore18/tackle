@@ -152,6 +152,7 @@ struct Tackle {
     dialog_return_focus: Option<Id>,
     board_state: board::State,
     picture_editor: description_images::Editor,
+    issue_editor: issue_editor::State,
     settings_message: String,
     collaborators: collaborators::Form,
     workspace_deletion: workspace_deletion::Service,
@@ -252,6 +253,7 @@ impl Tackle {
             dialog_return_focus: None,
             board_state: board::State::default(),
             picture_editor: description_images::Editor::new(&cc.egui_ctx),
+            issue_editor: issue_editor::State::default(),
             settings_message: String::new(),
             collaborators: collaborators::Form::default(),
             workspace_deletion: workspace_deletion::Service::default(),
@@ -285,6 +287,12 @@ impl Tackle {
                     app.workspace_accounts =
                         workspace_accounts::Registry::preview_failure(app.teamspace);
                     app.error = "Workspace saved locally, but its database sync is pending. Could not reach MongoDB. Check your connection and retry sync.".into();
+                }
+                Ok("reload-error") => {
+                    app.error = format!(
+                        "{} Cached data remains available. Could not reach MongoDB.",
+                        account_refresh::ERROR_PREFIX
+                    );
                 }
                 Ok("unexpected-error") => {
                     app.error = "The requested action couldn’t finish. An unexpected filesystem response was received while saving workspace.json. Check the folder permissions and try again. Diagnostic context: the saved workspace remains available for review.".into();
@@ -343,8 +351,9 @@ impl Tackle {
                     }
                 }
                 Ok(
-                    scene @ ("issue" | "keyboard" | "label-dropdown" | "assignee-dropdown"
-                    | "status-dropdown" | "priority-dropdown"),
+                    scene @ ("issue" | "issue-focus" | "issue-delete" | "keyboard"
+                    | "label-dropdown" | "assignee-dropdown" | "status-dropdown"
+                    | "priority-dropdown"),
                 ) => {
                     let mut draft = app.state.issues[1].clone();
                     if scene == "assignee-dropdown" {
@@ -379,7 +388,6 @@ impl Tackle {
                         is_new: false,
                         confirm_delete: false,
                     });
-                    app.picture_editor.markdown_preview = true;
                 }
                 Ok("modal-long") => {
                     app.state.projects[0].name =
@@ -433,8 +441,8 @@ impl Tackle {
                 }
                 Ok("new-issue")
                 | Ok("project-dropdown")
-                | Ok("cycle-dropdown")
-                | Ok("estimate-dropdown") => app.new_issue(Status::Backlog),
+                | Ok("cycle-field")
+                | Ok("estimate-field") => app.new_issue(Status::Backlog),
                 Ok("teamspace") => app.show_dialog(Dialog::Teamspace {
                     storage: Storage::Local,
                     name: String::new(),
@@ -653,6 +661,7 @@ impl Tackle {
     fn show_dialog(&mut self, dialog: Dialog) {
         self.dialog_error.clear();
         self.picture_editor.reset();
+        self.issue_editor = issue_editor::State::default();
         self.dialog_base = match &dialog {
             Dialog::Issue {
                 draft,
@@ -707,9 +716,9 @@ impl Tackle {
                     status,
                     priority: Priority::Medium,
                     assignee: tackle::model::AI_ASSIGNEE.into(),
-                    label: "Feature".into(),
+                    label: String::new(),
                     starred: false,
-                    estimate: 3,
+                    estimate: 0,
                     cycle: String::new(),
                     subtasks: vec![],
                 },
@@ -1816,11 +1825,16 @@ impl Tackle {
         let mut navigate = None;
         if self.focus_dialog {
             self.dialog_return_focus = ctx.memory(|memory| memory.focused());
+            if let Dialog::Issue { draft, .. } = &dialog {
+                issue_editor::State::reset_fields(ctx, draft);
+                if let Some(id) = self.dialog_return_focus {
+                    ctx.memory_mut(|memory| memory.surrender_focus(id));
+                }
+            }
         }
         let initial_focus = self
             .focus_dialog
             .then(|| match &dialog {
-                Dialog::Issue { .. } => Some(Id::new("issue_title")),
                 Dialog::Project { .. } | Dialog::EditProject { .. } => {
                     Some(Id::new("project_name"))
                 }
@@ -1853,8 +1867,10 @@ impl Tackle {
                 }
             }
         }
+        let is_issue = matches!(&dialog, Dialog::Issue { .. });
+        let issue_size = self.issue_editor.size(ctx.content_rect().size());
         let modal_width = match &dialog {
-            Dialog::Issue { .. } => 988.0_f32.min(ctx.content_rect().width() - 32.0),
+            Dialog::Issue { .. } => issue_size.x,
             Dialog::Project { .. } => 660.0,
             Dialog::EditProject { .. } => 560.0,
             Dialog::Shortcuts => 680.0,
@@ -1869,14 +1885,25 @@ impl Tackle {
             .frame(
                 Frame::new()
                     .fill(colors.modal)
-                    .stroke(Stroke::new(1.0_f32, colors.border))
-                    .corner_radius(14)
-                    .inner_margin(1)
+                    .stroke(Stroke::new(
+                        1.0_f32,
+                        if is_issue {
+                            mix(colors.border, colors.text, 0.10)
+                        } else {
+                            colors.border
+                        },
+                    ))
+                    .corner_radius(if is_issue { 16 } else { 14 })
+                    .inner_margin(if is_issue { 0 } else { 1 })
                     .shadow(egui::epaint::Shadow {
-                        offset: [0, 12],
-                        blur: 36,
+                        offset: [0, if is_issue { 24 } else { 12 }],
+                        blur: if is_issue { 64 } else { 36 },
                         spread: 0,
-                        color: Color32::from_black_alpha(colors.modal_shadow),
+                        color: Color32::from_black_alpha(if is_issue {
+                            153
+                        } else {
+                            colors.modal_shadow
+                        }),
                     }),
             )
             .show(ctx, |ui| {
@@ -2040,12 +2067,18 @@ impl Tackle {
                             confirm_delete,
                             error: &self.dialog_error,
                             images: &mut self.picture_editor,
+                            state: &mut self.issue_editor,
+                            height: issue_size.y,
+                            read_only: self.storage_blocked,
                         }
                         .show(ui);
                         close |= actions.close;
                         save |= actions.save;
                         delete |= actions.delete;
-                        navigate = navigate.or(actions.navigate);
+                        if !self.issue_editor.has_valid_estimate() {
+                            save = false;
+                            navigate = None;
+                        }
                     }
                 }
             });
@@ -2067,6 +2100,7 @@ impl Tackle {
                             let next =
                                 (index as i32 + direction).rem_euclid(issues.len() as i32) as usize;
                             let draft = (*issues[next]).clone();
+                            issue_editor::State::reset_fields(ctx, &draft);
                             self.dialog_base = Some(draft_merge::Base::Issue(draft.clone()));
                             dialog = Dialog::Issue {
                                 draft,
@@ -2074,7 +2108,12 @@ impl Tackle {
                                 confirm_delete: false,
                             };
                             self.picture_editor.reset();
-                            ctx.memory_mut(|memory| memory.request_focus(Id::new("issue_title")));
+                            self.issue_editor = issue_editor::State::default();
+                            ctx.memory_mut(|memory| {
+                                if let Some(id) = memory.focused() {
+                                    memory.surrender_focus(id);
+                                }
+                            });
                         }
                     }
                     Err(error) => self.dialog_error = error,
@@ -2082,10 +2121,7 @@ impl Tackle {
             }
         } else if delete {
             if let Dialog::Issue { draft, .. } = &dialog {
-                match self.commit(|s| {
-                    s.issues.retain(|i| i.id != draft.id);
-                    Ok(())
-                }) {
+                match self.delete_issue_draft(draft.id) {
                     Ok(()) => close = true,
                     Err(e) => self.dialog_error = e,
                 }
@@ -2778,8 +2814,10 @@ impl eframe::App for Tackle {
                 "status-dropdown",
                 "priority-dropdown",
                 "project-dropdown",
-                "cycle-dropdown",
-                "estimate-dropdown",
+                "cycle-field",
+                "estimate-field",
+                "issue-focus",
+                "issue-delete",
                 "filter-dropdown",
                 "filter-dropdown-checked",
                 "column-filter",
@@ -2788,13 +2826,15 @@ impl eframe::App for Tackle {
             {
                 let control = match dropdown_scene.as_str() {
                     "workspace" => "workspace_switch",
-                    "label-dropdown" => "issue_label_picker",
+                    "label-dropdown" => "issue_label_suggestions",
                     "assignee-dropdown" => "issue_assignee_picker",
                     "status-dropdown" => "status",
                     "priority-dropdown" => "priority",
                     "project-dropdown" => "issue_project",
-                    "cycle-dropdown" => "issue_cycle",
-                    "estimate-dropdown" => "issue_estimate",
+                    "cycle-field" => "issue_cycle",
+                    "estimate-field" => "issue_estimate",
+                    "issue-focus" => "issue_focus_mode",
+                    "issue-delete" => "issue_delete",
                     _ => "issue_filter",
                 };
                 let control_id = if dropdown_scene == "column-filter" {

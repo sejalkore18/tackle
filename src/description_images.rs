@@ -1,4 +1,4 @@
-use super::design::{Icon, icon_button, mix};
+use super::design::{Icon, icon_button};
 use eframe::egui::{self, FontId, Frame, Id, RichText, Stroke, Vec2};
 use std::{
     collections::HashMap,
@@ -13,6 +13,7 @@ use tackle::{model::Issue, pictures::Picture};
 pub struct Editor {
     pub markdown_preview: bool,
     clipboard: Option<arboard::Clipboard>,
+    description_counts: Option<(String, (usize, usize))>,
     pending: Option<Result<Picture, String>>,
     textures: HashMap<String, Result<egui::TextureHandle, String>>,
     error: String,
@@ -72,7 +73,8 @@ impl Editor {
         editor
     }
     pub fn reset(&mut self) {
-        self.markdown_preview = false;
+        self.markdown_preview = true;
+        self.description_counts = None;
         self.pending = None;
         self.textures.clear();
         self.error.clear();
@@ -196,7 +198,7 @@ impl Editor {
             ("Write", false, "issue_description_write"),
             ("Preview", true, "issue_description_preview"),
         ] {
-            let (_, rect) = ui.allocate_space(Vec2::new(if preview { 50.0 } else { 40.0 }, 23.0));
+            let (_, rect) = ui.allocate_space(Vec2::new(if preview { 64.0 } else { 48.0 }, 24.0));
             let response = ui.interact(rect, Id::new(id), egui::Sense::click());
             super::keyboard::focus(ui, &response);
             let active = self.markdown_preview == preview;
@@ -204,14 +206,18 @@ impl Editor {
                 ui.painter().rect_filled(
                     rect,
                     5,
-                    mix(colors.bg, colors.text, if active { 0.08 } else { 0.04 }),
+                    if active {
+                        colors.primary_pressed
+                    } else {
+                        colors.hover
+                    },
                 );
             }
             ui.painter().text(
                 rect.center(),
                 egui::Align2::CENTER_CENTER,
                 label,
-                FontId::proportional(10.5),
+                super::design::medium(11.0),
                 if active { colors.text } else { colors.muted },
             );
             response.widget_info(|| {
@@ -375,317 +381,316 @@ impl Editor {
         }
         true
     }
-    pub fn description(&mut self, ui: &mut egui::Ui, draft: &mut Issue) {
+    pub fn description(&self, ui: &mut egui::Ui, source: &mut String) {
+        let colors = crate::theme::palette(ui.ctx());
+        let width = ui.available_width();
+        Frame::new().inner_margin(16).show(ui, |ui| {
+            ui.set_width(width - 32.0);
+            ui.set_min_height(128.0);
+            if self.markdown_preview {
+                super::markdown_preview::show(ui, source);
+            } else {
+                // Keep text legible across intermediate selected rows in egui 0.33.
+                ui.visuals_mut().selection.stroke.color = colors.text;
+                let mut layouter = |ui: &egui::Ui, text: &dyn egui::TextBuffer, width: f32| {
+                    let format = egui::TextFormat {
+                        font_id: FontId::proportional(14.0),
+                        color: colors.text,
+                        line_height: Some(23.0),
+                        ..Default::default()
+                    };
+                    let mut job =
+                        egui::text::LayoutJob::single_section(text.as_str().to_owned(), format);
+                    job.wrap.max_width = width;
+                    ui.fonts_mut(|fonts| fonts.layout_job(job))
+                };
+                let response = ui.add(
+                    egui::TextEdit::multiline(source)
+                        .lock_focus(false)
+                        .id(Id::new("issue_description"))
+                        .font(FontId::proportional(14.0))
+                        .layouter(&mut layouter)
+                        .desired_width(ui.available_width())
+                        .min_size(Vec2::new(0.0, 128.0))
+                        .hint_text(
+                            RichText::new("Add context, technical notes, or a little more detail…")
+                                .color(colors.subtle),
+                        )
+                        .frame(false)
+                        .margin(Vec2::ZERO),
+                );
+                if response.gained_focus() {
+                    response.scroll_to_me(None);
+                }
+            }
+        });
+    }
+
+    pub fn description_counts(&mut self, source: &str) -> (usize, usize) {
+        if let Some((cached, counts)) = &self.description_counts
+            && cached == source
+        {
+            return *counts;
+        }
+        let counts = (
+            source.split_whitespace().count(),
+            source.encode_utf16().count(),
+        );
+        self.description_counts = Some((source.to_owned(), counts));
+        counts
+    }
+
+    pub fn attachments(&mut self, ui: &mut egui::Ui, draft: &mut Issue) {
         let colors = crate::theme::palette(ui.ctx());
         let count = draft.pictures.len();
         self.apply_pending(draft);
         let pasted = draft.pictures.len() > count;
-        Frame::new()
-            .fill(mix(colors.card, colors.bg, 0.6))
-            .stroke(Stroke::new(1.0_f32, colors.border))
-            .corner_radius(egui::CornerRadius {
-                nw: 0,
-                ne: 0,
-                sw: 0,
-                se: 0,
-            })
-            .inner_margin(12)
-            .show(ui, |ui| {
-                let width = ui.available_width();
-                ui.set_width(width);
-                let error_space = if self.copy_error.is_empty() && self.error.is_empty() {
-                    0.0
-                } else {
-                    80.0
-                };
-                egui::ScrollArea::vertical()
-                    .id_salt("issue_description_scroll")
-                    .max_height(
-                        ((if self.markdown_preview {
-                            236.0_f32
-                        } else if draft.pictures.is_empty() {
-                            118.0
-                        } else {
-                            190.0
-                        }) - error_space)
-                            .max(64.0),
-                    )
-                    .auto_shrink([false, false])
-                    .show(ui, |ui| {
-                        if self.markdown_preview {
-                            super::markdown_preview::show(ui, &draft.description);
-                        } else {
-                            // egui 0.33 leaves the last glyph of intermediate selected
-                            // rows in the normal text color. Keep both colors identical so
-                            // the selection background is the consistent visual cue.
-                            ui.visuals_mut().selection.stroke.color = colors.text;
-                            ui.add(
-                                egui::TextEdit::multiline(&mut draft.description)
-                                    .lock_focus(false)
-                                    .id(Id::new("issue_description"))
-                                    .font(FontId::proportional(13.5))
-                                    .desired_width(width)
-                                    .desired_rows(if draft.pictures.is_empty() { 5 } else { 2 })
-                                    .hint_text(
-                                        RichText::new(
-                                            "Add context, technical notes, or paste a picture...",
-                                        )
-                                        .color(colors.subtle),
-                                    )
-                                    .frame(false)
-                                    .margin(Vec2::ZERO),
-                            );
-                        }
-                        let mut remove = None;
-                        let mut copy = None;
-                        if !draft.pictures.is_empty() {
-                            ui.add_space(10.0);
-                        }
-                        ui.horizontal_wrapped(|ui| {
-                            ui.spacing_mut().item_spacing = Vec2::new(8.0, 8.0);
-                            for (index, picture) in draft.pictures.iter().enumerate() {
-                                let (_, tile) = ui.allocate_space(Vec2::new(132.0, 96.0));
-                                ui.painter().rect_filled(tile, 7, colors.card);
-                                ui.painter().rect_stroke(
-                                    tile,
-                                    7,
-                                    Stroke::new(1.0_f32, colors.border),
-                                    egui::StrokeKind::Inside,
-                                );
-                                let texture =
-                                    self.textures.entry(picture.id.clone()).or_insert_with(|| {
-                                        let rgba = picture.rgba()?;
-                                        Ok(ui.ctx().load_texture(
-                                            &picture.id,
-                                            egui::ColorImage::from_rgba_unmultiplied(
-                                                [picture.width as usize, picture.height as usize],
-                                                &rgba,
-                                            ),
-                                            egui::TextureOptions::LINEAR,
-                                        ))
-                                    });
-                                match texture {
-                                    Ok(texture) => {
-                                        let original = texture.size_vec2();
-                                        let scale = ((tile.width() - 8.0) / original.x)
-                                            .min((tile.height() - 8.0) / original.y)
-                                            .min(1.0);
-                                        let image_rect = egui::Rect::from_center_size(
-                                            tile.center(),
-                                            original * scale,
-                                        );
-                                        egui::Image::new(&*texture)
-                                            .corner_radius(4)
-                                            .paint_at(ui, image_rect);
-                                    }
-                                    Err(error) => {
-                                        super::design::draw(
-                                            ui.painter(),
-                                            egui::Rect::from_center_size(
-                                                tile.center() - Vec2::new(0.0, 10.0),
-                                                Vec2::splat(16.0),
-                                            ),
-                                            Icon::Alert,
-                                            colors.danger,
-                                        );
-                                        ui.painter().text(
-                                            tile.center() + Vec2::new(0.0, 10.0),
-                                            egui::Align2::CENTER_CENTER,
-                                            "Can’t preview",
-                                            FontId::proportional(10.5),
-                                            colors.muted,
-                                        );
-                                        ui.interact(
-                                            tile,
-                                            Id::new(("picture_error", &picture.id)),
-                                            egui::Sense::hover(),
-                                        )
-                                        .on_hover_text(error.as_str());
-                                    }
-                                }
-                                let close_rect = egui::Rect::from_center_size(
-                                    tile.right_top() + Vec2::new(-14.0, 14.0),
-                                    Vec2::splat(22.0),
-                                );
-                                let over_close =
-                                    !self.markdown_preview && ui.rect_contains_pointer(close_rect);
-                                let copy_rect = egui::Rect::from_center_size(
-                                    tile.left_top() + Vec2::new(14.0, 14.0),
-                                    Vec2::splat(22.0),
-                                );
-                                let over_copy = ui.rect_contains_pointer(copy_rect);
+        if !draft.pictures.is_empty() {
+            ui.add_space(20.0);
+            ui.label(
+                RichText::new("Pictures")
+                    .font(super::design::semibold(13.0))
+                    .color(colors.text),
+            );
+            self.thumbnails(ui, draft, pasted);
+        }
+        self.attachment_feedback(ui, !draft.pictures.is_empty());
+    }
 
-                                let view = ui
-                                    .interact(
-                                        tile,
-                                        Id::new(("issue_picture", &picture.id)),
-                                        egui::Sense::click(),
-                                    )
-                                    .on_hover_cursor(egui::CursorIcon::PointingHand)
-                                    .on_hover_text(if over_close {
-                                        "Remove picture".into()
-                                    } else if over_copy {
-                                        "Copy image".into()
-                                    } else {
-                                        format!("Picture {} · Click to view", index + 1)
-                                    });
-                                let copy_button = ui
-                                    .interact(
-                                        copy_rect,
-                                        Id::new(("copy_issue_picture", &picture.id)),
-                                        egui::Sense::click(),
-                                    )
-                                    .on_hover_cursor(egui::CursorIcon::PointingHand)
-                                    .on_hover_text(
-                                        if self.copied.as_ref().is_some_and(|(id, time)| {
-                                            id == &picture.id
-                                                && time.elapsed()
-                                                    < std::time::Duration::from_secs(2)
-                                        }) {
-                                            "Copied"
-                                        } else {
-                                            "Copy image"
-                                        },
-                                    );
-                                super::keyboard::focus(ui, &view);
-                                super::keyboard::focus(ui, &copy_button);
-                                copy_button.widget_info(|| {
-                                    egui::WidgetInfo::labeled(
-                                        egui::WidgetType::Button,
-                                        true,
-                                        format!("Copy picture {}", index + 1),
-                                    )
-                                });
-                                ui.painter().circle_filled(
-                                    copy_rect.center(),
-                                    10.0,
-                                    egui::Color32::from_black_alpha(
-                                        if copy_button.hovered() || over_copy {
-                                            230
-                                        } else {
-                                            185
-                                        },
-                                    ),
-                                );
-                                super::design::draw(
-                                    ui.painter(),
-                                    copy_rect.shrink(4.0),
-                                    Icon::Copy,
-                                    if copy_button.hovered() || over_copy {
-                                        colors.text
-                                    } else {
-                                        egui::Color32::from_gray(210)
-                                    },
-                                );
-                                let remove_clicked = if self.markdown_preview {
-                                    false
-                                } else {
-                                    let close = ui
-                                        .interact(
-                                            close_rect,
-                                            Id::new(("remove_issue_picture", &picture.id)),
-                                            egui::Sense::click(),
-                                        )
-                                        .on_hover_cursor(egui::CursorIcon::PointingHand)
-                                        .on_hover_text("Remove picture");
-                                    super::keyboard::focus(ui, &close);
-                                    close.widget_info(|| {
-                                        egui::WidgetInfo::labeled(
-                                            egui::WidgetType::Button,
-                                            true,
-                                            format!("Remove picture {}", index + 1),
-                                        )
-                                    });
-                                    ui.painter().circle_filled(
-                                        close_rect.center(),
-                                        10.0,
-                                        egui::Color32::from_black_alpha(
-                                            if close.hovered() || over_close {
-                                                230
-                                            } else {
-                                                185
-                                            },
-                                        ),
-                                    );
-                                    super::design::draw(
-                                        ui.painter(),
-                                        close_rect.shrink(4.0),
-                                        Icon::Close,
-                                        if close.hovered() || over_close {
-                                            colors.text
-                                        } else {
-                                            egui::Color32::from_gray(210)
-                                        },
-                                    );
-                                    close.clicked()
-                                };
-                                if remove_clicked {
-                                    remove = Some(index);
-                                } else if copy_button.clicked() {
-                                    copy = Some(index);
-                                } else if view.clicked()
-                                    && let Ok(texture) = texture
-                                {
-                                    self.preview = Some((
-                                        texture.clone(),
-                                        Arc::new(picture.clone()),
-                                        index + 1,
-                                    ));
-                                }
-                                if pasted && index + 1 == draft.pictures.len() {
-                                    view.scroll_to_me(Some(egui::Align::BOTTOM));
-                                }
-                            }
-                        });
-                        if let Some(index) = copy {
-                            self.copy_picture(&draft.pictures[index]);
-                        }
-                        if let Some(index) = remove {
-                            self.textures.remove(&draft.pictures.remove(index).id);
-                            self.error.clear();
-                        }
-                    });
-                if !self.copy_error.is_empty() {
-                    super::feedback::error(
-                        ui,
-                        "attachment_copy_error",
-                        "Couldn’t copy image",
-                        &self.copy_error,
-                    );
-                }
-                if !self.error.is_empty() {
-                    ui.add_space(7.0);
-                    super::feedback::error(
-                        ui,
-                        "attachment_error",
-                        "Couldn’t add image",
-                        &self.error,
-                    );
-                }
-                if !draft.pictures.is_empty() {
-                    ui.add_space(4.0);
-                    let copied = self.copied.as_ref().is_some_and(|(_, time)| {
-                        time.elapsed() < std::time::Duration::from_secs(2)
-                    });
-                    ui.label(
-                        RichText::new(if copied {
-                            "Image copied to clipboard"
-                        } else {
-                            "Pictures are saved with this issue."
-                        })
-                        .size(9.0)
-                        .color(if copied {
-                            colors.categories[1]
-                        } else {
-                            colors.muted
-                        }),
-                    );
-                    if copied {
-                        ui.ctx()
-                            .request_repaint_after(std::time::Duration::from_secs(2));
+    fn thumbnails(&mut self, ui: &mut egui::Ui, draft: &mut Issue, pasted: bool) {
+        let colors = crate::theme::palette(ui.ctx());
+        let mut remove = None;
+        let mut copy = None;
+        ui.add_space(10.0);
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = Vec2::new(8.0, 8.0);
+            for (index, picture) in draft.pictures.iter().enumerate() {
+                let (_, tile) = ui.allocate_space(Vec2::new(132.0, 96.0));
+                ui.painter().rect_filled(tile, 7, colors.card);
+                ui.painter().rect_stroke(
+                    tile,
+                    7,
+                    Stroke::new(1.0_f32, colors.border),
+                    egui::StrokeKind::Inside,
+                );
+                let texture = self.textures.entry(picture.id.clone()).or_insert_with(|| {
+                    let rgba = picture.rgba()?;
+                    Ok(ui.ctx().load_texture(
+                        &picture.id,
+                        egui::ColorImage::from_rgba_unmultiplied(
+                            [picture.width as usize, picture.height as usize],
+                            &rgba,
+                        ),
+                        egui::TextureOptions::LINEAR,
+                    ))
+                });
+                match texture {
+                    Ok(texture) => {
+                        let original = texture.size_vec2();
+                        let scale = ((tile.width() - 8.0) / original.x)
+                            .min((tile.height() - 8.0) / original.y)
+                            .min(1.0);
+                        let image_rect =
+                            egui::Rect::from_center_size(tile.center(), original * scale);
+                        egui::Image::new(&*texture)
+                            .corner_radius(4)
+                            .paint_at(ui, image_rect);
+                    }
+                    Err(error) => {
+                        super::design::draw(
+                            ui.painter(),
+                            egui::Rect::from_center_size(
+                                tile.center() - Vec2::new(0.0, 10.0),
+                                Vec2::splat(16.0),
+                            ),
+                            Icon::Alert,
+                            colors.danger,
+                        );
+                        ui.painter().text(
+                            tile.center() + Vec2::new(0.0, 10.0),
+                            egui::Align2::CENTER_CENTER,
+                            "Can’t preview",
+                            FontId::proportional(10.5),
+                            colors.muted,
+                        );
+                        ui.interact(
+                            tile,
+                            Id::new(("picture_error", &picture.id)),
+                            egui::Sense::hover(),
+                        )
+                        .on_hover_text(error.as_str());
                     }
                 }
-            });
+                let close_rect = egui::Rect::from_center_size(
+                    tile.right_top() + Vec2::new(-14.0, 14.0),
+                    Vec2::splat(22.0),
+                );
+                let over_close = !self.markdown_preview && ui.rect_contains_pointer(close_rect);
+                let copy_rect = egui::Rect::from_center_size(
+                    tile.left_top() + Vec2::new(14.0, 14.0),
+                    Vec2::splat(22.0),
+                );
+                let over_copy = ui.rect_contains_pointer(copy_rect);
+
+                let view = ui
+                    .interact(
+                        tile,
+                        Id::new(("issue_picture", &picture.id)),
+                        egui::Sense::click(),
+                    )
+                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                    .on_hover_text(if over_close {
+                        "Remove picture".into()
+                    } else if over_copy {
+                        "Copy image".into()
+                    } else {
+                        format!("Picture {} · Click to view", index + 1)
+                    });
+                let copy_button = ui
+                    .interact(
+                        copy_rect,
+                        Id::new(("copy_issue_picture", &picture.id)),
+                        egui::Sense::click(),
+                    )
+                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                    .on_hover_text(
+                        if self.copied.as_ref().is_some_and(|(id, time)| {
+                            id == &picture.id && time.elapsed() < std::time::Duration::from_secs(2)
+                        }) {
+                            "Copied"
+                        } else {
+                            "Copy image"
+                        },
+                    );
+                super::keyboard::focus(ui, &view);
+                super::keyboard::focus(ui, &copy_button);
+                copy_button.widget_info(|| {
+                    egui::WidgetInfo::labeled(
+                        egui::WidgetType::Button,
+                        true,
+                        format!("Copy picture {}", index + 1),
+                    )
+                });
+                ui.painter().circle_filled(
+                    copy_rect.center(),
+                    10.0,
+                    egui::Color32::from_black_alpha(if copy_button.hovered() || over_copy {
+                        230
+                    } else {
+                        185
+                    }),
+                );
+                super::design::draw(
+                    ui.painter(),
+                    copy_rect.shrink(4.0),
+                    Icon::Copy,
+                    if copy_button.hovered() || over_copy {
+                        colors.text
+                    } else {
+                        egui::Color32::from_gray(210)
+                    },
+                );
+                let remove_clicked = if self.markdown_preview {
+                    false
+                } else {
+                    let close = ui
+                        .interact(
+                            close_rect,
+                            Id::new(("remove_issue_picture", &picture.id)),
+                            egui::Sense::click(),
+                        )
+                        .on_hover_cursor(egui::CursorIcon::PointingHand)
+                        .on_hover_text("Remove picture");
+                    super::keyboard::focus(ui, &close);
+                    close.widget_info(|| {
+                        egui::WidgetInfo::labeled(
+                            egui::WidgetType::Button,
+                            true,
+                            format!("Remove picture {}", index + 1),
+                        )
+                    });
+                    ui.painter().circle_filled(
+                        close_rect.center(),
+                        10.0,
+                        egui::Color32::from_black_alpha(if close.hovered() || over_close {
+                            230
+                        } else {
+                            185
+                        }),
+                    );
+                    super::design::draw(
+                        ui.painter(),
+                        close_rect.shrink(4.0),
+                        Icon::Close,
+                        if close.hovered() || over_close {
+                            colors.text
+                        } else {
+                            egui::Color32::from_gray(210)
+                        },
+                    );
+                    close.clicked()
+                };
+                if remove_clicked {
+                    remove = Some(index);
+                } else if copy_button.clicked() {
+                    copy = Some(index);
+                } else if view.clicked()
+                    && let Ok(texture) = texture
+                {
+                    self.preview = Some((texture.clone(), Arc::new(picture.clone()), index + 1));
+                }
+                if pasted && index + 1 == draft.pictures.len() {
+                    view.scroll_to_me(Some(egui::Align::BOTTOM));
+                }
+            }
+        });
+        if let Some(index) = copy {
+            self.copy_picture(&draft.pictures[index]);
+        }
+        if let Some(index) = remove {
+            self.textures.remove(&draft.pictures.remove(index).id);
+            self.error.clear();
+        }
+    }
+
+    fn attachment_feedback(&self, ui: &mut egui::Ui, has_pictures: bool) {
+        let colors = crate::theme::palette(ui.ctx());
+        if !self.copy_error.is_empty() {
+            super::feedback::error(
+                ui,
+                "attachment_copy_error",
+                "Couldn’t copy image",
+                &self.copy_error,
+            );
+        }
+        if !self.error.is_empty() {
+            ui.add_space(7.0);
+            super::feedback::error(ui, "attachment_error", "Couldn’t add image", &self.error);
+        }
+        if has_pictures {
+            ui.add_space(4.0);
+            let copied = self
+                .copied
+                .as_ref()
+                .is_some_and(|(_, time)| time.elapsed() < std::time::Duration::from_secs(2));
+            ui.label(
+                RichText::new(if copied {
+                    "Image copied to clipboard"
+                } else {
+                    "Open a picture to view or copy its full resolution."
+                })
+                .size(9.0)
+                .color(if copied {
+                    colors.categories[1]
+                } else {
+                    colors.muted
+                }),
+            );
+            if copied {
+                ui.ctx()
+                    .request_repaint_after(std::time::Duration::from_secs(2));
+            }
+        }
     }
 }
 
@@ -747,7 +752,7 @@ mod tests {
                 |ctx| {
                     egui::CentralPanel::default().show(ctx, |ui| {
                         ui.set_width(400.0);
-                        editor.description(ui, &mut draft);
+                        editor.attachments(ui, &mut draft);
                     });
                 },
             );
@@ -797,7 +802,7 @@ mod tests {
             };
             editor.capture_input(ctx, &mut input, true);
             let _ = ctx.run(input, |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| editor.description(ui, draft));
+                egui::CentralPanel::default().show(ctx, |ui| editor.attachments(ui, draft));
                 editor.show_preview(ctx);
             });
         }

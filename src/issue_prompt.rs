@@ -145,6 +145,7 @@ fn show_with(
             color
         },
     );
+    super::keyboard::focus(ui, &response);
     response.widget_info(|| {
         egui::WidgetInfo::labeled(
             egui::WidgetType::Button,
