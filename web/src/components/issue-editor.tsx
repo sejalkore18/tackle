@@ -64,6 +64,7 @@ interface SavedDraft {
   issue: IssueInput;
   revision: string | null;
   requestId: string;
+  error?: string;
 }
 const recoverySchema = issueInput.extend({
   title: z.string().max(4000),
@@ -118,12 +119,14 @@ export function IssueEditor({
   readOnly = false,
   onClose,
   onSave,
+  isCurrentRevision,
   onDelete,
 }: {
   workspace: Workspace;
   username: string;
   initial: IssueInput;
   readOnly?: boolean;
+  isCurrentRevision: (revision: string | null) => boolean;
   onClose: () => void;
   onSave: (
     issue: IssueInput,
@@ -176,6 +179,7 @@ export function IssueEditor({
         setDraft(saved.issue);
         setRevision(saved.revision);
         setRequestId(saved.requestId);
+        if (typeof saved.error === "string") setError(saved.error);
         setRecovered(true);
       } else setRequestId(crypto.randomUUID());
     } catch (e) {
@@ -239,7 +243,7 @@ export function IssueEditor({
       try {
         if (!preserveRecovery.current) localStorage.removeItem(key);
       } catch {
-        /* The confirmed server save remains successful. */
+        /* The queued save remains available for sync. */
       }
       onClose();
     } catch (e) {
@@ -252,7 +256,7 @@ export function IssueEditor({
   const project = workspace.projects.find((p) => p.id === draft.projectId);
   const issueReference = current ? `${project?.key}-${current.number}` : null;
   const completedSubtasks = draft.subtasks.filter((task) => task.done).length;
-  const conflict = revision !== workspace.revision;
+  const conflict = !isCurrentRevision(revision);
   const updateHeaderTitle = (event: UIEvent<HTMLElement>) => {
     const titleBounds = titleField.current?.getBoundingClientRect();
     if (titleBounds)

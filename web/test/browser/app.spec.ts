@@ -1,13 +1,14 @@
 import { id, nativeRecords } from "../fixtures";
 import { restore } from "../../src/server/records";
 import { test, expect, type Page } from "@playwright/test";
-async function signIn(page: Page) {
+async function signIn(
+  page: Page,
+  username = test.info().project.name === "iphone"
+    ? "test-user-mobile"
+    : "test-user",
+) {
   await page.goto("/");
-  await page
-    .getByLabel("Username", { exact: true })
-    .fill(
-      test.info().project.name === "iphone" ? "test-user-mobile" : "test-user",
-    );
+  await page.getByLabel("Username", { exact: true }).fill(username);
   await page.getByLabel("Password", { exact: true }).fill("test-password-only");
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(
@@ -225,7 +226,7 @@ test("aligned navigation and bounded feedback keep modal actions reachable", asy
   }
   await context.setOffline(true);
   await expect(page.locator(".notice-warning")).toContainText(
-    "Reconnect to save",
+    "Changes sync when you reconnect",
   );
   await page.screenshot({
     path: `test-results/${info.project.name}-warning.png`,
@@ -236,10 +237,21 @@ test("aligned navigation and bounded feedback keep modal actions reachable", asy
   await page
     .getByLabel("Issue title", { exact: true })
     .fill("Draft with a failed save");
+  await page.evaluate(() => {
+    const setItem = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (key.startsWith("tackle:pending:"))
+        throw new DOMException(
+          "Test queue storage limit",
+          "QuotaExceededError",
+        );
+      setItem.call(this, key, value);
+    };
+  });
   await page.getByRole("button", { name: "Create issue", exact: true }).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog.locator(".notice-error")).toContainText(
-    "draft has been kept",
+    "could not keep this change for background sync",
   );
   await expect(dialog.locator(".notice-error")).toBeInViewport();
   await expect(
@@ -327,7 +339,7 @@ test("issue drafts cancel locally, persist across reload, and save the original 
   await expect(page.getByRole("dialog")).toHaveAccessibleName("PLT-1");
   await page.getByRole("button", { name: "Cancel", exact: true }).click();
 });
-test("offline and failed saves keep drafts; retries create one issue", async ({
+test("offline saves stay queued and reconnect creates one issue", async ({
   page,
   context,
 }) => {
@@ -339,13 +351,15 @@ test("offline and failed saves keep drafts; retries create one issue", async ({
   await page.getByLabel("Issue title", { exact: true }).fill(title);
   await context.setOffline(true);
   await page.getByRole("button", { name: "Create issue", exact: true }).click();
-  await expect(page.getByRole("dialog")).toBeVisible();
-  await expect(page.getByRole("dialog").getByRole("alert")).toContainText(
-    "offline",
-  );
-  await context.setOffline(false);
-  await page.getByRole("button", { name: "Create issue", exact: true }).click();
   await expect(page.getByRole("dialog")).not.toBeVisible();
+  await expect(
+    page.getByRole("button", { name: new RegExp(title) }),
+  ).toBeVisible();
+  await expect(
+    page.locator(".toast-viewport").getByText("Sync paused", { exact: true }),
+  ).toBeVisible();
+  await context.setOffline(false);
+  await expect(page.locator(".save-state")).toHaveText("All changes saved");
   await page.reload();
   await expect(
     page
@@ -1061,7 +1075,63 @@ test("workspace and project creation persist through reload", async ({
 
 test.describe("background synchronization", () => {
   test.use({ serviceWorkers: "block" });
-  test("a warm reload stays editable and a failed optimistic save restores the draft", async ({
+  test("a delayed create leaves editing responsive and dependent writes sync in order", async ({
+    page,
+  }) => {
+    await signIn(page, "test-user-sync");
+    let release!: () => void;
+    const blocked = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const requests: {
+      revision: string;
+      operation: { issue: { id?: string; title: string } };
+    }[] = [];
+    await page.route(`**/api/workspaces/${id}`, async (route) => {
+      if (route.request().method() === "POST") {
+        requests.push(route.request().postDataJSON());
+        if (requests.length === 1) await blocked;
+      }
+      await route.continue();
+    });
+    const title = `Queued issue ${test.info().project.name} ${Date.now()}`;
+    try {
+      await page
+        .getByRole("button", { name: "New issue in Backlog", exact: true })
+        .click();
+      await page.getByLabel("Issue title", { exact: true }).fill(title);
+      await page
+        .getByRole("button", { name: "Create issue", exact: true })
+        .click();
+      await expect(page.getByRole("dialog")).not.toBeVisible();
+      await page.getByRole("button", { name: new RegExp(title) }).click();
+      await page
+        .getByLabel("Issue title", { exact: true })
+        .fill(`${title} edited`);
+      await page.getByRole("button", { name: "Save", exact: true }).click();
+      await expect(page.getByRole("dialog")).not.toBeVisible();
+      await expect(
+        page.getByRole("button", { name: new RegExp(`${title} edited`) }),
+      ).toBeVisible();
+      await expect.poll(() => requests.length).toBe(1);
+      release();
+      await expect(page.locator(".save-state")).toHaveText("All changes saved");
+      expect(requests.map((request) => request.operation.issue.title)).toEqual([
+        title,
+        `${title} edited`,
+      ]);
+      expect(requests[1].operation.issue.id).toMatch(/^\d+$/);
+      expect(requests[1].revision).not.toEqual(requests[0].revision);
+      await page.reload();
+      await expect(
+        page.getByRole("button", { name: new RegExp(`${title} edited`) }),
+      ).toHaveCount(1);
+    } finally {
+      release();
+    }
+  });
+
+  test("a warm reload stays editable and a failed save survives another reload", async ({
     page,
   }) => {
     const path = "**/api/workspaces/0123456789abcdef01234567";
@@ -1083,6 +1153,7 @@ test.describe("background synchronization", () => {
     const writing = new Promise<void>((done) => {
       releaseWrite = done;
     });
+    const requestIds: string[] = [];
     await page.route(path, async (route) => {
       if (route.request().method() === "GET") {
         await reading;
@@ -1092,6 +1163,7 @@ test.describe("background synchronization", () => {
           body: JSON.stringify(stale),
         });
       } else {
+        requestIds.push(route.request().postDataJSON().requestId);
         await writing;
         await route.fulfill({
           status: 503,
@@ -1126,16 +1198,17 @@ test.describe("background synchronization", () => {
       ).toBeVisible();
       releaseWrite();
       await expect(
-        page
-          .locator(".card-title")
-          .filter({ hasText: /Explore keyboard-first/ }),
+        page.getByRole("button", { name: /Pending confirmation/ }),
       ).toBeVisible();
       await expect(
-        page.getByRole("dialog").getByText("Delayed save failed"),
+        page.locator(".toast-viewport").getByRole("alert"),
+      ).toContainText("Delayed save failed");
+      await page.reload({ waitUntil: "domcontentloaded" });
+      await expect(
+        page.getByRole("button", { name: /Pending confirmation/ }),
       ).toBeVisible();
-      await expect(page.getByLabel("Issue title", { exact: true })).toHaveValue(
-        "Pending confirmation",
-      );
+      await expect.poll(() => requestIds.length).toBe(2);
+      expect(requestIds[0]).toBe(requestIds[1]);
     } finally {
       releaseRead();
       releaseWrite();

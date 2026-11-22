@@ -10,8 +10,9 @@ import {
 // One confirmed snapshot per tab. The caller must verify the session and current
 // membership before reading it. Pictures here are descriptors, never PNG bytes.
 const key = "tackle:active-workspace:v1";
-const snapshot = z.object({
+export const workspaceSnapshot = z.object({
   id: workspaceId,
+  nextRecordId: z.string().regex(/^[1-9][0-9]{0,18}$/),
   name: z.string(),
   owner: z.string(),
   members: z.array(z.string()),
@@ -48,7 +49,7 @@ export function cachedWorkspace(
     if (!raw) return;
     const entry = JSON.parse(raw);
     if (entry.username !== username || entry.workspace?.id !== id) return;
-    const result = snapshot.safeParse(entry.workspace);
+    const result = workspaceSnapshot.safeParse(entry.workspace);
     if (result.success) return result.data;
   } catch {
     /* A fresh authorized read is always available. */

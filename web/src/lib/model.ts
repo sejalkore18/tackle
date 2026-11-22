@@ -87,6 +87,7 @@ export interface WorkspaceSummary {
   name: string;
 }
 export interface Workspace extends WorkspaceSummary {
+  nextRecordId: string;
   revision: string | null;
   owner: string;
   members: string[];
@@ -95,6 +96,9 @@ export interface Workspace extends WorkspaceSummary {
 }
 export interface WorkspaceSnapshot extends Workspace {
   loadVersion: string | null;
+}
+export interface MutationResult extends WorkspaceSnapshot {
+  committedRevision?: string | null;
 }
 export const mutation = z.discriminatedUnion("type", [
   z.object({ type: z.literal("saveIssue"), issue: issueInput }).strict(),
@@ -126,6 +130,7 @@ export const mutation = z.discriminatedUnion("type", [
 export type Mutation = z.infer<typeof mutation>;
 export const mutationRequest = z
   .object({
+    account: z.string().min(1).max(256).optional(),
     revision: z.string().nullable(),
     operation: mutation,
     requestId: z.string().uuid(),

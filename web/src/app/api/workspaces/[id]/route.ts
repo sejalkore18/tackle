@@ -1,4 +1,5 @@
 import type { NextRequest } from "next/server";
+import { AppError } from "../../../../lib/errors";
 import { mutationRequest, workspaceId } from "../../../../lib/model";
 import { sessionUser } from "../../../../server/auth";
 import { commitWorkspace, loadWorkspace } from "../../../../server/database";
@@ -33,9 +34,14 @@ export async function POST(request: NextRequest, context: Context) {
     checkOrigin(request);
     const username = await sessionUser(request),
       id = workspaceId.parse((await context.params).id);
-    const { revision, operation, requestId } = mutationRequest.parse(
+    const { account, revision, operation, requestId } = mutationRequest.parse(
       await body(request),
     );
+    if (account !== undefined && account !== username)
+      throw new AppError(
+        "The signed-in account changed. Sign in again to resume these changes.",
+        401,
+      );
     return json(
       await commitWorkspace(username, id, revision, operation, requestId),
     );

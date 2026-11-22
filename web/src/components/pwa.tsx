@@ -143,7 +143,7 @@ export function Pwa({ editing }: { editing: boolean }) {
         <Notice
           tone="warning"
           title="You’re offline"
-          message="You can keep editing. Reconnect to save."
+          message="Changes sync when you reconnect."
         />
       )}
       {waiting && (
@@ -152,7 +152,7 @@ export function Pwa({ editing }: { editing: boolean }) {
           title="An update is ready"
           message={
             editing
-              ? "Finish editing to update."
+              ? "Finish your current changes to update."
               : "Install the latest version when you’re ready."
           }
         >

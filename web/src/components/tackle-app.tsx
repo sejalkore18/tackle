@@ -1,5 +1,11 @@
 "use client";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+} from "react";
 import { api, post, RequestError, purgeUnavailableDrafts } from "../lib/client";
 import {
   blankIssue,
@@ -8,10 +14,12 @@ import {
   colors,
   inToday,
   labelColor,
+  mutation,
   priorities,
   type Issue,
   type IssueInput,
   type Mutation,
+  type MutationResult,
   type Project,
   type ProjectInput,
   type Status,
@@ -24,7 +32,14 @@ import {
   rememberWorkspace,
   forgetWorkspace,
 } from "../lib/workspace-cache";
-import { optimisticWorkspace } from "../lib/optimistic-workspace";
+import {
+  clearOutbox,
+  pendingWorkspace,
+  purgeUnavailableOutboxes,
+  readOutbox,
+  saveOutbox,
+  type Outbox,
+} from "../lib/workspace-outbox";
 import { AuthForm } from "./auth-form";
 import { Icon } from "./icons";
 import { IssueEditor, toInput } from "./issue-editor";
@@ -54,6 +69,12 @@ export function TackleApp() {
     [error, setError] = useState(""),
     [readOnly, setReadOnly] = useState(false),
     [saved, setSaved] = useState("");
+  const [pending, setPending] = useState(0);
+  const [syncStep, advanceSync] = useState(0);
+  const [syncError, setSyncError] = useState("");
+  const outbox = useRef<Outbox | null>(null);
+  const sending = useRef(false);
+  const acceptedRevisions = useRef(new Set<string | null>());
   const [query, setQuery] = useState(""),
     [label, setLabel] = useState(""),
     [priority, setPriority] = useState(""),
@@ -76,12 +97,17 @@ export function TackleApp() {
   const reads = useRef(0);
   const refreshInFlight = useRef(false);
   const visited = useRef(new Map<string, WorkspaceSnapshot>());
-  const accept = useCallback((account: string, w: WorkspaceSnapshot) => {
-    visited.current.set(w.id, w);
-    rememberWorkspace(account, w);
-    setWorkspace(w);
-    setReadOnly(false);
-  }, []);
+  const accept = useCallback(
+    (account: string, w: WorkspaceSnapshot, ownChange = false) => {
+      if (!ownChange && visited.current.get(w.id)?.revision !== w.revision)
+        acceptedRevisions.current.clear();
+      visited.current.set(w.id, w);
+      rememberWorkspace(account, w);
+      setWorkspace(w);
+      setReadOnly(false);
+    },
+    [],
+  );
   const isEditing = !!editor || projectEditor !== undefined || workspaceEditor;
   useEffect(() => {
     const query = matchMedia("(max-width: 900px)");
@@ -128,6 +154,10 @@ export function TackleApp() {
   const clearAccount = useCallback(() => {
     ++reads.current;
     visited.current.clear();
+    outbox.current = null;
+    acceptedRevisions.current.clear();
+    setPending(0);
+    setSyncError("");
     forgetWorkspace();
     locked.current = false;
     setBusy(false);
@@ -222,6 +252,10 @@ export function TackleApp() {
         if (!active) return;
         setUsername(username);
         try {
+          purgeUnavailableOutboxes(
+            username,
+            list.map((w) => w.id),
+          );
           purgeUnavailableDrafts(
             username,
             list.map((w) => w.id),
@@ -240,6 +274,14 @@ export function TackleApp() {
         }
         const selected = list.find((w) => w.id === preferred) ?? list[0];
         if (selected) {
+          const queued = readOutbox(username, selected.id);
+          if (queued) {
+            outbox.current = queued;
+            visited.current.set(selected.id, queued.base);
+            setWorkspace(pendingWorkspace(queued));
+            setPending(queued.changes.length);
+            return;
+          }
           const cached = cachedWorkspace(username, selected.id);
           if (cached) {
             visited.current.set(selected.id, cached);
@@ -290,6 +332,7 @@ export function TackleApp() {
         openingId ||
         refreshInFlight.current ||
         locked.current ||
+        outbox.current ||
         isEditing ||
         loading ||
         !username
@@ -306,6 +349,10 @@ export function TackleApp() {
         for (const id of visited.current.keys())
           if (!available.has(id)) visited.current.delete(id);
         try {
+          purgeUnavailableOutboxes(
+            username,
+            list.map((w) => w.id),
+          );
           purgeUnavailableDrafts(
             username,
             list.map((w) => w.id),
@@ -421,28 +468,26 @@ export function TackleApp() {
     window.addEventListener("keydown", handle);
     return () => window.removeEventListener("keydown", handle);
   }, [username, isEditing, addIssue]);
-  const commit = async (
-    operation: Mutation,
-    revision = workspace?.revision ?? null,
-    requestId = crypto.randomUUID(),
-  ) => {
+  const commitConfirmed = async (operation: Mutation) => {
     if (readOnly)
       throw new Error(
         "This workspace is read-only until its saved data is repaired and reloaded. Your draft is preserved.",
       );
-    if (!workspace || locked.current)
+    if (!workspace || locked.current || outbox.current)
       throw new Error("Wait for the current operation to finish.");
     const id = workspace.id;
     ++reads.current;
-    const preview = optimisticWorkspace(workspace, operation, requestId);
-    setWorkspace(preview);
     locked.current = true;
     setBusy(true);
     setError("");
     try {
       const w = await api<WorkspaceSnapshot>(
         `/workspaces/${id}`,
-        post({ revision, operation, requestId }),
+        post({
+          revision: workspace.revision,
+          operation,
+          requestId: crypto.randomUUID(),
+        }),
       );
       if (username) accept(username, w);
       setSaved("All changes saved");
@@ -452,12 +497,9 @@ export function TackleApp() {
         ),
       );
     } catch (e) {
-      setWorkspace(workspace);
       if (e instanceof RequestError && e.status === 409) {
         try {
-          const latest = await load(id);
-          if (latest && operation.type === "saveProject")
-            projectRevision.current = latest.revision;
+          await load(id);
         } catch {
           /* Keep the original save error and draft. */
         }
@@ -482,15 +524,267 @@ export function TackleApp() {
       setBusy(false);
     }
   };
+  const isCurrentRevision = (revision: string | null) =>
+    revision === workspace?.revision || acceptedRevisions.current.has(revision);
+  const commit = async (
+    operation: Mutation,
+    revision = workspace?.revision ?? null,
+    requestId = crypto.randomUUID(),
+  ) => {
+    if (readOnly)
+      throw new Error(
+        "This workspace is read-only until its saved data is repaired and reloaded. Your draft is preserved.",
+      );
+    if (!workspace || !username || locked.current)
+      throw new Error("Wait for the current operation to finish.");
+    if (!isCurrentRevision(revision))
+      throw new Error(
+        "Review the latest workspace changes before saving this draft.",
+      );
+    const validated = mutation.safeParse(operation);
+    if (!validated.success) throw new Error(validated.error.issues[0].message);
+    const existing = outbox.current;
+    const base = existing?.base ?? visited.current.get(workspace.id);
+    if (!base) throw new Error("Reload this workspace before saving changes.");
+    const next: Outbox = {
+      base,
+      changes: [
+        ...(existing?.changes ?? []),
+        {
+          operation: validated.data,
+          requestId,
+          time: Math.floor(Date.now() / 1000),
+        },
+      ],
+    };
+    if (
+      operation.type === "saveProject" &&
+      workspace.projects.some(
+        (project) =>
+          project.id !== operation.project.id &&
+          project.key === operation.project.key,
+      )
+    )
+      throw new Error("This project key is already in use.");
+    const preview = pendingWorkspace(next);
+    try {
+      if (!existing && readOutbox(username, base.id))
+        throw new Error("Pending browser changes must be restored first.");
+      saveOutbox(username, next);
+    } catch {
+      throw new Error(
+        "The browser could not keep this change for background sync. Free browser storage and try saving again.",
+      );
+    }
+    ++reads.current;
+    outbox.current = next;
+    setWorkspace(preview);
+    setPending(next.changes.length);
+    setSaved("");
+  };
+
+  const editorIsOpen = useEffectEvent(() => isEditing);
+  const recoverFailedIssue = useEffectEvent(
+    async (queued: Outbox, { status, message }: RequestError) => {
+      const { operation, requestId } = queued.changes[0];
+      if (
+        !username ||
+        queued.changes.length !== 1 ||
+        isEditing ||
+        operation.type !== "saveIssue"
+      )
+        return false;
+      const fresh =
+        status === 409
+          ? await api<WorkspaceSnapshot>(`/workspaces/${queued.base.id}`)
+          : queued.base;
+      if (outbox.current !== queued || editorIsOpen()) return false;
+      const issue = operation.issue;
+      const key = `tackle:draft:${username}:${queued.base.id}:${issue.id ?? "new"}`;
+      if (localStorage.getItem(key) !== null) return false;
+      localStorage.setItem(
+        key,
+        JSON.stringify({
+          issue,
+          requestId,
+          revision: queued.base.revision,
+          error: status === 422 ? message : undefined,
+        }),
+      );
+      clearOutbox(username, queued.base.id);
+      outbox.current = null;
+      setPending(0);
+      accept(username, fresh);
+      if (status === 422) {
+        setReadOnly(true);
+        forgetWorkspace();
+      }
+      setEditor(issue);
+      return true;
+    },
+  );
+
+  const drain = useEffectEvent(async () => {
+    const started = outbox.current;
+    if (!username || !started || sending.current || syncError) return;
+    const {
+      base,
+      changes: [head],
+    } = started;
+    sending.current = true;
+    try {
+      const saved = await api<MutationResult>(`/workspaces/${base.id}`, {
+        ...post({
+          account: username,
+          revision: base.revision,
+          operation: head.operation,
+          requestId: head.requestId,
+        }),
+        signal: AbortSignal.timeout(30_000),
+      });
+      const latest = outbox.current;
+      if (!latest || latest.changes[0] !== head) return;
+      const [, ...remaining] = latest.changes;
+      const revision =
+        saved.committedRevision === undefined
+          ? saved.revision
+          : saved.committedRevision;
+      const { committedRevision: _, ...snapshot } = saved;
+      if (remaining.length) {
+        // A replay can return a newer snapshot. Keep the original revision guard
+        // for dependent writes when another client advanced the workspace.
+        const nextBase =
+          revision === saved.revision
+            ? snapshot
+            : {
+                ...pendingWorkspace({ base, changes: [head] }),
+                revision,
+              };
+        const next: Outbox = {
+          base: nextBase,
+          changes: remaining as Outbox["changes"],
+        };
+        saveOutbox(username, next);
+        outbox.current = next;
+        visited.current.set(base.id, nextBase);
+        setWorkspace(pendingWorkspace(next));
+      } else {
+        clearOutbox(username, base.id);
+        outbox.current = null;
+        accept(username, snapshot, revision === saved.revision);
+        setSaved("All changes saved");
+      }
+      if (revision === saved.revision)
+        acceptedRevisions.current.add(base.revision);
+      setPending(remaining.length);
+      if (remaining.length) advanceSync((step) => step + 1);
+      setWorkspaces((list) =>
+        list.map((item) =>
+          item.id === snapshot.id
+            ? { id: snapshot.id, name: snapshot.name }
+            : item,
+        ),
+      );
+    } catch (failure) {
+      const latest = outbox.current;
+      if (!latest || latest.changes[0] !== head) return;
+      if (failure instanceof RequestError) {
+        if (failure.status === 401) {
+          clearAccount();
+          return;
+        }
+        if (failure.status === 403) {
+          try {
+            clearOutbox(username, base.id);
+          } catch {
+            /* Hide revoked data even when browser storage is unavailable. */
+          }
+          outbox.current = null;
+          setPending(0);
+          setWorkspace(null);
+          setEditor(null);
+          setProjectEditor(undefined);
+          visited.current.delete(base.id);
+          forgetWorkspace();
+          setError(failure.message);
+          return;
+        }
+        if (failure.status === 409 || failure.status === 422) {
+          if (failure.status === 422) {
+            setReadOnly(true);
+            forgetWorkspace();
+          }
+          try {
+            if (await recoverFailedIssue(latest, failure)) {
+              if (failure.status === 422) setError(failure.message);
+              return;
+            }
+          } catch {
+            /* Keep the complete queue when draft recovery fails. */
+          }
+        }
+      }
+      setSyncError((failure as Error).message);
+    } finally {
+      sending.current = false;
+    }
+  });
+  useEffect(() => {
+    if (pending && !syncError) void drain();
+  }, [pending, syncError, syncStep, username]);
+  useEffect(() => {
+    if (!pending) return;
+    const retry = () => setSyncError("");
+    const prevent = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener("online", retry);
+    window.addEventListener("beforeunload", prevent);
+    return () => {
+      window.removeEventListener("online", retry);
+      window.removeEventListener("beforeunload", prevent);
+    };
+  }, [pending]);
+  const discardPending = () => {
+    if (
+      !username ||
+      !outbox.current ||
+      sending.current ||
+      !window.confirm("Discard all pending changes for this workspace?")
+    )
+      return;
+    const { base } = outbox.current;
+    try {
+      clearOutbox(username, base.id);
+      outbox.current = null;
+      setPending(0);
+      setSyncError("");
+      accept(username, base);
+      if (readOnly) setReadOnly(true);
+      void refresh();
+    } catch {
+      setError("Could not clear the pending changes from browser storage.");
+    }
+  };
   const selectWorkspace = async (id: string) => {
-    if (locked.current || workspace?.id === id) return;
+    if (locked.current || outbox.current || workspace?.id === id) return;
     const generation = ++reads.current;
+    acceptedRevisions.current.clear();
     const cached = visited.current.get(id);
     setOpeningId(id);
     setWorkspace(cached ?? null);
     setReadOnly(false);
     navigate("all");
     try {
+      if (username) {
+        const queued = readOutbox(username, id);
+        if (queued) {
+          outbox.current = queued;
+          visited.current.set(id, queued.base);
+          setWorkspace(pendingWorkspace(queued));
+          setPending(queued.changes.length);
+          localStorage.setItem(`tackle:workspace:${username}`, id);
+          return;
+        }
+      }
       const fresh = await load(id, {
         current: cached?.loadVersion,
         generation,
@@ -589,7 +883,7 @@ export function TackleApp() {
               <select
                 aria-label="Workspace"
                 value={workspace?.id ?? openingId ?? ""}
-                disabled={busy}
+                disabled={busy || !!pending}
                 onChange={(e) => void selectWorkspace(e.target.value)}
               >
                 {!workspace && <option value="">Select workspace</option>}
@@ -606,7 +900,7 @@ export function TackleApp() {
               aria-label="Create workspace"
               title="Create workspace"
               onClick={() => setWorkspaceEditor(true)}
-              disabled={busy}
+              disabled={busy || !!pending}
             >
               <Icon name="plus" size={12} />
             </button>
@@ -778,9 +1072,20 @@ export function TackleApp() {
             )}
           </div>
           <div className="header-actions">
-            <span className="save-state" role="status">
-              <span className={`connection-dot ${busy ? "pending" : ""}`} />
-              {busy ? "Saving…" : saved || "Workspace connected"}
+            <span
+              className={`save-state${pending ? " sync-pending" : ""}`}
+              role="status"
+            >
+              <span
+                className={`connection-dot ${busy || pending ? "pending" : ""}`}
+              />
+              {syncError
+                ? "Sync paused"
+                : pending
+                  ? "Syncing…"
+                  : busy
+                    ? "Saving…"
+                    : saved || "Workspace connected"}
             </span>
             {page === "projects" ? (
               <button
@@ -807,7 +1112,7 @@ export function TackleApp() {
               className="icon-button"
               aria-label="Reload data"
               title="Reload data"
-              disabled={busy || isEditing}
+              disabled={busy || isEditing || !!pending}
               onClick={() => void refresh()}
             >
               <Icon name="reload" className={busy ? "spin" : ""} />
@@ -820,6 +1125,7 @@ export function TackleApp() {
             username={username}
             workspace={workspace}
             busy={busy}
+            syncPending={!!pending}
             readOnly={readOnly}
             theme={theme}
             onTheme={(t) => {
@@ -836,7 +1142,7 @@ export function TackleApp() {
               setError("");
             }}
             onAddMember={(name) =>
-              commit({ type: "addMember", username: name })
+              commitConfirmed({ type: "addMember", username: name })
             }
             onEditProject={editProject}
             onCreateWorkspace={() => setWorkspaceEditor(true)}
@@ -1011,7 +1317,35 @@ export function TackleApp() {
           </>
         )}
         <ToastViewport>
-          <Pwa editing={isEditing || busy} />
+          <Pwa editing={isEditing || busy || !!pending} />
+          {syncError && (
+            <Notice
+              tone="error"
+              title="Sync paused"
+              message={`${syncError} Your pending changes are kept in this tab.`}
+            >
+              <button type="button" onClick={() => setSyncError("")}>
+                Retry sync
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(
+                      JSON.stringify(outbox.current?.changes, null, 2),
+                    );
+                  } catch {
+                    setError("Could not copy the pending changes.");
+                  }
+                }}
+              >
+                Copy pending changes
+              </button>
+              <button type="button" onClick={discardPending}>
+                Discard pending changes
+              </button>
+            </Notice>
+          )}
           {error && (
             <Notice
               tone="error"
@@ -1033,6 +1367,7 @@ export function TackleApp() {
           username={username}
           initial={editor}
           readOnly={readOnly}
+          isCurrentRevision={isCurrentRevision}
           onClose={() => setEditor(null)}
           onSave={(issue, revision, requestId) =>
             commit({ type: "saveIssue", issue }, revision, requestId)

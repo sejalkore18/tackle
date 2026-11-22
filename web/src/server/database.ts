@@ -10,6 +10,7 @@ import { AppError } from "../lib/errors";
 import {
   workspaceId,
   type Mutation,
+  type MutationResult,
   type WorkspaceSnapshot,
   type WorkspaceSummary,
 } from "../lib/model";
@@ -360,7 +361,7 @@ export function commitWorkspace(
   revision: string | null,
   operation: Mutation,
   requestId: string,
-) {
+): Promise<MutationResult> {
   return transaction(async (client, session) => {
     const metadata = await authorize(client, session, username, id),
       db = client.db(id);
@@ -371,8 +372,9 @@ export function commitWorkspace(
     }; // Validate every saved record before mutation.
     const receiptId = `${username}:${requestId}`;
     const receipts = db.collection<MongoRecord>("web_mutations");
-    if (await receipts.findOne({ _id: receiptId }, { session }))
-      return original;
+    const receipt = await receipts.findOne({ _id: receiptId }, { session });
+    if (receipt)
+      return { ...original, committedRevision: receipt.revision ?? null };
     if ((metadata.revision ?? null) !== revision)
       throw new AppError(
         "This workspace changed on another device. Reload, then reopen your preserved draft and review it before saving.",
@@ -476,7 +478,11 @@ export function commitWorkspace(
     if (!saved.matchedCount)
       throw new AppError("This workspace changed. Reload and try again.", 409);
     await receipts.insertOne(
-      { _id: receiptId, created_at: new Date() },
+      {
+        _id: receiptId,
+        created_at: new Date(),
+        revision: changed.metadata.revision,
+      },
       { session },
     );
     return {
