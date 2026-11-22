@@ -212,6 +212,21 @@ test("transactional saves are revision-safe and retrying a lost response never d
     requestId,
   );
   assert.equal(saved.issues.length, original.issues.length + 1);
+  assert.equal(saved.issues.at(-1)?.id, original.nextRecordId);
+  const advanced = await commitWorkspace(
+    "test-user",
+    id,
+    saved.revision,
+    {
+      type: "saveIssue",
+      issue: {
+        ...operation.issue,
+        id: original.nextRecordId,
+        title: "Edited after creation",
+      },
+    },
+    randomUUID(),
+  );
   const retried = await commitWorkspace(
     "test-user",
     id,
@@ -220,6 +235,8 @@ test("transactional saves are revision-safe and retrying a lost response never d
     requestId,
   );
   assert.equal(retried.issues.length, saved.issues.length);
+  assert.equal(retried.revision, advanced.revision);
+  assert.equal(retried.committedRevision, saved.revision);
   await assert.rejects(
     commitWorkspace(
       "test-user",

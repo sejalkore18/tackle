@@ -2558,6 +2558,11 @@ kbd {
   .save-state {
     display: none;
   }
+  .save-state.sync-pending {
+    display: flex;
+    gap: 4px;
+    margin-right: 0;
+  }
   .board {
     gap: 12px;
     padding: 16px;

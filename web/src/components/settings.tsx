@@ -17,6 +17,7 @@ export function Settings({
   workspace,
   theme,
   busy,
+  syncPending,
   readOnly,
   onTheme,
   onLogout,
@@ -29,6 +30,7 @@ export function Settings({
   workspace: Workspace | null;
   theme: string;
   busy: boolean;
+  syncPending: boolean;
   readOnly: boolean;
   onTheme: (theme: string) => void;
   onLogout: () => Promise<void>;
@@ -117,7 +119,7 @@ export function Settings({
             <span>{username}</span>
           </span>
           <button
-            disabled={busy}
+            disabled={busy || syncPending}
             onClick={async () => {
               try {
                 await onLogout();
@@ -137,7 +139,7 @@ export function Settings({
           <h2 id="settings-workspace" tabIndex={-1}>
             Workspace
           </h2>
-          <button onClick={onCreateWorkspace} disabled={busy}>
+          <button onClick={onCreateWorkspace} disabled={busy || syncPending}>
             <Icon name="plus" /> Create workspace
           </button>
         </div>
@@ -152,7 +154,7 @@ export function Settings({
                   setFeedback({
                     section: "workspace",
                     tone: "success",
-                    message: "Workspace renamed.",
+                    message: "Workspace rename queued.",
                   });
                 } catch (error) {
                   report("workspace", error);
@@ -227,7 +229,7 @@ export function Settings({
                 </label>
                 <button
                   className="primary"
-                  disabled={workspaceBusy || !member.trim()}
+                  disabled={workspaceBusy || syncPending || !member.trim()}
                 >
                   {busy ? "Adding…" : "Add collaborator"}
                 </button>

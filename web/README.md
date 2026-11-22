@@ -80,8 +80,7 @@ The service worker caches **public assets only**. API results, authenticated
 pictures, and workspace records never enter Cache Storage. An offline reload
 shows a reconnect page that retries when the connection returns or when the app
 returns to the foreground with a connection. An already-open workspace remains
-in memory and can be edited, but saving requires a connection. There is no offline
-mutation replay.
+editable and queues changes for replay when the connection returns.
 
 Issue drafts are saved to browser local storage by account/workspace/issue, with
 one new-issue draft per workspace. Reopen that editor after reconnecting/signing
@@ -89,13 +88,16 @@ in to recover it. Save or Cancel removes the recovery copy. Logout clears visibl
 state while retaining account-scoped drafts. The tab keeps one confirmed workspace
 in session storage. A reload checks the account and current workspace memberships
 before showing it. Visible tabs revalidate on focus, reconnect, and once a minute.
-Issue and project edits appear immediately during a save. A failed save restores
-the confirmed board and reopens the draft. Malformed copies are preserved.
-Storage failures appear in the editor; keep it open or copy the draft. Private
-browsing, site-data clearing, or browser eviction can remove browser storage.
+Workspace content edits appear immediately after the browser saves them to the
+tab's sync queue. The queue survives reloading the same tab and sends one change
+at a time against the last confirmed revision. Keep the tab open until it says
+**All changes saved**. A paused queue offers retry and recovery actions. If a
+single issue save conflicts with another device, Tackle can reopen its saved draft
+for review. Malformed copies are preserved. Private browsing, site-data clearing,
+or browser eviction can remove browser storage.
 Each production build has its own service worker version. The app checks for
 updates on reconnect and when it returns to the foreground. Apply an update
-with **Update now** after closing open editors.
+with **Update now** after closing open editors and syncing pending changes.
 
 Desktop shortcuts: N/Command-N for new issue, Command-F for search, Command-comma
 for Settings, Command-1/2 for Board/List, Command-Return to save, and Escape to

@@ -276,6 +276,10 @@ export function restore(
   const users = members(m);
   return {
     id,
+    nextRecordId: (m.next_id === undefined
+      ? highest + 1n
+      : integer(m.next_id)
+    ).toString(),
     name: string(m.name),
     revision: m.revision ?? null,
     owner: users[0],

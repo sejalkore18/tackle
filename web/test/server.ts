@@ -7,7 +7,7 @@ process.env.MONGOMS_DOWNLOAD_DIR = "/tmp/tackle-mongodb-binaries";
 const replica = await MongoMemoryReplSet.create({ replSet: { count: 1 } });
 const client = await new MongoClient(replica.getUri()).connect();
 const r = nativeRecords();
-r.metadata.collaborators = ["test-user-mobile"];
+r.metadata.collaborators = ["test-user-mobile", "test-user-sync"];
 for (const [collection, documents] of Object.entries({
   workspace_metadata: [r.metadata],
   projects: r.projects,
@@ -23,16 +23,19 @@ await client
   .insertMany([
     { username: "test-user", workspace_ids: [id] },
     { username: "test-user-mobile", workspace_ids: [id] },
+    { username: "test-user-sync", workspace_ids: [id] },
   ]);
 await client
   .db("tackle_users")
   .collection("user_auth")
   .insertMany(
     await Promise.all(
-      ["test-user", "test-user-mobile"].map(async (username) => ({
-        username,
-        password_hash: await hash("test-password-only"),
-      })),
+      ["test-user", "test-user-mobile", "test-user-sync"].map(
+        async (username) => ({
+          username,
+          password_hash: await hash("test-password-only"),
+        }),
+      ),
     ),
   );
 await client.close();

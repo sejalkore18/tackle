@@ -1,10 +1,9 @@
 import type { Mutation, Workspace, Status, Issue } from "./model";
 
-// Provisional IDs only exist in this view while the mutation is outstanding.
+// The revision guard makes allocation from the confirmed counter deterministic.
 export function optimisticWorkspace(
   workspace: Workspace,
   operation: Mutation,
-  requestId: string,
   now = Math.floor(Date.now() / 1000),
 ): Workspace {
   const completed = (issue: Issue | undefined, status: Status) =>
@@ -65,7 +64,7 @@ export function optimisticWorkspace(
       if (!project || (input.id && !old)) return workspace;
       const issue = {
         ...input,
-        id: old?.id ?? requestId,
+        id: old?.id ?? workspace.nextRecordId,
         number: old?.number ?? project.nextIssue,
         createdAt: old ? old.createdAt : now,
         completedAt: completed(old, input.status),
@@ -73,6 +72,19 @@ export function optimisticWorkspace(
       };
       return {
         ...workspace,
+        nextRecordId: old
+          ? workspace.nextRecordId
+          : (BigInt(workspace.nextRecordId) + 1n).toString(),
+        projects: old
+          ? workspace.projects
+          : workspace.projects.map((item) =>
+              item === project
+                ? {
+                    ...item,
+                    nextIssue: (BigInt(item.nextIssue) + 1n).toString(),
+                  }
+                : item,
+            ),
         issues: old
           ? workspace.issues.map((i) => (i === old ? issue : i))
           : [...workspace.issues, issue],
@@ -82,13 +94,16 @@ export function optimisticWorkspace(
       const input = operation.project;
       return {
         ...workspace,
+        nextRecordId: input.id
+          ? workspace.nextRecordId
+          : (BigInt(workspace.nextRecordId) + 1n).toString(),
         projects: input.id
           ? workspace.projects.map((p) =>
               p.id === input.id ? { ...p, ...input, id: p.id } : p,
             )
           : [
               ...workspace.projects,
-              { ...input, id: requestId, nextIssue: "1" },
+              { ...input, id: workspace.nextRecordId, nextIssue: "1" },
             ],
       };
     }

@@ -821,6 +821,10 @@ Settings uses section shortcuts, visual theme choices, and feedback next to the
 action that triggered it. Keep sign-in reachable in short viewports and let
 touch users choose when to open the keyboard.
 
+Web content saves update the workspace immediately and show sync status in the
+header while queued writes run in order. Keep editing and page navigation usable
+while writes are pending. Use a persistent toast when background sync pauses.
+
 The web sign-in and account creation forms share a centered 420-pixel card and
 use the bundled mark above it. The sign-in page uses a faint violet glow and
 dot pattern behind the card, a highlighted top edge, and a violet gradient on
