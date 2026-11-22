@@ -333,7 +333,8 @@ and description content where their existing components do.
   also provides the New project action. A shared 25-point reload icon button sits
   at the far right of this header, after New project in the Projects view. It uses
   the shared muted icon treatment and “Reload data” tooltip. A 15-point spinner
-  replaces it during account reload; disable controls until loading completes.
+  replaces it during manual reload. Leave the header stable during automatic
+  checks and keep controls available during network reads.
 - Toolbar height: 56, with 20-point horizontal inset. It holds view tabs, filters,
   issue count, and search without becoming another page heading.
 - Sidebar navigation rows: 32 high, 5-point radius, 3 × 20 accent selection marker.
@@ -532,10 +533,11 @@ are cleared on submission; only salted hashes are saved remotely. Logout clears
 form state and preserves local workspace data. A successful sign-in atomically
 stores only its username in the local session marker. Restoring a session uses the
 account's validated local cache; no password or hash is stored in the marker.
-Launch and focus regain queue a background account refresh; the header reload
-action uses the same flow. Preserve pending local data, drafts, and valid navigation.
-Wait for dialogs, drags, menus, uploads, membership requests, and deletion checks
-before starting; keep cached data and visible feedback when refreshing fails.
+Launch queues a background account check. While focused, check at most once a
+minute, including when returning to the app. Keep the board, scroll position, and
+current navigation when the cache is unchanged. Apply changed data after dialogs,
+drags, menus, uploads, membership requests, and deletion checks finish. Keep
+cached data and show feedback when refreshing fails.
 Retry sync in a reload error toast queues a full account reload. Keep the error
 visible until reload finishes, and resume pending uploads after a successful reload.
 Explicit sign-in also refreshes remote data. Logout must durably clear the marker before

@@ -1498,12 +1498,12 @@ impl Tackle {
                     );
                 }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if self.account_refresh.busy() {
+                    if self.account_refresh.reloading() {
                         ui.add(egui::Spinner::new().size(15.0))
                             .on_hover_text("Reloading data…");
                     } else {
                         let response = ui
-                            .add_enabled_ui(!self.account_refresh.requested(), |ui| {
+                            .add_enabled_ui(!self.account_refresh.manual(), |ui| {
                                 design::icon_button_with_id(
                                     ui,
                                     Id::new("reload_data"),

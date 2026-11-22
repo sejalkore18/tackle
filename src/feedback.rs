@@ -359,8 +359,7 @@ impl super::Tackle {
         }
         let retry_reloads = reload_failed && !conflicts && !self.storage_blocked;
         let retry_available = retry_reloads || self.workspace_accounts.needs_retry();
-        let retrying =
-            retry_reloads && (self.account_refresh.busy() || self.account_refresh.requested());
+        let retrying = retry_reloads && self.account_refresh.manual();
         let dismissible = !conflicts && !self.storage_blocked;
         let mut retry = false;
         let mut dismiss = false;
