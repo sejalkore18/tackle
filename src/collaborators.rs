@@ -53,6 +53,11 @@ impl Form {
         self.error.clear();
         self.message.clear();
     }
+    pub fn refresh_next_use(&mut self) {
+        if !self.busy() {
+            self.attempted_load = false;
+        }
+    }
     pub fn busy(&self) -> bool {
         self.pending.is_some()
     }

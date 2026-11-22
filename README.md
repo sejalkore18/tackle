@@ -33,9 +33,10 @@ To build Tackle with a MongoDB connection string, copy
 `config/mongodb-uri.example.txt` to `config/mongodb-uri.txt` and replace its
 contents with the complete URI on a single line, without quotes.
 `cargo run --locked` and `bash scripts/bundle-macos.sh` both compile it into the
-executable. The file is Git-ignored and is only needed at build time. Rebuild and
-replace the app after changing the URI. Sign-in and sync require a build with an
-embedded URI.
+executable. The file is Git-ignored and is only needed at build time. The macOS
+bundler checks its contents when selecting the release build, including when
+the file was restored with an older modification time. Rebuild and replace the
+app after changing the URI. Sign-in and sync require a build with an embedded URI.
 
 Anyone with the executable or app zip can extract the embedded URI and any
 credentials it contains. Keep builds containing private credentials private.
@@ -49,14 +50,16 @@ Tackle remembers a successful sign-in in `session.json` at the data root. The
 marker stores a version and username only, never a password or password hash.
 Relaunching opens that account's validated local cache without showing Sign In,
 including while offline. Pending local uploads resume when connectivity permits;
-remote changes refresh in the background on launch, on focus, and once a minute
-while the window is active. Automatic refresh checks authorized revisions and reuses
-validated cached picture bytes when their content digests match. Use the reload
+Tackle checks for remote changes in the background on launch and at most once a
+minute while the window is active. Switching back to the app uses the same interval.
+An unchanged result leaves the current view and scroll position intact. Automatic
+checks verify authorized revisions and reuse validated cached picture bytes when
+their content digests match. Use the reload
 icon at the far right of the workspace/project header to refresh all account data
 manually. Reload waits for open dialogs, drags, and active
 syncs to finish, preserves pending local edits and device-only workspaces, and
-keeps the current page when it still exists. The reload icon spins while the
-workspace stays interactive during network reads. A local edit supersedes an
+keeps the current page when it still exists. During a manual reload, the header
+shows a spinner while the workspace stays interactive during network reads. A local edit supersedes an
 older refresh. Cache installation waits for editing to finish. Connection failures
 leave cached data available and show an error. Click reload to retry. Log out clears the saved
 session, so the next launch asks for credentials. If the session or cache is

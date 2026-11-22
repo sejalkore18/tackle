@@ -18,6 +18,12 @@ pub(super) struct Loaded {
     pub registry: Registry,
     pub preferences: Preferences,
 }
+
+pub(super) enum Refresh {
+    Unchanged(Loaded),
+    Updated(Loaded),
+}
+
 fn account_repo(base: &Repository, username: &str) -> Repository {
     let key = format!("{:x}", Sha256::digest(username.as_bytes()));
     base.account(&key)
@@ -62,14 +68,16 @@ impl Loaded {
             }
             return Self::persist(base, username, Workspace::empty(), vec![]);
         }
-        Self::refresh(base, username, false, || Ok(()))
+        Self::refresh(base, username, false, || Ok(())).map(|result| match result {
+            Refresh::Unchanged(loaded) | Refresh::Updated(loaded) => loaded,
+        })
     }
     pub fn refresh(
         base: &Repository,
         username: &str,
         full: bool,
         mut before_write: impl FnMut() -> Result<(), String>,
-    ) -> Result<Self, String> {
+    ) -> Result<Refresh, String> {
         let client = super::auth::client()?;
         super::workspace_deletion::purge_known_deleted(
             base,
@@ -240,16 +248,21 @@ impl Loaded {
                 .load_view_preferences::<Preferences>()?
                 .unwrap_or_default();
             preferences.validate()?;
-            before_write()?;
-            return Ok(Self {
+            let loaded = Self {
                 username: username.to_owned(),
                 state: combined,
                 repo,
                 registry: Registry::from_links(selected_links),
                 preferences,
-            });
+            };
+            if full {
+                before_write()?;
+                return Ok(Refresh::Updated(loaded));
+            }
+            return Ok(Refresh::Unchanged(loaded));
         }
         Self::persist_when(base, username, combined, selected_links, before_write)
+            .map(Refresh::Updated)
     }
     fn persist(
         base: &Repository,
@@ -555,6 +568,12 @@ mod tests {
             loaded.state.issues.iter().map(|i| i.id).collect::<Vec<_>>(),
             state.issues.iter().map(|i| i.id).collect::<Vec<_>>()
         );
+        assert!(matches!(
+            Loaded::refresh(&base, &alice, false, || {
+                Err("An unchanged refresh must not request cache write access.".into())
+            }),
+            Ok(Refresh::Unchanged(_))
+        ));
         let mut pending = loaded.state;
         pending.teamspaces[0].name = "Alice unsynced name".into();
         let mut registry = loaded.registry;

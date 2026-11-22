@@ -5,7 +5,17 @@ if [[ "$(uname -s)" != "Darwin" ]]; then
   echo "Build the macOS app on a Mac." >&2
   exit 1
 fi
-cargo build --release --locked
+MONGODB_CONFIG="config/mongodb-uri.txt"
+if [[ -e "$MONGODB_CONFIG" ]]; then
+  # Cargo normally uses modification times. Include the config contents in the
+  # build fingerprint so a restored file cannot reuse an offline release build.
+  fingerprint=$(shasum -a 256 < "$MONGODB_CONFIG")
+  fingerprint="${fingerprint%% *}"
+else
+  fingerprint="offline"
+  echo "Building an offline app. Add $MONGODB_CONFIG to enable account sync."
+fi
+TACKLE_MONGODB_CONFIG_FINGERPRINT="$fingerprint" cargo build --release --locked
 APP="dist/Tackle.app"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp target/release/tackle "$APP/Contents/MacOS/tackle"

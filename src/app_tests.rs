@@ -4346,9 +4346,10 @@ fn focus_refresh_waits_for_drafts_and_failure_preserves_memory_and_disk() {
         panic!()
     };
     draft.title = "Unsaved draft".into();
-    for focused in [false, true] {
+    for (focused, time) in [(false, 61.0), (true, 62.0)] {
         let input = egui::RawInput {
             focused,
+            time: Some(time),
             ..Default::default()
         };
         let _ = ctx.run(input, |ctx| app.render(ctx));
@@ -4389,6 +4390,53 @@ fn focus_refresh_waits_for_drafts_and_failure_preserves_memory_and_disk() {
     assert!(app.error.is_empty());
     assert_eq!(app.state, fresh);
     assert_eq!(app.repo.load().unwrap(), Some(fresh));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn rapid_focus_changes_skip_reload_and_an_unchanged_check_stays_interactive() {
+    let (mut app, ctx, dir) = fixture("unchanged_focus_refresh");
+    let loaded =
+        account_loading::Loaded::for_test(&app.base_repo, "alice", app.state.clone()).unwrap();
+    app.finish_sign_in(loaded).unwrap();
+    // The cached state and local link match the account's durable data.
+    app.workspace_accounts
+        .prepare(&app.repo, app.teamspace, "alice", Storage::Local)
+        .unwrap();
+    let at = |app: &mut Tackle, focused, time| {
+        let input = egui::RawInput {
+            focused,
+            time: Some(time),
+            ..Default::default()
+        };
+        let _ = ctx.run(input, |ctx| app.render(ctx));
+    };
+    at(&mut app, true, 1.0);
+    for (focused, time) in [(false, 2.0), (true, 3.0), (false, 20.0), (true, 21.0)] {
+        at(&mut app, focused, time);
+        assert!(!app.account_refresh.requested() && !app.account_refresh.busy());
+    }
+    let selected = app.project;
+    app.error = "An unrelated action needs attention.".into();
+    at(&mut app, false, 63.0);
+    at(&mut app, true, 64.0);
+    assert!(app.account_refresh.busy());
+    assert!(!app.account_refresh.writing() && !app.account_refresh.reloading());
+    assert!(ctx.read_response(Id::new("reload_data")).unwrap().enabled());
+    app.commit(|state| {
+        state.issues[0].title = "Saved while checking for updates".into();
+        Ok(())
+    })
+    .unwrap();
+    at(&mut app, true, 65.0);
+    assert!(!app.account_refresh.busy());
+    assert_eq!(app.project, selected);
+    assert_eq!(app.error, "An unrelated action needs attention.");
+    assert_eq!(app.repo.load().unwrap(), Some(app.state.clone()));
+    assert_eq!(
+        app.state.issues[0].title,
+        "Saved while checking for updates"
+    );
     std::fs::remove_dir_all(dir).unwrap();
 }
 
