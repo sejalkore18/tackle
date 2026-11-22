@@ -33,9 +33,10 @@ To build Tackle with a MongoDB connection string, copy
 `config/mongodb-uri.example.txt` to `config/mongodb-uri.txt` and replace its
 contents with the complete URI on a single line, without quotes.
 `cargo run --locked` and `bash scripts/bundle-macos.sh` both compile it into the
-executable. The file is Git-ignored and is only needed at build time. Rebuild and
-replace the app after changing the URI. Sign-in and sync require a build with an
-embedded URI.
+executable. The file is Git-ignored and is only needed at build time. The macOS
+bundler checks its contents when selecting the release build, including when
+the file was restored with an older modification time. Rebuild and replace the
+app after changing the URI. Sign-in and sync require a build with an embedded URI.
 
 Anyone with the executable or app zip can extract the embedded URI and any
 credentials it contains. Keep builds containing private credentials private.
