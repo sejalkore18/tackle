@@ -6,6 +6,8 @@ use tackle::storage::Repository;
 
 use super::{Tackle, View, account_loading::Loaded};
 
+pub(super) const ERROR_PREFIX: &str = "Could not reload your data.";
+
 // Repository saves use atomic rename. File identities let the UI reject a prepared
 // refresh if a local save or a completed upload replaced any of its inputs.
 #[derive(PartialEq)]
@@ -251,9 +253,7 @@ impl Tackle {
                         .load_view_preferences::<super::filter_preferences::Preferences>()
                         .and_then(|preferences| preferences.unwrap_or_default().validate())
                         .is_err();
-                    self.error = format!(
-                        "Could not reload your data. Cached data remains available. {error}"
-                    );
+                    self.error = format!("{ERROR_PREFIX} Cached data remains available. {error}");
                 }
             }
         }

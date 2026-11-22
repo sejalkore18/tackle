@@ -252,6 +252,7 @@ impl super::Tackle {
         if self.error.is_empty() && !conflicts {
             return;
         }
+        let reload_failed = self.error.starts_with(super::account_refresh::ERROR_PREFIX);
         let mut notice = Notice::error("Something needs attention", &self.error);
         if conflicts {
             notice = Notice {
@@ -277,11 +278,10 @@ impl super::Tackle {
                 "Sync couldn’t finish. Your local changes are safe; try syncing again when you’re ready.",
             );
             notice.details = Some(Details::Text(&self.error));
-        } else if self.error.starts_with("Could not reload") {
+        } else if reload_failed {
             notice.title = "Couldn’t reload your data";
-            notice.body = Cow::Borrowed(
-                "Your cached data is still available. Check Details, then try Reload again.",
-            );
+            notice.body =
+                Cow::Borrowed("Your cached data is still available. Check Details or retry sync.");
             notice.details = Some(Details::Text(&self.error));
         }
         notice.compact = false;
@@ -290,16 +290,26 @@ impl super::Tackle {
                 "Review Details before retrying this action. Reload the workspace if the item has changed or is no longer available.",
             );
         }
-        let retry_available = self.workspace_accounts.needs_retry();
+        let retry_reloads = reload_failed && !conflicts && !self.storage_blocked;
+        let retry_available = retry_reloads || self.workspace_accounts.needs_retry();
+        let retrying =
+            retry_reloads && (self.account_refresh.busy() || self.account_refresh.requested());
         let dismissible = !conflicts && !self.storage_blocked;
         let mut retry = false;
         let mut dismiss = false;
         Frame::new().inner_margin(Margin { left: 20, right: 20, top: 12, bottom: 8 }).show(ui, |ui| {
             notice.show(ui, Id::new("workspace_error"), retry_available || dismissible, |ui| {
                 if retry_available {
-                    let button = action(ui, if conflicts { "Keep local and sync" } else { "Retry sync" });
+                    let (label, hint) = if conflicts {
+                        ("Keep local and sync", "Use your local choices for the reviewed conflicts. New remote changes will be checked again.")
+                    } else if retry_reloads {
+                        ("Retry sync", "Reload your data and resume syncing saved local changes.")
+                    } else {
+                        ("Retry sync", "Try syncing your saved local changes again.")
+                    };
+                    let button = ui.add_enabled_ui(!retrying, |ui| action(ui, label)).inner;
                     ui.interact(button.rect, Id::new("retry_workspace_sync"), egui::Sense::hover());
-                    retry = button.on_hover_text(if conflicts { "Use your local choices for the reviewed conflicts. New remote changes will be checked again." } else { "Try syncing your saved local changes again." }).clicked();
+                    retry = button.on_hover_text(hint).clicked();
                 }
                 if dismissible {
                     let button = action(ui, "Dismiss");
@@ -308,7 +318,9 @@ impl super::Tackle {
                 }
             });
         });
-        if retry {
+        if retry && retry_reloads {
+            self.account_refresh.request_full();
+        } else if retry {
             match self.workspace_accounts.confirm_local_and_retry(&self.repo) {
                 Ok(()) => self.error.clear(),
                 Err(error) => self.error = error,

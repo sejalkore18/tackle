@@ -534,6 +534,8 @@ Launch and focus regain queue a background account refresh; the header reload
 action uses the same flow. Preserve pending local data, drafts, and valid navigation.
 Wait for dialogs, drags, menus, uploads, membership requests, and deletion checks
 before starting; keep cached data and visible feedback when refreshing fails.
+Retry sync in a reload error banner queues a full account reload. Keep the error
+visible until reload finishes, and resume pending uploads after a successful reload.
 Explicit sign-in also refreshes remote data. Logout must durably clear the marker before
 closing the account; a clear failure remains visible and leaves the account open.
 Invalid session or cache files remain preserved and cannot open an account.

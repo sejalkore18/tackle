@@ -4376,6 +4376,19 @@ fn focus_refresh_waits_for_drafts_and_failure_preserves_memory_and_disk() {
         Ok(())
     })
     .unwrap();
+    let offline_disk = std::fs::read(&app.repo.path).unwrap();
+    app.account_refresh.test_result = Some(Err("Still offline".into()));
+    click_control(&mut app, &ctx, Id::new("retry_workspace_sync"));
+    assert!(app.error.contains("Still offline"));
+    assert_eq!(std::fs::read(&app.repo.path).unwrap(), offline_disk);
+
+    let mut fresh = app.state.clone();
+    fresh.issues[0].description = "New remote description".into();
+    app.account_refresh.test_result = Some(Ok(fresh.clone()));
+    click_control(&mut app, &ctx, Id::new("retry_workspace_sync"));
+    assert!(app.error.is_empty());
+    assert_eq!(app.state, fresh);
+    assert_eq!(app.repo.load().unwrap(), Some(fresh));
     std::fs::remove_dir_all(dir).unwrap();
 }
 

@@ -288,6 +288,12 @@ impl Tackle {
                         workspace_accounts::Registry::preview_failure(app.teamspace);
                     app.error = "Workspace saved locally, but its database sync is pending. Could not reach MongoDB. Check your connection and retry sync.".into();
                 }
+                Ok("reload-error") => {
+                    app.error = format!(
+                        "{} Cached data remains available. Could not reach MongoDB.",
+                        account_refresh::ERROR_PREFIX
+                    );
+                }
                 Ok("unexpected-error") => {
                     app.error = "The requested action couldn’t finish. An unexpected filesystem response was received while saving workspace.json. Check the folder permissions and try again. Diagnostic context: the saved workspace remains available for review.".into();
                 }

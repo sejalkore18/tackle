@@ -51,7 +51,7 @@ Collaborator settings scenes are `collaborators`, `collaborators-error`, and
 
 Error scenes are `conflict` (saved local/remote conflict banner), `conflict-details`
 (open diagnostic popup), `issue-conflict`, `project-conflict`, `storage-error`,
-`sync-error`, `unexpected-error`, `sign-in-error`, `project-error`,
+`sync-error`, `reload-error`, `unexpected-error`, `sign-in-error`, `project-error`,
 `workspace-error`, and `image-error`.
 Check representative banners, forms, and Details at normal and minimum window
 sizes in both appearances. Error notices must keep recovery actions reachable and
