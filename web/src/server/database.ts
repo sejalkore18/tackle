@@ -5,6 +5,7 @@ import {
   type ClientSession,
   type Document,
 } from "mongodb";
+import { indexPictureHeaders } from "./picture-index";
 import { AppError } from "../lib/errors";
 import {
   workspaceId,
@@ -13,7 +14,8 @@ import {
   type WorkspaceSummary,
 } from "../lib/model";
 import { decodePicture, members, restore, type Records } from "./records";
-import { applyMutation, equalRecords } from "./mutations";
+import { applyMutation } from "./mutations";
+import { isDeepStrictEqual } from "node:util";
 import { createHash, randomUUID } from "node:crypto";
 export interface MongoRecord extends Document {
   _id: string;
@@ -128,7 +130,6 @@ async function readRecords(
   session: ClientSession,
   id: string,
   metadata: Document,
-  pictureContents: "full" | "metadata",
 ): Promise<Records> {
   const db = client.db(id);
   // MongoDB does not support parallel operations on a transaction's session.
@@ -139,19 +140,50 @@ async function readRecords(
   const issues = await db.collection("issues").find({}, { session }).toArray();
   const pictures = await db
     .collection("pictures")
-    .find(
-      {},
-      {
-        session,
-        projection:
-          pictureContents === "metadata"
-            ? { id: 1, issue_id: 1, width: 1, height: 1 }
-            : undefined,
-      },
-    )
+    .find({}, { session })
     .toArray();
   return { metadata, projects, issues, pictures };
 }
+// A snapshot session keeps authorization and all three record streams at one
+// cluster time. $unionWith streams individual records without a 16 MiB workspace envelope.
+async function readSnapshot(
+  client: MongoClient,
+  session: ClientSession,
+  id: string,
+  metadata: Document,
+  full: boolean,
+) {
+  const picturePipeline: Document[] = full
+    ? []
+    : [
+        { $sort: { issue_id: 1 } },
+        { $project: { id: 1, issue_id: 1, width: 1, height: 1 } },
+      ];
+  const wrap = (kind: string) => ({
+    $project: { _id: 0, kind: { $literal: kind }, record: "$$ROOT" },
+  });
+  const rows = client
+    .db(id)
+    .collection("projects")
+    .aggregate(
+      [
+        wrap("projects"),
+        { $unionWith: { coll: "issues", pipeline: [wrap("issues")] } },
+        {
+          $unionWith: {
+            coll: "pictures",
+            pipeline: [...picturePipeline, wrap("pictures")],
+          },
+        },
+      ],
+      { session },
+    );
+  const records: Records = { metadata, projects: [], issues: [], pictures: [] };
+  for await (const row of rows)
+    records[row.kind as "projects" | "issues" | "pictures"].push(row.record);
+  return records;
+}
+
 export async function listWorkspaces(
   username: string,
 ): Promise<WorkspaceSummary[]> {
@@ -198,6 +230,12 @@ export async function listWorkspaces(
     return result;
   });
 }
+// Native membership changes can leave the content revision intact.
+function workspaceVersion(metadata: Document) {
+  return typeof metadata.revision === "string"
+    ? createHash("sha256").update(BSON.serialize(metadata)).digest("hex")
+    : null;
+}
 type WorkspaceLoadOptions = {
   current?: string | null;
   verifyPictures?: boolean;
@@ -211,26 +249,23 @@ export function loadWorkspace(
   id: string,
   options: WorkspaceLoadOptions,
 ): Promise<WorkspaceSnapshot | undefined>;
-export function loadWorkspace(
+export async function loadWorkspace(
   username: string,
   id: string,
   { current, verifyPictures }: WorkspaceLoadOptions = {},
 ) {
-  return transaction(async (client, session) => {
+  const client = await database();
+  return client.withSession({ snapshot: true }, async (session) => {
     const metadata = await authorize(client, session, username, id);
-    // Native membership changes can leave the content revision intact.
-    const loadVersion =
-      typeof metadata.revision === "string"
-        ? createHash("sha256").update(BSON.serialize(metadata)).digest("hex")
-        : null;
+    const loadVersion = workspaceVersion(metadata);
     if (!verifyPictures && loadVersion && loadVersion === current) return;
     const pictureContents = verifyPictures ? "full" : "metadata";
-    const records = await readRecords(
+    const records = await readSnapshot(
       client,
       session,
       id,
       metadata,
-      pictureContents,
+      !!verifyPictures,
     );
     return { ...restore(id, records, pictureContents), loadVersion };
   });
@@ -258,25 +293,6 @@ export async function createWorkspace(
     await db.collection<MongoRecord>("workspace_metadata").findOne({ _id: id })
   )
     return loadWorkspace(username, id);
-  for (const collection of [
-    "workspace_metadata",
-    "projects",
-    "issues",
-    "pictures",
-    "web_mutations",
-  ]) {
-    try {
-      await db.createCollection(collection);
-    } catch (error) {
-      if (!(
-        error &&
-        typeof error === "object" &&
-        "code" in error &&
-        error.code === 48
-      ))
-        throw error;
-    }
-  }
   await transaction(async (c, session) => {
     if (
       await db
@@ -291,6 +307,26 @@ export async function createWorkspace(
         { $setOnInsert: { deleted: false }, $inc: { generation: 1 } },
         { session, upsert: true },
       );
+    for (const collection of [
+      "workspace_metadata",
+      "projects",
+      "issues",
+      "pictures",
+      "web_mutations",
+    ]) {
+      try {
+        await db.createCollection(collection);
+      } catch (error) {
+        if (!(
+          error &&
+          typeof error === "object" &&
+          "code" in error &&
+          error.code === 48
+        ))
+          throw error;
+      }
+    }
+    await indexPictureHeaders(db);
     await db.collection<MongoRecord>("workspace_metadata").insertOne(
       {
         _id: id,
@@ -328,12 +364,15 @@ export function commitWorkspace(
   return transaction(async (client, session) => {
     const metadata = await authorize(client, session, username, id),
       db = client.db(id);
-    const source = await readRecords(client, session, id, metadata, "full");
-    restore(id, source); // Refuse every mutation if any saved record is malformed.
+    const source = await readRecords(client, session, id, metadata);
+    const original = {
+      ...restore(id, source),
+      loadVersion: workspaceVersion(metadata),
+    }; // Validate every saved record before mutation.
     const receiptId = `${username}:${requestId}`;
     const receipts = db.collection<MongoRecord>("web_mutations");
     if (await receipts.findOne({ _id: receiptId }, { session }))
-      return restore(id, source);
+      return original;
     if ((metadata.revision ?? null) !== revision)
       throw new AppError(
         "This workspace changed on another device. Reload, then reopen your preserved draft and review it before saving.",
@@ -377,7 +416,24 @@ export function commitWorkspace(
         operation,
         Math.floor(Date.now() / 1000),
       );
-    if (equalRecords(source, changed)) return restore(id, source);
+    const changes = (["projects", "issues", "pictures"] as const).map(
+      (name) => {
+        const old = new Map(source[name].map((row) => [row._id, row]));
+        const writes = changed[name].flatMap((row) => {
+          const previous = old.get(row._id);
+          old.delete(row._id);
+          return previous === row || isDeepStrictEqual(previous, row)
+            ? []
+            : [row];
+        });
+        return { name, writes, removed: [...old.keys()] };
+      },
+    );
+    if (
+      isDeepStrictEqual(source.metadata, changed.metadata) &&
+      changes.every((c) => !c.writes.length && !c.removed.length)
+    )
+      return original;
     // Fence against native permanent deletion. Never upsert workspace metadata;
     // a tombstone or missing workspace cannot be recreated by a stale web client.
     await accountDb(client)
@@ -387,26 +443,24 @@ export function commitWorkspace(
         { $inc: { generation: 1 }, $setOnInsert: { deleted: false } },
         { session, upsert: true },
       );
-    const syncCollection = async (
-      name: string,
-      old: Document[],
-      next: Document[],
-    ) => {
-      const collection = db.collection<MongoRecord>(name),
-        ids = new Set(next.map((r) => r._id));
-      for (const r of old)
-        if (!ids.has(r._id))
-          await collection.deleteOne({ _id: r._id }, { session });
-      for (const r of next) {
-        const previous = old.find((o) => o._id === r._id);
-        if (previous)
-          await collection.replaceOne({ _id: r._id }, r, { session });
-        else await collection.insertOne(r as MongoRecord, { session });
-      }
-    };
-    await syncCollection("projects", source.projects, changed.projects);
-    await syncCollection("issues", source.issues, changed.issues);
-    await syncCollection("pictures", source.pictures, changed.pictures);
+    for (const { name, writes, removed } of changes) {
+      if (!writes.length && !removed.length) continue;
+      await db.collection<MongoRecord>(name).bulkWrite(
+        [
+          ...writes.map((row) => ({
+            replaceOne: {
+              filter: { _id: row._id },
+              replacement: row,
+              upsert: true,
+            },
+          })),
+          ...(removed.length
+            ? [{ deleteMany: { filter: { _id: { $in: removed } } } }]
+            : []),
+        ],
+        { session },
+      );
+    }
     changed.metadata.revision = new ObjectId().toHexString();
     const saved = await db
       .collection<MongoRecord>("workspace_metadata")
@@ -425,7 +479,10 @@ export function commitWorkspace(
       { _id: receiptId, created_at: new Date() },
       { session },
     );
-    return restore(id, changed);
+    return {
+      ...restore(id, changed, "metadata"),
+      loadVersion: workspaceVersion(changed.metadata),
+    };
   });
 }
 export function loadPicture(

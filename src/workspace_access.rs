@@ -142,6 +142,12 @@ pub(super) fn claim_or_authorize(
                     .session(&mut session)
                     .run()
                     .map_err(|_| "Could not create the workspace collections. Please retry.")?;
+                if name == "pictures" {
+                    db.collection::<Document>(name).create_index(IndexModel::builder()
+                        .keys(doc!{"issue_id":1,"_id":1,"id":1,"width":1,"height":1,"base64_sha256":1})
+                        .options(IndexOptions::builder().name("picture_headers_v1".to_string()).build()).build())
+                        .session(&mut session).run().map_err(|_| "Could not prepare the picture index.")?;
+                }
             }
         }
         collection

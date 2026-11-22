@@ -182,7 +182,7 @@ export function applyMutation(
         "Membership changes must use the authorized account transaction.",
       );
   }
-  restore(workspaceId, r);
+  restore(workspaceId, r, "metadata"); // Mutations only retain or remove existing, validated pictures.
   return r;
 }
 export function equalRecords(a: Records, b: Records) {

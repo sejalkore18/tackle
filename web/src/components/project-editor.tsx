@@ -22,6 +22,7 @@ export function ProjectEditor({
       title={initial ? "Edit project" : "New project"}
       onClose={onClose}
       busy={busy}
+      suspended={busy}
     >
       <form
         className="simple-form"

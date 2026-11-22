@@ -593,7 +593,7 @@ impl Tackle {
         &mut self,
         change: impl FnOnce(&mut Workspace) -> Result<bool, String>,
     ) -> Result<(), String> {
-        if self.account_refresh.busy() {
+        if self.account_refresh.writing() {
             return Err("Wait for data to finish reloading.".into());
         }
         self.reject_deleted_workspace_edits()?;
@@ -890,7 +890,7 @@ impl Tackle {
         &mut self,
         change: impl FnOnce(&mut Workspace) -> Result<(), String>,
     ) -> Result<(), String> {
-        if self.account_refresh.busy() {
+        if self.account_refresh.writing() {
             return Err("Wait for data to finish reloading.".into());
         }
         self.reject_deleted_workspace_edits()?;
@@ -1141,7 +1141,7 @@ impl Tackle {
             .resizable(false)
             .frame(Frame::new().fill(colors.sidebar).inner_margin(0))
             .show(ctx, |ui| {
-                if self.workspace_deletion.busy() || self.account_refresh.busy() {
+                if self.workspace_deletion.busy() || self.account_refresh.writing() {
                     ui.disable();
                 }
                 ui.spacing_mut().item_spacing.y = 0.0;
@@ -1505,7 +1505,7 @@ impl Tackle {
                             })
                             .inner;
                         if response.clicked() {
-                            self.account_refresh.request();
+                            self.account_refresh.request_full();
                             ui.ctx().request_repaint();
                         }
                     }
@@ -1880,7 +1880,7 @@ impl Tackle {
                     }),
             )
             .show(ctx, |ui| {
-                if self.workspace_deletion.busy() || self.account_refresh.busy() {
+                if self.workspace_deletion.busy() || self.account_refresh.writing() {
                     ui.disable();
                 }
                 ui.set_width(modal_width);
@@ -2215,7 +2215,7 @@ impl Tackle {
             }
         }
         self.update_refresh(ctx);
-        let data_busy = self.workspace_deletion.busy() || self.account_refresh.busy();
+        let data_busy = self.workspace_deletion.busy() || self.account_refresh.writing();
         let restore_focus = self.dialog.is_none();
         if !data_busy
             && self.view != View::SignIn

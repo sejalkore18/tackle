@@ -1,5 +1,6 @@
 //! Remote mirror of one saved workspace; local records and embedded PNGs stay unchanged.
-use std::collections::HashSet;
+use sha2::{Digest, Sha256};
+use std::collections::{HashMap, HashSet};
 
 use mongodb::{
     bson::{self, Document, doc},
@@ -116,6 +117,10 @@ impl Snapshot {
                 let key = format!("{}:{}", issue.id, picture.id);
                 let mut document = bson::to_document(&picture)
                     .map_err(|_| "Could not encode a picture for MongoDB.".to_string())?;
+                document.insert(
+                    "base64_sha256",
+                    format!("{:x}", Sha256::digest(picture.png_base64.as_bytes())),
+                );
                 document.insert("_id", &key);
                 document.insert("issue_id", issue.id.to_string());
                 references.push(key);
@@ -177,7 +182,10 @@ pub(super) fn reconcile(
     let mut state = snapshot.workspace();
     let mut snapshot = snapshot;
     if registered {
-        let (remote, revision) = download(&super::auth::client()?, username, workspace_id)?;
+        let client = super::auth::client()?;
+        // A save checks the authoritative records, including PNG contents. An
+        // out-of-band damaged record must not be overwritten by a cached edit.
+        let (remote, revision) = download(&client, username, workspace_id)?;
         if snapshot.expected_revision.as_ref() != Some(&revision) {
             let merged = match snapshot.base.as_ref() {
                 Some(base) => super::workspace_merge::workspace(base, &state, &remote)?,
@@ -196,8 +204,9 @@ pub(super) fn reconcile(
         snapshot = Snapshot::capture(&state, state.teamspaces[0].id)
             .ok_or("Workspace snapshot is missing.")?;
         snapshot.expected_revision = Some(revision);
+        snapshot.base = Some(remote);
     }
-    let revision = sync(username, workspace_id, snapshot)?;
+    let revision = save_snapshot(username, workspace_id, snapshot, registered)?;
     Ok(Reconciled {
         base: state.clone(),
         state,
@@ -206,29 +215,51 @@ pub(super) fn reconcile(
     })
 }
 
+#[cfg(test)]
 pub(super) fn sync(
     username: &str,
     workspace_id: &str,
     snapshot: Snapshot,
 ) -> Result<String, String> {
+    save_snapshot(username, workspace_id, snapshot, false)
+}
+fn save_snapshot(
+    username: &str,
+    workspace_id: &str,
+    snapshot: Snapshot,
+    registered: bool,
+) -> Result<String, String> {
     mongodb::bson::oid::ObjectId::parse_str(workspace_id)
         .map_err(|_| "Invalid workspace database ID.".to_string())?;
     let expected_revision = snapshot.expected_revision.clone();
-    let mut documents = snapshot.documents(username, workspace_id)?;
+    let mut snapshot = snapshot;
+    let base = snapshot
+        .base
+        .take()
+        .and_then(|state| Snapshot::capture(&state, snapshot.local_id))
+        .map(|base| base.documents(username, workspace_id))
+        .transpose()?;
+    let documents = snapshot.documents(username, workspace_id)?;
     let client = super::auth::client()?;
-    let owner = super::workspace_access::claim_or_authorize(
-        &client,
-        username,
-        workspace_id,
-        &documents.metadata,
-    )?;
-    documents.metadata.insert("username", owner);
+    if !registered {
+        super::workspace_access::claim_or_authorize(
+            &client,
+            username,
+            workspace_id,
+            &documents.metadata,
+        )?;
+    } else {
+        // Migration of legacy ACLs is only needed once, including when an older
+        // installation first opens a registered workspace.
+        super::workspace_members::migrate(&client, workspace_id)?;
+    }
     upload(
         &client,
         username,
         workspace_id,
         documents,
         expected_revision,
+        base,
     )
 }
 fn upload(
@@ -237,6 +268,7 @@ fn upload(
     workspace_id: &str,
     mut documents: Documents,
     expected_revision: Option<Option<String>>,
+    base: Option<Documents>,
 ) -> Result<String, String> {
     let db = client.database(workspace_id);
     let mut session = client
@@ -250,12 +282,39 @@ fn upload(
     let mut conflict = false;
     let mut access_denied = false;
     let result = (|| {
+        // This transaction never creates workspace metadata. Membership removal or a
+        // deletion racing the write also changes metadata, causing a write conflict.
+        let accounts = client.database("tackle_users");
+        if accounts
+            .collection::<Document>("user_workspaces")
+            .find_one(doc! {"username":username,"workspace_ids":workspace_id})
+            .projection(doc! {"_id":1})
+            .session(&mut session)
+            .run()?
+            .is_none()
+            || accounts
+                .collection::<Document>("workspace_lifecycle")
+                .find_one(doc! {"_id":workspace_id,"deleted":true})
+                .session(&mut session)
+                .run()?
+                .is_some()
+        {
+            access_denied = true;
+            return Err(mongodb::error::Error::custom(
+                "Workspace access was removed",
+            ));
+        }
         let current = db
             .collection::<Document>("workspace_metadata")
             .find_one(doc! {"_id": workspace_id})
             .session(&mut session)
             .run()?
             .ok_or_else(|| mongodb::error::Error::custom("Missing workspace metadata"))?;
+        if current.get_str("workspace_id").ok() != Some(workspace_id)
+            || current.get_str("local_id").ok() != documents.metadata.get_str("local_id").ok()
+        {
+            return Err(mongodb::error::Error::custom("Invalid workspace identity"));
+        }
         if current.get_bool("deleting").ok() == Some(true) {
             return Err(mongodb::error::Error::custom("Workspace deleted"));
         }
@@ -283,9 +342,13 @@ fn upload(
             }
         }
         documents.metadata.insert("revision", &revision);
-        replace_collection(&db, "projects", documents.projects, &mut session)?;
-        replace_collection(&db, "issues", documents.issues, &mut session)?;
-        replace_collection(&db, "pictures", documents.pictures, &mut session)?;
+        let (projects, issues, pictures) = match base {
+            Some(base) => (Some(base.projects), Some(base.issues), Some(base.pictures)),
+            None => (None, None, None),
+        };
+        replace_collection(&db, "projects", documents.projects, projects, &mut session)?;
+        replace_collection(&db, "issues", documents.issues, issues, &mut session)?;
+        replace_collection(&db, "pictures", documents.pictures, pictures, &mut session)?;
         // Access fields are owned by invitations/removals, never by a saved content snapshot.
         documents.metadata.remove("_id");
         documents.metadata.remove("username");
@@ -310,14 +373,31 @@ fn upload(
 fn replace_collection(
     db: &Database,
     name: &str,
-    documents: Vec<Document>,
+    mut documents: Vec<Document>,
+    base: Option<Vec<Document>>,
     session: &mut ClientSession,
 ) -> mongodb::error::Result<()> {
     let collection = db.collection::<Document>(name);
-    let ids: Vec<_> = documents
-        .iter()
-        .filter_map(|doc| doc.get_str("_id").ok().map(str::to_owned))
-        .collect();
+    let deletions = if let Some(base) = base {
+        let mut previous: HashMap<_, _> = base
+            .into_iter()
+            .map(|row| (row.get_str("_id").unwrap_or_default().to_owned(), row))
+            .collect();
+        documents.retain(|row| {
+            previous
+                .remove(row.get_str("_id").unwrap_or_default())
+                .as_ref()
+                != Some(row)
+        });
+        let removed: Vec<_> = previous.into_keys().collect();
+        (!removed.is_empty()).then(|| doc! {"_id": {"$in": removed}})
+    } else {
+        let ids: Vec<_> = documents
+            .iter()
+            .filter_map(|row| row.get_str("_id").ok())
+            .collect();
+        Some(doc! {"_id": {"$nin": ids}})
+    };
     for document in documents {
         collection
             .replace_one(doc! {"_id": document.get("_id").cloned()}, document)
@@ -325,10 +405,9 @@ fn replace_collection(
             .session(&mut *session)
             .run()?;
     }
-    collection
-        .delete_many(doc! {"_id": {"$nin": ids}})
-        .session(session)
-        .run()?;
+    if let Some(filter) = deletions {
+        collection.delete_many(filter).session(session).run()?;
+    }
     Ok(())
 }
 
@@ -458,6 +537,32 @@ mod live_tests {
                 .unwrap(),
             picture.png_base64
         );
+        let (cached, revision) = download(&client, &username, &id).unwrap();
+        assert!(
+            download_if_changed(&client, &username, &id, revision.as_deref(), Some(&cached))
+                .unwrap()
+                .is_none()
+        );
+        assert!(
+            download_if_changed(&client, "unknown", &id, revision.as_deref(), Some(&cached))
+                .is_err()
+        );
+        let refreshed = download_if_changed(&client, &username, &id, Some("stale"), Some(&cached))
+            .unwrap()
+            .unwrap()
+            .0;
+        assert_eq!(refreshed, cached);
+        pictures
+            .update_one(doc! {}, doc! {"$unset":{"base64_sha256":""}})
+            .run()
+            .unwrap();
+        assert_eq!(
+            download_if_changed(&client, &username, &id, Some("stale"), Some(&cached))
+                .unwrap()
+                .unwrap()
+                .0,
+            cached
+        );
         // Simulate an MCP/other-desktop write after this desktop captured its draft.
         let base = state.clone();
         let revision = download(&client, &username, &id).unwrap().1;
@@ -546,22 +651,45 @@ pub(super) fn download(
     username: &str,
     workspace_id: &str,
 ) -> Result<(Workspace, Option<String>), String> {
-    bson::oid::ObjectId::parse_str(workspace_id)
-        .map_err(|_| "Invalid workspace database ID.".to_string())?;
-    if !super::workspace_access::member(client, username, workspace_id)? {
-        return Err("You do not have access to this workspace.".into());
-    }
+    download_if_changed(client, username, workspace_id, None, None)?
+        .ok_or_else(|| "Workspace data is missing.".into())
+}
+
+pub(super) fn download_if_changed(
+    client: &Client,
+    username: &str,
+    workspace_id: &str,
+    current: Option<&str>,
+    cached: Option<&Workspace>,
+) -> Result<Option<(Workspace, Option<String>)>, String> {
+    bson::oid::ObjectId::parse_str(workspace_id).map_err(|_| "Invalid workspace database ID.")?;
     let db = client.database(workspace_id);
     let mut session = client
         .start_session()
+        .snapshot(true)
         .run()
         .map_err(|_| "Could not start workspace loading.".to_string())?;
-    session
-        .start_transaction()
-        .read_concern(mongodb::options::ReadConcern::snapshot())
-        .run()
-        .map_err(|_| "Could not start a consistent workspace read.".to_string())?;
-    let fetched = (|| -> mongodb::error::Result<Documents> {
+    let fetched = (|| -> mongodb::error::Result<Option<Documents>> {
+        let accounts = client.database("tackle_users");
+        if accounts
+            .collection::<Document>("user_workspaces")
+            .find_one(doc! {"username": username, "workspace_ids": workspace_id})
+            .projection(doc! {"_id":1})
+            .session(&mut session)
+            .run()?
+            .is_none()
+            || accounts
+                .collection::<Document>("workspace_lifecycle")
+                .find_one(doc! {"_id":workspace_id,"deleted":true})
+                .projection(doc! {"_id":1})
+                .session(&mut session)
+                .run()?
+                .is_some()
+        {
+            return Err(mongodb::error::Error::custom(
+                "Workspace access was removed",
+            ));
+        }
         let metadata = db
             .collection::<Document>("workspace_metadata")
             .find_one(doc! {"_id": workspace_id})
@@ -584,6 +712,12 @@ pub(super) fn download(
                 "Workspace access was removed",
             ));
         }
+        if metadata.get_str("workspace_id").ok() != Some(workspace_id) {
+            return Err(mongodb::error::Error::custom("Invalid workspace metadata"));
+        }
+        if current.is_some() && current == metadata.get_str("revision").ok() {
+            return Ok(None);
+        }
         fn records(
             db: &Database,
             name: &str,
@@ -600,17 +734,21 @@ pub(super) fn download(
             metadata,
             projects: records(&db, "projects", &mut session)?,
             issues: records(&db, "issues", &mut session)?,
-            pictures: records(&db, "pictures", &mut session)?,
+            pictures: match cached {
+                Some(base) if base.issues.iter().any(|issue| !issue.pictures.is_empty()) => {
+                    cached_pictures(&db, &mut session, base)?
+                }
+                _ => records(&db, "pictures", &mut session)?,
+            },
         };
-        session.commit_transaction().run()?;
-        Ok(documents)
+        Ok(Some(documents))
     })();
-    if fetched.is_err() {
-        let _ = session.abort_transaction().run();
-    }
-    let documents = fetched.map_err(|_| {
+    let Some(documents) = fetched.map_err(|_| {
         "Could not load workspace data. Check your connection and database permissions.".to_string()
-    })?;
+    })?
+    else {
+        return Ok(None);
+    };
     let owner = documents
         .metadata
         .get_str("username")
@@ -628,7 +766,62 @@ pub(super) fn download(
         ),
         None => None,
     };
-    Ok((documents.restore(&owner, workspace_id)?, revision))
+    Ok(Some((documents.restore(&owner, workspace_id)?, revision)))
+}
+// The digest is over the exact stored base64 string. IDs can be translated locally,
+// so use content (not local issue IDs) to reuse bytes from a validated cache.
+fn cached_pictures(
+    db: &Database,
+    session: &mut ClientSession,
+    base: &Workspace,
+) -> mongodb::error::Result<Vec<Document>> {
+    let cached: HashMap<_, _> = base
+        .issues
+        .iter()
+        .flat_map(|issue| &issue.pictures)
+        .map(|p| {
+            (
+                format!("{:x}", Sha256::digest(p.png_base64.as_bytes())),
+                &p.png_base64,
+            )
+        })
+        .collect();
+    let pictures = db.collection::<Document>("pictures");
+    let mut headers = pictures
+        .find(doc! {})
+        .projection(doc! {"_id":1,"issue_id":1,"id":1,"width":1,"height":1,"base64_sha256":1})
+        .sort(doc! {"issue_id":1})
+        .session(&mut *session)
+        .run()?;
+    let mut result = Vec::new();
+    let mut missing = Vec::new();
+    for header in headers.iter(session) {
+        let mut row = header?;
+        if let Some(data) = row
+            .get_str("base64_sha256")
+            .ok()
+            .and_then(|key| cached.get(key))
+        {
+            row.insert("png_base64", data.as_str());
+            result.push(row);
+        } else {
+            missing.push(
+                row.get("_id")
+                    .cloned()
+                    .ok_or_else(|| mongodb::error::Error::custom("Missing picture ID"))?,
+            );
+        }
+    }
+    if !missing.is_empty() {
+        let mut cursor = pictures
+            .find(doc! {"_id":{"$in":missing}})
+            .session(&mut *session)
+            .run()?;
+        for row in cursor.iter(session) {
+            result.push(row?);
+        }
+    }
+    Ok(result)
 }
 impl Documents {
     fn restore(self, username: &str, workspace_id: &str) -> Result<Workspace, String> {
@@ -709,6 +902,14 @@ impl Documents {
                 let picture = pictures.remove(reference).ok_or_else(invalid)?;
                 if picture.get_str("issue_id").ok() != Some(&key) {
                     return Err(invalid());
+                }
+                if let Some(digest) = picture.get("base64_sha256") {
+                    let encoded = picture.get_str("png_base64").map_err(|_| invalid())?;
+                    if digest.as_str()
+                        != Some(format!("{:x}", Sha256::digest(encoded.as_bytes())).as_str())
+                    {
+                        return Err(invalid());
+                    }
                 }
                 let picture: tackle::pictures::Picture =
                     bson::from_document(picture).map_err(|_| invalid())?;

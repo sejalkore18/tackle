@@ -807,9 +807,11 @@ dot pattern behind the card, a highlighted top edge, and a violet gradient on
 the primary action. Keep visible labels above the 48-pixel recessed fields and
 place the password visibility control inside the field.
 
-Connectivity, failed saves, and revision conflicts stay visible without discarding
-an editor. Offer Home Screen installation instructions before sign-in on iPhone
-and iPad, and show installation guidance or status in Settings. A pending PWA
+Background reads keep navigation and editing available. Saving an issue or project
+returns to the underlying view with the pending edit visible. On failure the view
+rolls back and the editor reopens with its draft and error. Connectivity failures
+and revision conflicts stay visible. Offer Home Screen installation instructions
+before sign-in on iPhone and iPad, and show installation guidance or status in Settings. A pending PWA
 update waits until the user finishes editing and explicitly activates it. An
 offline launch shows a reconnect page that retries when the connection returns.
 Do not put private workspace data in service-worker caches.
