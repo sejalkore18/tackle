@@ -3,6 +3,7 @@
 use eframe::egui::{
     self, Align, Align2, Color32, FontId, Frame, Id, Layout, Margin, RichText, Stroke, Vec2,
 };
+use std::sync::Arc;
 mod account_configuration;
 mod account_loading;
 mod account_refresh;
@@ -28,6 +29,7 @@ mod session;
 mod settings;
 mod sidebar_projects;
 mod sign_in;
+mod startup;
 mod teamspace_editor;
 mod theme;
 #[cfg(target_os = "macos")]
@@ -36,6 +38,7 @@ mod workspace_access;
 mod workspace_accounts;
 mod workspace_database;
 mod workspace_deletion;
+mod workspace_edits;
 mod workspace_identity;
 mod workspace_lifecycle;
 mod workspace_members;
@@ -76,6 +79,7 @@ enum IssueAction {
     },
 }
 
+#[derive(Clone)]
 enum Dialog {
     Shortcuts,
     DeleteProject {
@@ -125,7 +129,7 @@ enum Dialog {
 }
 
 struct Tackle {
-    state: Workspace,
+    state: Arc<Workspace>,
     repo: Repository,
     base_repo: Repository,
     base_storage_error: Option<String>,
@@ -156,7 +160,8 @@ struct Tackle {
     confirmation: Option<feedback::Confirmation>,
     collaborators: collaborators::Form,
     workspace_deletion: workspace_deletion::Service,
-    splash_until: Option<std::time::Instant>,
+    edits: workspace_edits::Queue,
+    startup: Option<std::sync::mpsc::Receiver<startup::Opened>>,
     #[cfg(feature = "snapshots")]
     snapshot_frames: usize,
 }
@@ -171,7 +176,7 @@ impl Tackle {
                 .cloned()
                 .unwrap_or_else(|_| "workspace.json".into()),
         );
-        let (state, mut error, storage_blocked) = match path {
+        let (state, error, storage_blocked) = match path {
             Err(e) => (Workspace::empty(), e, true),
             Ok(_) if !cfg!(feature = "snapshots") => (Workspace::empty(), String::new(), false),
             Ok(_) => match repo.load() {
@@ -186,6 +191,9 @@ impl Tackle {
                 Err(e) => (Workspace::empty(), e, true),
             },
         };
+        #[cfg(feature = "snapshots")]
+        let mut error = error;
+        #[cfg(feature = "snapshots")]
         let (column_preferences, preferences_blocked) = match repo
             .load_view_preferences::<filter_preferences::Preferences>()
             .and_then(|preferences| {
@@ -202,13 +210,21 @@ impl Tackle {
                 (filter_preferences::Preferences::default(), true)
             }
         };
+        #[cfg(feature = "snapshots")]
         let (appearance, appearance_error) = theme::Appearance::load(&repo);
+        #[cfg(feature = "snapshots")]
         if let Some(message) = appearance_error {
             if !error.is_empty() {
                 error.push('\n');
             }
             error.push_str(&message);
         }
+        #[cfg(not(feature = "snapshots"))]
+        let (appearance, column_preferences, preferences_blocked) = (
+            theme::Appearance::default(),
+            filter_preferences::Preferences::default(),
+            false,
+        );
         theme::apply(&cc.egui_ctx, appearance.selected);
         let teamspace = state.teamspaces.first().map_or(0, |t| t.id);
         let project = state
@@ -222,7 +238,7 @@ impl Tackle {
             workspace_accounts::Registry::default()
         };
         let app = Self {
-            state,
+            state: state.into(),
             base_repo: Repository::new(repo.path.clone()),
             base_storage_error,
             repo,
@@ -257,18 +273,20 @@ impl Tackle {
             confirmation: None,
             collaborators: collaborators::Form::default(),
             workspace_deletion: workspace_deletion::Service::default(),
-            splash_until: if cfg!(feature = "snapshots") {
-                None
-            } else {
-                Some(std::time::Instant::now() + std::time::Duration::from_millis(250))
-            },
+            edits: workspace_edits::Queue::default(),
+            startup: None,
             #[cfg(feature = "snapshots")]
             snapshot_frames: 0,
         };
         #[cfg(not(feature = "snapshots"))]
         let app = {
             let mut app = app;
-            app.restore_session(&cc.egui_ctx);
+            if app.base_storage_error.is_none() {
+                match startup::open(&app.base_repo, &cc.egui_ctx) {
+                    Ok(receiver) => app.startup = Some(receiver),
+                    Err(error) => app.sign_in.set_error(error),
+                }
+            }
             app
         };
         #[cfg(feature = "snapshots")]
@@ -329,7 +347,8 @@ impl Tackle {
                         confirm_delete: false,
                     });
                     draft.title = "My unsaved title".into();
-                    app.state.issues[0].title = "Agent updated the title".into();
+                    Arc::make_mut(&mut app.state).issues[0].title =
+                        "Agent updated the title".into();
                     if let Err(error) = app.save_issue_draft(&mut draft) {
                         app.dialog_error = error;
                     }
@@ -339,7 +358,7 @@ impl Tackle {
                 }
                 Ok("project-conflict") => {
                     app.edit_project(app.state.projects[0].id);
-                    app.state.projects[0].name = "Remote project name".into();
+                    Arc::make_mut(&mut app.state).projects[0].name = "Remote project name".into();
                     if let Some(Dialog::EditProject { name, .. }) = &mut app.dialog {
                         *name = "My project name".into();
                     }
@@ -390,7 +409,7 @@ impl Tackle {
                     });
                 }
                 Ok("modal-long") => {
-                    app.state.projects[0].name =
+                    Arc::make_mut(&mut app.state).projects[0].name =
                         "Platform infrastructure and developer experience".into();
                     let mut draft = app.state.issues[1].clone();
                     draft.label = "Developer experience improvements".into();
@@ -463,7 +482,9 @@ impl Tackle {
                             .find(|i| i.project_id == project.id)
                             .map(|i| i.id)
                     {
-                        app.state.move_issue(id, Status::InProgress, None).unwrap();
+                        Arc::make_mut(&mut app.state)
+                            .move_issue(id, Status::InProgress, None)
+                            .unwrap();
                     }
                     app.open_today();
                 }
@@ -477,8 +498,7 @@ impl Tackle {
                     app.collaborators = collaborators::Form::preview(app.teamspace, false);
                 }
                 Ok("filtered-history") | Ok("column-filter") => {
-                    for issue in app
-                        .state
+                    for issue in Arc::make_mut(&mut app.state)
                         .issues
                         .iter_mut()
                         .filter(|issue| issue.status == Status::Done)
@@ -487,7 +507,7 @@ impl Tackle {
                     }
                 }
                 Ok("empty-account") => {
-                    app.state = Workspace::empty();
+                    app.state = Workspace::empty().into();
                     app.teamspace = 0;
                     app.project = None;
                     app.view = View::Settings;
@@ -561,14 +581,16 @@ impl Tackle {
                 Ok("project-copy") => {
                     app.view = View::Projects;
                     if let Some(id) = app.project
-                        && app.state.add_teamspace("Design Studio").is_ok()
+                        && Arc::make_mut(&mut app.state)
+                            .add_teamspace("Design Studio")
+                            .is_ok()
                     {
                         app.copy_project_dialog(id);
                     }
                 }
                 Ok(scene @ ("project-edit" | "project-edit-long")) => {
                     app.view = View::Projects;
-                    if let Some(project) = app.state.projects.first_mut() {
+                    if let Some(project) = Arc::make_mut(&mut app.state).projects.first_mut() {
                         if scene == "project-edit-long" {
                             project.name =
                                 "Platform infrastructure and developer experience".repeat(3);
@@ -590,49 +612,23 @@ impl Tackle {
     }
     fn commit(
         &mut self,
-        change: impl FnOnce(&mut Workspace) -> Result<(), String>,
+        change: impl FnOnce(&mut Workspace) -> Result<(), String> + Send + 'static,
     ) -> Result<(), String> {
-        self.commit_if_changed(|state| {
+        self.commit_if_changed(move |state| {
             change(state)?;
             Ok(true)
         })
     }
     fn commit_if_changed(
         &mut self,
-        change: impl FnOnce(&mut Workspace) -> Result<bool, String>,
+        change: impl FnOnce(&mut Workspace) -> Result<bool, String> + Send + 'static,
     ) -> Result<(), String> {
-        if self.account_refresh.writing() {
-            return Err("Wait for data to finish reloading.".into());
-        }
-        self.reject_deleted_workspace_edits()?;
-        if self.workspace_deletion.busy() {
-            return Err("Wait for workspace deletion to finish.".into());
-        }
-        if self.storage_blocked {
-            return Err("Storage is unavailable. Your existing file has been preserved. Fix the data file or folder permissions and restart Tackle.".into());
-        }
-        let mut next = self.state.clone();
-        if !change(&mut next)? {
-            return Ok(());
-        }
-        next.validate()?;
-        self.workspace_accounts
-            .prepare_change(&self.repo, &self.state, &next)?;
-        self.repo.save(&next)?;
-        self.state = next;
-        Ok(())
+        self.submit_workspace_change(false, false, move |_, _, state| {
+            Ok(change(state)?.then_some(workspace_edits::Effect::Saved))
+        })
     }
     fn reject_deleted_workspace_edits(&self) -> Result<(), String> {
-        let deleted = self.base_repo.load_deleted_workspace_ids()?;
-        if self
-            .workspace_accounts
-            .remote_ids()
-            .iter()
-            .any(|id| deleted.contains(id))
-        {
-            return Err("A workspace in this account was permanently deleted. Cleanup will refresh the account; no edits were saved.".into());
-        }
-        Ok(())
+        workspace_edits::reject_deleted(&self.base_repo, &self.workspace_accounts)
     }
     fn create_workspace(&mut self, name: &str, storage: Storage) -> Result<(), String> {
         let username = self
@@ -640,23 +636,12 @@ impl Tackle {
             .username
             .clone()
             .ok_or("Sign in before creating a workspace.")?;
-        // Validate the draft before writing its durable account link; commit still owns the mutation.
-        let mut next = self.state.clone();
-        let id = next.add_teamspace(name)?;
-        if self.storage_blocked {
-            return Err("Storage is unavailable. Your existing file has been preserved.".into());
-        }
-        self.workspace_accounts
-            .prepare(&self.repo, id, &username, storage)?;
-        self.commit(|state| {
-            state.add_teamspace(name)?;
-            Ok(())
-        })?;
-        self.workspace_accounts.retry();
-        self.teamspace = id;
-        self.select_project(None);
-        self.view = View::Projects;
-        Ok(())
+        let name = name.to_owned();
+        self.submit_workspace_change(false, false, move |repo, registry, state| {
+            let id = state.add_teamspace(&name)?;
+            registry.prepare(repo, id, &username, storage)?;
+            Ok(Some(workspace_edits::Effect::SelectWorkspace(id)))
+        })
     }
     fn show_dialog(&mut self, dialog: Dialog) {
         self.dialog_error.clear();
@@ -823,21 +808,12 @@ impl Tackle {
         if confirmation.trim() != name {
             return Err("Type the workspace name exactly to confirm deletion.".into());
         }
+        if self.workspace_accounts.busy() || self.edits.busy() || self.account_refresh.writing() {
+            return Err("Wait for saved changes to finish, then retry deletion.".into());
+        }
         if let Some(request) = self.workspace_deletion.retry_for(id) {
-            return self.workspace_deletion.start(request, ctx);
+            return self.workspace_deletion.start(request, None, ctx);
         }
-        if self.workspace_accounts.busy() {
-            return Err("Wait for workspace sync to finish, then retry deletion.".into());
-        }
-        if let Some(saved) = self.repo.load()?
-            && serde_json::to_value(&saved).map_err(|e| e.to_string())?
-                != serde_json::to_value(&self.state).map_err(|e| e.to_string())?
-        {
-            return Err("The saved workspace changed in another app instance. Reopen Tackle before deleting it.".into());
-        }
-        let mut next = self.state.clone();
-        next.delete_teamspace(id)?;
-        next.validate()?;
         self.workspace_deletion.start(
             workspace_deletion::Request {
                 local_id: id,
@@ -851,22 +827,27 @@ impl Tackle {
                 base: self.base_repo.path.clone(),
                 current: self.repo.path.clone(),
             },
+            Some(self.state.clone()),
             ctx,
         )
     }
+    #[cfg(test)]
     fn reload_after_workspace_deletion(&mut self, ctx: &egui::Context) -> Result<(), String> {
-        let state = self
-            .repo
-            .load()?
-            .ok_or("The account cache is missing after workspace deletion.")?;
-        let links = workspace_accounts::Registry::read_links(&self.repo)?;
-        let preferences = self
-            .repo
-            .load_view_preferences::<filter_preferences::Preferences>()?
-            .unwrap_or_default();
-        preferences.validate()?;
-        self.state = state;
-        self.workspace_accounts = workspace_accounts::Registry::from_links(links);
+        let cache = workspace_deletion::Cache::read(&self.repo)?;
+        self.install_deleted_cache(cache, true);
+        ctx.request_repaint();
+        Ok(())
+    }
+    fn install_deleted_cache(&mut self, cache: workspace_deletion::Cache, explicit: bool) {
+        self.state = cache.state;
+        self.workspace_accounts.install_links(cache.registry);
+        self.install_deleted_preferences(cache.preferences, explicit);
+    }
+    fn install_deleted_preferences(
+        &mut self,
+        preferences: filter_preferences::Preferences,
+        explicit: bool,
+    ) {
         self.column_preferences = preferences;
         self.preferences_blocked = false;
         self.storage_blocked = self.base_storage_error.is_some();
@@ -885,97 +866,51 @@ impl Tackle {
                     .map(|project| project.id),
             );
         }
-        self.dialog = None;
-        self.dialog_base = None;
-        self.dialog_error.clear();
-        self.picture_editor.reset();
         self.collaborators = collaborators::Form::default();
-        self.board_state = board::State::default();
-        self.view = View::Settings;
-        ctx.request_repaint();
-        Ok(())
+        if explicit {
+            self.dialog = None;
+            self.dialog_base = None;
+            self.dialog_error.clear();
+            self.picture_editor.reset();
+            self.board_state = board::State::default();
+            self.view = View::Settings;
+        }
     }
+    #[cfg(test)]
     fn commit_with_backup(
         &mut self,
-        change: impl FnOnce(&mut Workspace) -> Result<(), String>,
+        change: impl FnOnce(&mut Workspace) -> Result<(), String> + Send + 'static,
     ) -> Result<(), String> {
-        if self.account_refresh.writing() {
-            return Err("Wait for data to finish reloading.".into());
-        }
-        self.reject_deleted_workspace_edits()?;
-        if self.storage_blocked {
-            return Err("Storage is unavailable. Nothing has been deleted.".into());
-        }
-        if let Some(saved) = self.repo.load()?
-            && serde_json::to_value(&saved).map_err(|e| e.to_string())?
-                != serde_json::to_value(&self.state).map_err(|e| e.to_string())?
-        {
-            return Err("The saved workspace changed in another app instance. Reopen Tackle before deleting it.".into());
-        }
-        let mut next = self.state.clone();
-        change(&mut next)?;
-        next.validate()?;
-        self.workspace_accounts
-            .prepare_change(&self.repo, &self.state, &next)?;
-        self.repo.save_with_backup(&next)?;
-        self.state = next;
-        Ok(())
+        self.submit_workspace_change(true, false, move |_, _, state| {
+            change(state)?;
+            Ok(Some(workspace_edits::Effect::Saved))
+        })
     }
     fn delete_project(&mut self, id: u64, confirmation: &str) -> Result<(), String> {
-        let project = self
-            .state
-            .projects
-            .iter()
-            .find(|p| p.id == id && p.teamspace_id == self.teamspace)
-            .ok_or("This project no longer exists in the selected workspace.")?;
-        let name = project.name.clone();
-        if confirmation.trim() != name {
-            return Err("Type the project name exactly to confirm deletion.".into());
-        }
-        self.commit_with_backup(|state| state.delete_project(id))?;
-        if self.project == Some(id) {
-            let view = self.view;
-            self.select_project(
-                self.state
-                    .projects
-                    .iter()
-                    .find(|p| p.teamspace_id == self.teamspace)
-                    .map(|p| p.id),
-            );
-            self.view = view;
-        }
-        self.confirm(format!(
-            "Deleted project “{name}”. A local backup was saved."
-        ));
-        Ok(())
-    }
-    #[cfg(any(not(feature = "snapshots"), test))]
-    fn restore_session(&mut self, ctx: &egui::Context) {
-        if self.base_storage_error.is_some() {
-            return;
-        }
-        let restored = session::username(&self.base_repo).and_then(|username| {
-            username
-                .map(|username| account_loading::Loaded::cached(&self.base_repo, &username))
-                .transpose()
-        });
-        match restored {
-            Ok(Some(loaded)) => {
-                self.activate_account(loaded);
-                self.account_refresh.request();
-                ctx.request_repaint();
+        let teamspace = self.teamspace;
+        let confirmation = confirmation.trim().to_owned();
+        self.submit_workspace_change(true, false, move |_, _, state| {
+            let project = state
+                .projects
+                .iter()
+                .find(|p| p.id == id && p.teamspace_id == teamspace)
+                .ok_or("This project no longer exists in the selected workspace.")?;
+            if confirmation != project.name {
+                return Err("Type the project name exactly to confirm deletion.".into());
             }
-            Ok(None) => {}
-            Err(error) => self.sign_in.set_error(error),
-        }
+            let name = project.name.clone();
+            state.delete_project(id)?;
+            Ok(Some(workspace_edits::Effect::ProjectDeleted { id, name }))
+        })
     }
+    #[cfg(test)]
     fn finish_sign_in(&mut self, loaded: account_loading::Loaded) -> Result<(), String> {
         session::remember(&self.base_repo, &loaded.username)?;
         self.activate_account(loaded);
         Ok(())
     }
     fn activate_account(&mut self, loaded: account_loading::Loaded) {
-        self.state = loaded.state;
+        self.state = loaded.state.into();
         self.repo = loaded.repo;
         self.auth.username = Some(loaded.username);
         self.workspace_accounts = loaded.registry;
@@ -1005,6 +940,14 @@ impl Tackle {
         };
     }
     fn log_out(&mut self, ctx: &egui::Context) {
+        if self.edits.busy() || self.account_refresh.writing() || self.workspace_deletion.busy() {
+            self.error = "Wait for local changes to finish saving before signing out.".into();
+            return;
+        }
+        if self.edits.has_failed_draft() {
+            self.error = "Reopen your unsaved draft before signing out.".into();
+            return;
+        }
         if let Err(error) = session::clear(&self.base_repo) {
             self.error = format!(
                 "Could not log out because the saved sign-in could not be cleared: {error}"
@@ -1027,7 +970,7 @@ impl Tackle {
             self.auth.test_result = test_result;
             self.auth.test_state = test_state;
         }
-        self.state = Workspace::empty();
+        self.state = Workspace::empty().into();
         self.teamspace = 0;
         self.project = None;
         self.repo = Repository::new(self.base_repo.path.clone());
@@ -1050,7 +993,6 @@ impl Tackle {
         self.collaborators = collaborators::Form::default();
         self.picture_editor.reset();
         self.board_state.cancel();
-        self.splash_until = None;
         egui::DragAndDrop::clear_payload(ctx);
         egui::Popup::close_all(ctx);
         ctx.memory_mut(|memory| {
@@ -1150,7 +1092,7 @@ impl Tackle {
             .resizable(false)
             .frame(Frame::new().fill(colors.sidebar).inner_margin(0))
             .show(ctx, |ui| {
-                if self.workspace_deletion.busy() || self.account_refresh.writing() {
+                if self.workspace_deletion.busy() {
                     ui.disable();
                 }
                 ui.spacing_mut().item_spacing.y = 0.0;
@@ -1321,7 +1263,7 @@ impl Tackle {
                             Some(sidebar_projects::Action::Move { id, target, after }) => {
                                 if self.workspace_accounts.storage(self.teamspace) == Storage::MovingToLocal {
                                     self.error = "Finish moving this workspace to Local before reordering projects.".into();
-                                } else if let Err(error) = self.commit_if_changed(|state| {
+                                } else if let Err(error) = self.commit_if_changed(move |state| {
                                     state.move_project(id, target, after)
                                 }) {
                                     self.error = error;
@@ -1537,6 +1479,13 @@ impl Tackle {
                             }
                         }
                     }
+                    if self.edits.busy() {
+                        ui.add(egui::Spinner::new().size(12.0))
+                            .on_hover_text("Saving changes to this Mac…");
+                    } else if self.workspace_accounts.busy() {
+                        ui.add(egui::Spinner::new().size(12.0))
+                            .on_hover_text("Syncing saved changes…");
+                    }
                 });
             },
         );
@@ -1705,17 +1654,20 @@ impl Tackle {
             return Err("View filters could not be saved because storage is unavailable. Existing files have been preserved.".into());
         }
         filter.validate()?;
-        let mut next = self.column_preferences.clone();
-        next.set(
-            filter_preferences::scope(self.teamspace, self.project),
-            status,
-            filter,
-        );
-        next.validate()?;
-        self.repo.save_view_preferences(&next)?;
-        self.column_preferences = next;
-        self.board_state.cancel();
-        Ok(())
+        let scope = filter_preferences::scope(self.teamspace, self.project);
+        self.queue_write(
+            move |_, repo, _, _| {
+                let mut next = repo
+                    .load_view_preferences::<filter_preferences::Preferences>()?
+                    .unwrap_or_default();
+                next.validate()?;
+                next.set(scope, status, filter);
+                next.validate()?;
+                repo.save_view_preferences(&next)?;
+                Ok(workspace_edits::Effect::ViewPreferences(next))
+            },
+            workspace_edits::WriteKind::Edit,
+        )
     }
     fn apply_issue_actions(&mut self, actions: Vec<IssueAction>) {
         for action in actions {
@@ -1732,8 +1684,11 @@ impl Tackle {
                 }),
                 IssueAction::New(status) => self.new_issue(status),
                 IssueAction::Move { id, status, before } => {
+                    let queued = self.edits.queued();
                     let result = self.move_card(id, status, before);
-                    self.board_state.finish_drop(result.is_ok());
+                    if self.edits.queued() == queued {
+                        self.board_state.finish_drop(result.is_ok());
+                    }
                     if let Err(error) = result {
                         self.error = error;
                     }
@@ -1742,17 +1697,11 @@ impl Tackle {
         }
     }
     fn move_card(&mut self, id: u64, status: Status, before: Option<u64>) -> Result<(), String> {
-        if self.storage_blocked {
-            return Err("Storage is unavailable. Your existing file has been preserved.".into());
-        }
-        let mut next = self.state.clone();
-        if next.move_issue(id, status, before)? {
-            self.workspace_accounts
-                .prepare_change(&self.repo, &self.state, &next)?;
-            self.repo.save(&next)?;
-            self.state = next;
-        }
-        Ok(())
+        self.submit_workspace_change(false, true, move |_, _, state| {
+            Ok(state
+                .move_issue(id, status, before)?
+                .then_some(workspace_edits::Effect::Saved))
+        })
     }
     fn projects(&mut self, ui: &mut egui::Ui) {
         match project_overview::show(ui, &self.state, self.teamspace) {
@@ -1795,17 +1744,19 @@ impl Tackle {
     }
     fn copy_project(&mut self, id: u64, destination: Option<u64>, key: &str) -> Result<(), String> {
         let destination = destination.ok_or("Choose a destination workspace.")?;
-        if self.workspace_accounts.storage(destination) == Storage::MovingToLocal {
-            return Err("Finish moving the destination workspace to Local before copying.".into());
-        }
-        let mut copied = None;
-        self.commit(|state| {
-            copied = Some(state.copy_project(id, destination, key)?);
-            Ok(())
-        })?;
-        self.teamspace = destination;
-        self.select_project(copied);
-        Ok(())
+        let key = key.to_owned();
+        self.submit_workspace_change(false, false, move |_, registry, state| {
+            if registry.storage(destination) == Storage::MovingToLocal {
+                return Err(
+                    "Finish moving the destination workspace to Local before copying.".into(),
+                );
+            }
+            let project = state.copy_project(id, destination, &key)?;
+            Ok(Some(workspace_edits::Effect::SelectProject {
+                workspace: destination,
+                project,
+            }))
+        })
     }
     fn dialogs(&mut self, ctx: &egui::Context) {
         let colors = crate::theme::palette(ctx);
@@ -1813,6 +1764,7 @@ impl Tackle {
             return;
         };
         let mut close = false;
+        let queued = self.edits.queued();
         // Consume dialog commands before painting: egui treats every Return as
         // activation of the focused button, even when Command is held.
         let picture_open = self.picture_editor.preview_is_open();
@@ -1906,7 +1858,7 @@ impl Tackle {
                     }),
             )
             .show(ctx, |ui| {
-                if self.workspace_deletion.busy() || self.account_refresh.writing() {
+                if self.workspace_deletion.busy() {
                     ui.disable();
                 }
                 ui.set_width(modal_width);
@@ -2094,6 +2046,16 @@ impl Tackle {
             if let Dialog::Issue { draft, .. } = &mut dialog {
                 match self.save_issue_draft(draft) {
                     Ok(()) => {
+                        if self.edits.queued() != queued {
+                            self.edits.retain_draft(
+                                Dialog::Issue {
+                                    draft: draft.clone(),
+                                    is_new: false,
+                                    confirm_delete: false,
+                                },
+                                self.dialog_base.clone(),
+                            );
+                        }
                         let issues = self.filtered_issues();
                         if let Some(index) = issues.iter().position(|issue| issue.id == draft.id) {
                             let next =
@@ -2151,20 +2113,24 @@ impl Tackle {
                     description,
                     color,
                 } => {
-                    let mut id = 0;
-                    let teamspace = self.teamspace;
-                    let result = self.commit(|s| {
-                        id = s.add_project(teamspace, name, key, description, *color)?;
-                        Ok(())
-                    });
-                    if result.is_ok() {
-                        self.select_project(Some(id));
-                    }
-                    result
+                    let workspace = self.teamspace;
+                    let (name, key, description, color) =
+                        (name.clone(), key.clone(), description.clone(), *color);
+                    self.submit_workspace_change(false, false, move |_, _, state| {
+                        let project =
+                            state.add_project(workspace, &name, &key, &description, color)?;
+                        Ok(Some(workspace_edits::Effect::SelectProject {
+                            workspace,
+                            project,
+                        }))
+                    })
                 }
                 Dialog::Issue { draft, is_new, .. } => {
                     if *is_new {
-                        self.commit(|state| state.add_issue(draft.clone()).map(|_| ()))
+                        {
+                            let draft = draft.clone();
+                            self.commit(move |state| state.add_issue(draft).map(|_| ()))
+                        }
                     } else {
                         self.save_issue_draft(draft)
                     }
@@ -2181,6 +2147,9 @@ impl Tackle {
         if !close {
             self.dialog = Some(dialog);
         } else {
+            if self.edits.queued() != queued {
+                self.edits.retain_draft(dialog, self.dialog_base.take());
+            }
             self.dialog_base = None;
             self.picture_editor.reset();
             if let Some(id) = self.dialog_return_focus {
@@ -2192,56 +2161,42 @@ impl Tackle {
 
 impl Tackle {
     fn render(&mut self, ctx: &egui::Context) {
+        self.poll_startup(ctx);
+        self.poll_local_edits();
         theme::apply(ctx, self.appearance.selected);
         let colors = crate::theme::palette(ctx);
-        if let Some(result) = self.workspace_deletion.poll() {
+        if !self.edits.writing()
+            && let Some(result) = self.workspace_deletion.poll()
+        {
             match result {
-                Ok(workspace_deletion::Event::Deleted(request)) => {
-                    match self.reload_after_workspace_deletion(ctx) {
-                        Ok(()) => {
-                            let message = if self
-                                .state
-                                .teamspaces
-                                .iter()
-                                .any(|team| team.id == request.local_id)
-                            {
-                                format!(
-                                    "“{}” is now stored only on this computer. Its MongoDB database was permanently deleted and shared access revoked.",
-                                    request.name
-                                )
-                            } else {
-                                format!(
-                                    "Permanently deleted “{}”. No backup was created.",
-                                    request.name
-                                )
-                            };
-                            self.confirm(message);
-                        }
-                        Err(error) => {
-                            self.storage_blocked = true;
-                            self.error = error;
-                        }
+                Ok(workspace_deletion::Event::Deleted(request, cache)) => match cache {
+                    Ok(cache) => {
+                        self.install_deleted_cache(*cache, true);
+                        let message = if self
+                            .state
+                            .teamspaces
+                            .iter()
+                            .any(|team| team.id == request.local_id)
+                        {
+                            format!(
+                                "“{}” is now stored only on this computer. Its MongoDB database was permanently deleted and shared access revoked.",
+                                request.name
+                            )
+                        } else {
+                            format!(
+                                "Permanently deleted “{}”. No backup was created.",
+                                request.name
+                            )
+                        };
+                        self.confirm(message);
                     }
-                }
+                    Err(error) => {
+                        self.storage_blocked = true;
+                        self.error = error;
+                    }
+                },
                 #[cfg(not(any(test, feature = "snapshots")))]
-                Ok(workspace_deletion::Event::Observed(ids)) => {
-                    if !ids.is_empty() {
-                        let current_ids = self.workspace_accounts.remote_ids();
-                        let affected = current_ids.iter().any(|id| ids.contains(id));
-                        let result =
-                            workspace_deletion::purge_ids(&self.base_repo, &ids).and_then(|()| {
-                                if affected {
-                                    self.reload_after_workspace_deletion(ctx)
-                                } else {
-                                    Ok(())
-                                }
-                            });
-                        if let Err(error) = result {
-                            self.storage_blocked |= affected;
-                            self.error = error;
-                        }
-                    }
-                }
+                Ok(workspace_deletion::Event::Observed(ids)) => self.queue_observed_deletions(ids),
                 Err(error) => {
                     self.dialog_error = error.clone();
                     if self.dialog.is_none() {
@@ -2251,7 +2206,7 @@ impl Tackle {
             }
         }
         self.update_refresh(ctx);
-        let data_busy = self.workspace_deletion.busy() || self.account_refresh.writing();
+        let data_busy = self.workspace_deletion.busy();
         let restore_focus = self.dialog.is_none();
         if !data_busy
             && self.view != View::SignIn
@@ -2384,13 +2339,19 @@ impl Tackle {
                 ui.spacing_mut().item_spacing.y = 0.0;
                 if self.view == View::SignIn {
                     sign_in::header(ui);
+                    if self.startup.is_some() {
+                        ui.centered_and_justified(|ui| {
+                            let colors = theme::palette(ui.ctx());
+                            ui.label(
+                                RichText::new("Opening saved workspaces…").color(colors.muted),
+                            );
+                        });
+                        return;
+                    }
                     if let Some(result) = self.auth.poll() {
                         match result {
                             Ok(loaded) => {
-                                if let Err(error) = self.finish_sign_in(loaded) {
-                                    self.auth.username = None;
-                                    self.sign_in.set_error(error);
-                                }
+                                self.activate_account(loaded);
                                 ctx.request_repaint();
                                 return;
                             }
@@ -2481,22 +2442,11 @@ impl Tackle {
             });
         self.show_toasts(ctx, !data_busy);
         self.dialogs(ctx);
-        if !data_busy
-            && let Some(error) = self.workspace_accounts.update(
-                &self.repo,
-                &mut self.state,
-                self.auth.username.as_deref(),
-                ctx,
-            )
-        {
-            if !self.error.is_empty() {
-                self.error.push('\n');
-            }
-            self.error.push_str(&error);
-            ctx.request_repaint();
-        }
+        self.update_background_sync(ctx);
+        self.start_local_edit(ctx);
         self.start_refresh_if_ready(ctx);
-        if !self.account_refresh.busy()
+        if !self.edits.busy()
+            && !self.account_refresh.busy()
             && !self.account_refresh.requested()
             && let Some(actor) = self.auth.username.clone()
         {
@@ -2515,16 +2465,8 @@ impl Tackle {
         {
             ctx.memory_mut(|memory| memory.request_focus(id));
         }
-        let show_splash = self
-            .splash_until
-            .is_some_and(|until| std::time::Instant::now() < until);
-        if !show_splash {
-            self.splash_until = None;
-        }
         #[cfg(feature = "snapshots")]
-        let show_splash =
-            show_splash || std::env::var("TACKLE_SNAPSHOT_SCENE").as_deref() == Ok("splash");
-        if show_splash {
+        if std::env::var("TACKLE_SNAPSHOT_SCENE").as_deref() == Ok("splash") {
             egui::Area::new(Id::new("launch_splash"))
                 .order(egui::Order::Tooltip)
                 .fixed_pos(ctx.content_rect().min)
@@ -2939,6 +2881,7 @@ impl eframe::App for Tackle {
         #[cfg(target_os = "macos")]
         window_chrome::layout(_frame, ctx);
         self.render(ctx);
+        self.finish_before_close(ctx);
     }
 }
 

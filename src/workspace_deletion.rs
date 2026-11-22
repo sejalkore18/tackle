@@ -8,9 +8,12 @@ use eframe::egui;
 use std::time::{Duration, Instant};
 use std::{
     path::{Path, PathBuf},
-    sync::mpsc,
+    sync::{Arc, mpsc},
 };
-use tackle::storage::{PreparedPurge, Repository};
+use tackle::{
+    model::Workspace,
+    storage::{PreparedPurge, Repository},
+};
 
 #[derive(Clone)]
 pub(super) struct Request {
@@ -220,8 +223,45 @@ fn purge_ids_when_ready(
     Ok(())
 }
 
+pub(super) struct Cache {
+    pub state: Arc<Workspace>,
+    pub registry: Registry,
+    pub preferences: Preferences,
+}
+
+impl Cache {
+    pub fn read(repo: &Repository) -> Result<Self, String> {
+        let state = repo
+            .load()?
+            .ok_or("The account cache is missing after workspace deletion.")?;
+        let registry = Registry::from_links(Registry::read_links(repo)?);
+        let preferences = repo
+            .load_view_preferences::<Preferences>()?
+            .unwrap_or_default();
+        preferences.validate()?;
+        Ok(Self {
+            state: state.into(),
+            registry,
+            preferences,
+        })
+    }
+}
+
+fn verify_current(request: &Request, expected: Option<Arc<Workspace>>) -> Result<(), String> {
+    if let Some(expected) = expected {
+        let repo = Repository::new(request.current.clone());
+        if repo.load()?.is_some_and(|saved| saved != *expected) {
+            return Err("The saved workspace changed in another app instance. Reopen Tackle before deleting it.".into());
+        }
+        let mut next = (*expected).clone();
+        next.delete_teamspace(request.local_id)?;
+        next.validate()?;
+    }
+    Ok(())
+}
+
 pub(super) enum Event {
-    Deleted(Request),
+    Deleted(Request, Result<Box<Cache>, String>),
     #[cfg(not(any(test, feature = "snapshots")))]
     Observed(Vec<String>),
 }
@@ -230,7 +270,10 @@ struct Failure {
     remote_started: bool,
 }
 enum Pending {
-    Delete(Request, mpsc::Receiver<Result<(), Failure>>),
+    Delete(
+        Request,
+        mpsc::Receiver<Result<Result<Cache, String>, Failure>>,
+    ),
     #[cfg(not(any(test, feature = "snapshots")))]
     Check(mpsc::Receiver<Result<Vec<String>, String>>),
 }
@@ -256,13 +299,21 @@ impl Service {
             .filter(|request| request.local_id == id)
             .cloned()
     }
-    pub fn start(&mut self, request: Request, ctx: &egui::Context) -> Result<(), String> {
+    pub fn start(
+        &mut self,
+        request: Request,
+        expected: Option<Arc<Workspace>>,
+        ctx: &egui::Context,
+    ) -> Result<(), String> {
         if request.actor.trim().is_empty() {
             return Err("Sign in before deleting a workspace.".into());
         }
         if self.busy() {
             return Err("Workspace deletion is already in progress.".into());
         }
+        let load = |request: &Request| Cache::read(&Repository::new(request.current.clone()));
+        #[cfg(test)]
+        verify_current(&request, expected)?;
         let (tx, rx) = mpsc::channel();
         self.retry = Some(request.clone());
         self.pending = Some(Pending::Delete(request.clone(), rx));
@@ -288,14 +339,15 @@ impl Service {
                             })
                         })
                 });
-            let _ = tx.send(result);
+            let _ = tx.send(result.map(|()| load(&request)));
             ctx.request_repaint();
         }
         #[cfg(not(test))]
         {
             let ctx = ctx.clone();
             std::thread::Builder::new().name("tackle-delete-workspace".into()).spawn(move || {
-                let result = prepare_local(&request).map_err(|message| Failure { message, remote_started: false })
+                let result = verify_current(&request, expected).and_then(|()| prepare_local(&request))
+                    .map_err(|message| Failure { message, remote_started: false })
                     .and_then(|plans| {
                         if let Some(id) = &request.remote {
                             super::workspace_lifecycle::delete(&request.actor, id)
@@ -305,7 +357,7 @@ impl Service {
                             message: format!("Remote deletion finished, but local cleanup is pending. Retry Delete workspace. {error}"), remote_started: true
                         })
                     });
-                let _ = tx.send(result); ctx.request_repaint();
+                let _ = tx.send(result.map(|()| load(&request))); ctx.request_repaint();
             }).map_err(|_| { self.pending = None; "Could not start workspace deletion.".to_string() })?;
         }
         Ok(())
@@ -322,7 +374,7 @@ impl Service {
                     }
                     Some(
                         result
-                            .map(|()| Event::Deleted(request.clone()))
+                            .map(|cache| Event::Deleted(request.clone(), cache.map(Box::new)))
                             .map_err(|failure| failure.message),
                     )
                 }
@@ -340,7 +392,7 @@ impl Service {
         };
         if let Some(result) = &result {
             self.pending = None;
-            if result.is_ok() && matches!(result, Ok(Event::Deleted(_))) {
+            if result.is_ok() && matches!(result, Ok(Event::Deleted(..))) {
                 self.retry = None;
             }
         }

@@ -74,31 +74,37 @@ pub(super) fn description(storage: Storage) -> &'static str {
 
 impl super::Tackle {
     pub(super) fn enable_workspace_sync(&mut self) -> Result<(), String> {
-        self.check_storage_change(false)?;
         let username = self
             .auth
             .username
-            .as_deref()
+            .clone()
             .ok_or("Sign in before changing workspace storage.")?;
-        if self.workspace_accounts.storage(self.teamspace) != Storage::Local {
-            return Err("Finish the pending move to Local before enabling sync.".into());
+        if self.storage_blocked || self.workspace_deletion.busy() {
+            return Err("Workspace storage is unavailable.".into());
         }
-        if super::workspace_accounts::Registry::read_links(&self.repo)?
-            .iter()
-            .any(|link| link.local_id == self.teamspace)
-        {
-            self.workspace_accounts
-                .set_storage(&self.repo, self.teamspace, Storage::Mongo)?;
-        } else {
-            self.workspace_accounts.prepare(
-                &self.repo,
-                self.teamspace,
-                username,
-                Storage::Mongo,
-            )?;
+        if self.workspace_accounts.busy() || self.collaborators.busy() {
+            return Err("Wait for the workspace operation to finish and retry.".into());
         }
-        self.confirm("MongoDB storage selected. The complete workspace will upload. Failed uploads remain saved locally and pending.");
-        Ok(())
+        let workspace = self.teamspace;
+        self.queue_write(
+            move |base, repo, state, registry| {
+                super::workspace_edits::reject_deleted(base, registry)?;
+                if registry.storage(workspace) != Storage::Local {
+                    return Err("Finish the pending move to Local before enabling sync.".into());
+                }
+                verify_saved(repo, state)?;
+                if super::workspace_accounts::Registry::read_links(repo)?
+                    .iter()
+                    .any(|link| link.local_id == workspace)
+                {
+                    registry.set_storage(repo, workspace, Storage::Mongo)?;
+                } else {
+                    registry.prepare(repo, workspace, &username, Storage::Mongo)?;
+                }
+                Ok(super::workspace_edits::Effect::StorageEnabled)
+            },
+            super::workspace_edits::WriteKind::Edit,
+        )
     }
 
     pub(super) fn move_workspace_local(
@@ -143,18 +149,22 @@ impl super::Tackle {
         if self.workspace_accounts.busy()
             || self.workspace_deletion.busy()
             || self.collaborators.busy()
+            || self.account_refresh.writing()
+            || self.edits.busy()
         {
             return Err("Wait for the workspace operation to finish and retry.".into());
         }
-        let saved = self
-            .repo
-            .load()?
-            .ok_or("Saved workspace data is missing.")?;
-        if serde_json::to_value(&saved).map_err(|e| e.to_string())?
-            != serde_json::to_value(&self.state).map_err(|e| e.to_string())?
-        {
-            return Err("The saved workspace changed in another app instance. Reopen Tackle before changing storage.".into());
-        }
-        Ok(())
+        verify_saved(&self.repo, &self.state)
     }
+}
+
+fn verify_saved(
+    repo: &tackle::storage::Repository,
+    state: &tackle::model::Workspace,
+) -> Result<(), String> {
+    let saved = repo.load()?.ok_or("Saved workspace data is missing.")?;
+    if &saved != state {
+        return Err("The saved workspace changed in another app instance. Reopen Tackle before changing storage.".into());
+    }
+    Ok(())
 }

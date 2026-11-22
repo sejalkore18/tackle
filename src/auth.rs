@@ -60,7 +60,10 @@ impl Service {
                     .unwrap_or_else(tackle::model::Workspace::demo)
             };
             let _ = tx.send(result.and_then(|()| {
-                super::account_loading::Loaded::for_test(base, request.username.trim(), state)
+                let loaded =
+                    super::account_loading::Loaded::for_test(base, request.username.trim(), state)?;
+                super::session::remember(base, &loaded.username)?;
+                Ok(loaded)
             }));
             ctx.request_repaint();
             return;
@@ -73,7 +76,11 @@ impl Service {
                 let username = request.username.trim().to_owned();
                 let created = request.create;
                 let result = authenticate(request)
-                    .and_then(|()| super::account_loading::Loaded::load(&base, &username, created));
+                    .and_then(|()| super::account_loading::Loaded::load(&base, &username, created))
+                    .and_then(|loaded| {
+                        super::session::remember(&base, &loaded.username)?;
+                        Ok(loaded)
+                    });
                 let _ = tx.send(result);
                 ctx.request_repaint();
             })

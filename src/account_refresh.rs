@@ -253,7 +253,8 @@ impl Tackle {
                 ctx.request_repaint_after(std::time::Duration::from_secs_f64(due - now));
             }
         }
-        let idle = self.dialog.is_none()
+        let idle = !self.edits.busy()
+            && self.dialog.is_none()
             && !self.board_state.is_dragging()
             && !super::sidebar_projects::is_dragging(ctx)
             && !egui::Popup::is_any_open(ctx)
@@ -274,7 +275,7 @@ impl Tackle {
                     }
                 }
                 Ok(Some(loaded)) => {
-                    self.state = loaded.state;
+                    self.state = loaded.state.into();
                     self.repo = loaded.repo;
                     self.workspace_accounts = loaded.registry;
                     self.column_preferences = loaded.preferences;
@@ -309,7 +310,6 @@ impl Tackle {
                     if self.teamspace == 0 {
                         self.view = View::Settings;
                     }
-                    self.board_state = super::board::State::default();
                     self.collaborators.reload();
                 }
                 Err(failure) => {
@@ -330,6 +330,7 @@ impl Tackle {
     pub(super) fn start_refresh_if_ready(&mut self, ctx: &egui::Context) {
         if self.account_refresh.requested()
             && !self.account_refresh.busy()
+            && !self.edits.busy()
             && self.view != View::SignIn
             && self.dialog.is_none()
             && !self.board_state.is_dragging()

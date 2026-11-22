@@ -2,6 +2,7 @@
 use super::{Dialog, Tackle, workspace_merge};
 use tackle::model::{Issue, Project};
 
+#[derive(Clone)]
 pub(super) enum Base {
     Issue(Issue),
     Project(Project),
@@ -23,16 +24,39 @@ impl Tackle {
             .iter()
             .find(|issue| issue.id == draft.id)
             .ok_or("409 Conflict: This issue was deleted elsewhere. Your draft is preserved.")?;
-        let mut conflicts = vec![];
-        let merged = workspace_merge::record(base, draft, current, "Issue", &mut conflicts)?;
-        if let Err(error) = workspace_merge::require_clean(&conflicts) {
-            // Rebase only after showing the conflict. The next explicit Save can
-            // accept/merge the reviewed choices; another intervening edit is checked again.
-            self.dialog_base = Some(Base::Issue(current.clone()));
-            *draft = merged;
-            return Err(error);
-        }
-        self.commit(|state| state.update_issue(merged))
+        let merged = if base == current {
+            draft.clone()
+        } else {
+            let mut conflicts = vec![];
+            let merged = workspace_merge::record(base, draft, current, "Issue", &mut conflicts)?;
+            if let Err(error) = workspace_merge::require_clean(&conflicts) {
+                // Show the conflict before letting the next explicit Save accept the rebased draft.
+                self.dialog_base = Some(Base::Issue(current.clone()));
+                *draft = merged;
+                return Err(error);
+            }
+            merged
+        };
+        let id = current.id;
+        let expected = self.state.clone();
+        self.commit(move |state| {
+            let expected = expected
+                .issues
+                .iter()
+                .find(|issue| issue.id == id)
+                .ok_or("The original issue draft is missing. Close and reopen the editor.")?;
+            let latest = state.issues.iter().find(|issue| issue.id == id).ok_or(
+                "409 Conflict: This issue was deleted elsewhere. Your draft is preserved.",
+            )?;
+            let mut conflicts = vec![];
+            let merged = if latest == expected {
+                merged
+            } else {
+                workspace_merge::record(expected, &merged, latest, "Issue", &mut conflicts)?
+            };
+            workspace_merge::require_clean(&conflicts)?;
+            state.update_issue(merged)
+        })
     }
 
     pub(super) fn delete_issue_draft(&mut self, id: u64) -> Result<(), String> {
@@ -46,7 +70,11 @@ impl Tackle {
                     .into(),
             );
         }
-        self.commit(|state| {
+        let expected = base.clone();
+        self.commit(move |state| {
+            if state.issues.iter().find(|issue| issue.id == id) != Some(&expected) {
+                return Err("409 Conflict: This issue changed elsewhere. Close and reopen it before deleting.".into());
+            }
             state.issues.retain(|issue| issue.id != id);
             Ok(())
         })
@@ -92,7 +120,22 @@ impl Tackle {
             *color = merged.color;
             return Err(error);
         }
-        self.commit(|state| {
+        let expected = current.clone();
+        self.commit(move |state| {
+            let latest = state
+                .projects
+                .iter()
+                .find(|project| project.id == expected.id)
+                .ok_or(
+                    "409 Conflict: This project was deleted elsewhere. Your draft is preserved.",
+                )?;
+            let mut conflicts = vec![];
+            let merged = if latest == &expected {
+                merged
+            } else {
+                workspace_merge::record(&expected, &merged, latest, "Project", &mut conflicts)?
+            };
+            workspace_merge::require_clean(&conflicts)?;
             state.update_project_details(
                 merged.id,
                 &merged.name,
