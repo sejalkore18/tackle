@@ -7,6 +7,7 @@ pub enum Icon {
     Image,
     Sidebar,
     Star,
+    #[cfg(feature = "snapshots")]
     ChevronUp,
     ChevronDown,
     Board,
@@ -20,6 +21,10 @@ pub enum Icon {
     Calendar,
     Settings,
     Copy,
+    Check,
+    Document,
+    Expand,
+    Link,
     Filter,
     Reload,
     Alert,
@@ -81,6 +86,7 @@ pub fn draw(p: &egui::Painter, rect: Rect, icon: Icon, color: Color32) {
             box_at(-6.0, -5.0, 12.0, 10.0);
             line([-2.0, -5.0], [-2.0, 5.0]);
         }
+        #[cfg(feature = "snapshots")]
         Icon::ChevronUp => {
             p.add(egui::Shape::line(
                 vec![point(-4.5, 2.25), point(0.0, -2.25), point(4.5, 2.25)],
@@ -198,6 +204,39 @@ pub fn draw(p: &egui::Painter, rect: Rect, icon: Icon, color: Color32) {
             line([-5.0, 3.0], [-5.0, -5.0]);
             line([-5.0, -5.0], [3.0, -5.0]);
             line([3.0, -5.0], [3.0, -3.5]);
+        }
+        Icon::Check => {
+            line([-5.0, 0.0], [-1.5, 3.5]);
+            line([-1.5, 3.5], [5.0, -3.5]);
+        }
+        Icon::Document => {
+            p.add(egui::Shape::closed_line(
+                vec![
+                    point(-4.5, -6.0),
+                    point(1.5, -6.0),
+                    point(4.5, -3.0),
+                    point(4.5, 6.0),
+                    point(-4.5, 6.0),
+                ],
+                stroke,
+            ));
+            line([1.5, -6.0], [1.5, -3.0]);
+            line([1.5, -3.0], [4.5, -3.0]);
+            line([-2.0, 0.0], [2.0, 0.0]);
+            line([-2.0, 3.0], [2.0, 3.0]);
+        }
+        Icon::Expand => {
+            for x in [-1.0, 1.0] {
+                for y in [-1.0, 1.0] {
+                    line([x * 2.5, y * 5.5], [x * 5.5, y * 5.5]);
+                    line([x * 5.5, y * 5.5], [x * 5.5, y * 2.5]);
+                }
+            }
+        }
+        Icon::Link => {
+            box_at(-6.0, -2.5, 7.0, 5.0);
+            box_at(-1.0, -2.5, 7.0, 5.0);
+            line([-2.5, 0.0], [2.5, 0.0]);
         }
         Icon::Settings => {
             // A single closed gear contour avoids overlapping radial strokes at small sizes.

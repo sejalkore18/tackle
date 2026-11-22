@@ -35,6 +35,23 @@ impl Tackle {
         self.commit(|state| state.update_issue(merged))
     }
 
+    pub(super) fn delete_issue_draft(&mut self, id: u64) -> Result<(), String> {
+        let Some(Base::Issue(base)) = &self.dialog_base else {
+            return Err("The original issue draft is missing. Close and reopen the editor.".into());
+        };
+        let current = self.state.issues.iter().find(|issue| issue.id == id);
+        if current != Some(base) {
+            return Err(
+                "409 Conflict: This issue changed elsewhere. Close and reopen it before deleting."
+                    .into(),
+            );
+        }
+        self.commit(|state| {
+            state.issues.retain(|issue| issue.id != id);
+            Ok(())
+        })
+    }
+
     pub(super) fn save_project_draft(&mut self, dialog: &mut Dialog) -> Result<(), String> {
         let Dialog::EditProject {
             id,

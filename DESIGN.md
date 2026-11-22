@@ -200,7 +200,6 @@ These are existing component-specific values, not replacements for core tokens.
 | --- | --- | --- |
 | Board well / roadmap project frame | `#0D0F17` | Recessed board columns and roadmap cards |
 | Modal body | `#0E1018` | Shared editor modal frame |
-| Issue editor header | `#0B0D14` | Compact issue modal header |
 | Board/List segmented-control housing | `#06070A` | Toolbar view switch |
 | Roadmap progress track | `#050608` | Behind project completion fill |
 | Global hovered widget | `#1A1E2C` | Default egui widget fill |
@@ -287,7 +286,7 @@ These are representative component roles, not a universal scale to apply blindly
 | Role | Size | Family/weight |
 | --- | --- | --- |
 | Roadmap / settings page title | 24 | Semibold |
-| Issue editor title | 20 | Semibold |
+| Issue editor title | 24 | Semibold, 30-point line height |
 | Project-creation heading | 18 | Semibold |
 | Roadmap project name | 15 | Semibold |
 | App identity / roadmap metric values | 14 | Semibold |
@@ -375,7 +374,7 @@ the whole UI to a new spacing system.
 | Grouped list | 12-point outer radius; 40-point status heading; 44-point issue rows |
 | Roadmap project card | 10-point radius; 18 horizontal / 16 vertical padding |
 | Shared editor modal | 14-point radius; 1-point inner margin |
-| Issue property row | 32 high; 70-point caption region |
+| Issue property row | 44 high with a 68-point caption and 32-point control |
 
 Hairlines are usually 1 point using `BORDER`. Chip outlines are typically 0.6
 points; some compact controls use 0.5–0.7. Keep those differences local. Borders
@@ -390,12 +389,13 @@ columns retain their own vertical scrolling. Preserve edge scrolling during a dr
 List rows hide some trailing metadata at narrower widths (the existing threshold
 is 800 points). Do not shrink issue titles to preserve every secondary field.
 
-Issue modals cap their content width at 988 and leave 32 points of horizontal
-viewport clearance. Their body caps at 576 points, shrinking to reserve 160 points
-of vertical viewport space for modal chrome and clearance, with additional room
-reserved for errors. The inspector uses one-third of the body width up to 300
-points, including its padding, and leaves the remaining width for content. Primary
-property rows have 12-point gaps. Content stays scrollable so actions remain usable.
+The issue modal follows the [web issue editor](web/src/components/issue-editor.tsx).
+It is at most 1060 points wide with 48 points of viewport clearance and uses up
+to 90% of the viewport height, capped at 860 points. Focus expands the dialog
+to 96% of the viewport. The 56-point header and 64-point footer stay visible.
+The document and Properties panel scroll independently. The inspector uses up
+to 36% of the dialog width, capped at 320 points, with 20-point padding. The
+document has 32-point padding. Validation notices sit above the footer.
 Project creation uses 660-point content width; project detail editing uses 560 with
 a bounded description area and a compact Save/Cancel footer. Teamspace and
 destructive-confirmation modals use 480. Reuse the existing small-window behavior and long-label clipping.
@@ -487,13 +487,22 @@ preserves the original issue numbers, order, and content.
 
 ### Editors, Markdown and attachments
 
-Issue editing uses a compact header, title/description pane, properties/subtasks
-inspector, and footer actions. Keep Write/Preview, formatting controls, image
-thumbnails, and agent-prompt copying within this hierarchy. Formatting restores
-focus to the description and remains undoable. Inline subtask edits stay in the
-issue draft; Enter or clicking away finishes editing the subtask title.
-The description footer shows the Markdown hint, and the row below subtasks shows
-the issue date aligned to the right.
+The issue header shows the project, the copyable reference for saved issues,
+and the title when it has scrolled out of the document. The document contains
+the wrapping title, description, pictures, and Sub-issues. Description has a
+Focus control, Write/Preview buttons, and a Markdown card with formatting in
+Write mode and live word and character counts. Formatting returns focus to the
+description and supports undo.
+
+Sub-issues share a bordered card with dividers, a completed/total count, and a
+progress bar. Each row has a checkbox, a wrapping title, and edit and remove
+actions. Add inserts a blank row and focuses its title. Properties lists Project,
+Status, Priority, Assignee, Label, Estimate, Cycle, and Starred in that order,
+with Created at the bottom for saved issues. Label supports custom text and
+suggestions. Cycle and Estimate are editable fields. The footer has Cancel,
+Save or Create issue, and utilities for copying Markdown and an agent prompt.
+The delete utility opens a confirmation below the document and requires the
+exact issue reference.
 
 Use the existing offline Markdown renderer. Preserve source text, inline style,
 code, task-list and table behavior. Images retain aspect ratio, wrap into available
@@ -618,6 +627,7 @@ action and retain enough context to distinguish “no data” from “no filter 
 | --- | --- |
 | Dropdown | (0, 6), 16, 70/255 |
 | Shared modal | (0, 12), 36, 120/255 |
+| Issue modal | (0, 24), 64, 153/255 |
 | Roadmap project card | (0, 2), 6, 32/255 |
 | Board issue card, resting → hovered | Y offset 4 → 14; blur 12 → 28; alpha 140 → 190/255 |
 
