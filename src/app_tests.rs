@@ -94,6 +94,9 @@ fn keyboard_creates_issue_edits_properties_and_saves_without_activating_focused_
     let (mut app, ctx, dir) = fixture("keyboard_create");
     frame(&mut app, &ctx, vec![]);
     press(&mut app, &ctx, egui::Key::N, egui::Modifiers::COMMAND);
+    assert!(!ctx.memory(|memory| memory.has_focus(Id::new("issue_title"))));
+    assert!(app.picture_editor.markdown_preview);
+    press(&mut app, &ctx, egui::Key::Num1, egui::Modifiers::COMMAND);
     assert!(ctx.memory(|memory| memory.has_focus(Id::new("issue_title"))));
     frame(
         &mut app,
@@ -165,6 +168,7 @@ fn issue_modal_tabs_both_directions_through_fields_and_keeps_focus_inside() {
     let (mut app, ctx, dir) = fixture("keyboard_tab");
     frame(&mut app, &ctx, vec![]);
     press(&mut app, &ctx, egui::Key::N, egui::Modifiers::COMMAND);
+    press(&mut app, &ctx, egui::Key::Num2, egui::Modifiers::COMMAND);
     let mut visited = std::collections::HashSet::new();
     for _ in 0..90 {
         if let Some(id) = ctx.memory(|memory| memory.focused()) {
@@ -237,6 +241,7 @@ fn keyboard_can_edit_every_issue_property() {
     let (mut app, ctx, dir) = fixture("keyboard_properties");
     frame(&mut app, &ctx, vec![]);
     press(&mut app, &ctx, egui::Key::N, egui::Modifiers::COMMAND);
+    press(&mut app, &ctx, egui::Key::Num1, egui::Modifiers::COMMAND);
     frame(
         &mut app,
         &ctx,
@@ -349,6 +354,7 @@ fn keyboard_search_opens_list_issue_and_failed_save_keeps_original_data_and_draf
     press(&mut app, &ctx, egui::Key::ArrowDown, egui::Modifiers::NONE);
     assert!(ctx.memory(|memory| memory.has_focus(Id::new(("issue_list", id)))));
     press(&mut app, &ctx, egui::Key::Enter, egui::Modifiers::NONE);
+    press(&mut app, &ctx, egui::Key::Num1, egui::Modifiers::COMMAND);
     frame(&mut app, &ctx, vec![egui::Event::Text(" changed".into())]);
     app.repo = Repository::new(dir.join("blocked/workspace.json"));
     std::fs::write(dir.join("blocked"), b"occupied").unwrap();
@@ -435,6 +441,7 @@ fn keyboard_view_shortcuts_plain_n_and_save_next_keep_the_original_issue_identit
         _ => panic!(),
     };
     let expected = app.filtered_issues()[1].id;
+    press(&mut app, &ctx, egui::Key::Num1, egui::Modifiers::COMMAND);
     frame(&mut app, &ctx, vec![egui::Event::Text(" edited".into())]);
     ctx.memory_mut(|memory| memory.request_focus(Id::new("issue_star")));
     press(
@@ -447,7 +454,8 @@ fn keyboard_view_shortcuts_plain_n_and_save_next_keep_the_original_issue_identit
         panic!()
     };
     assert_eq!(draft.id, expected);
-    assert!(ctx.memory(|memory| memory.has_focus(Id::new("issue_title"))));
+    assert!(!ctx.memory(|memory| memory.has_focus(Id::new("issue_title"))));
+    assert!(app.picture_editor.markdown_preview);
     assert!(
         app.state
             .issues
@@ -993,8 +1001,9 @@ fn issue_editor_keeps_content_and_properties_visible_at_small_window_sizes() {
                 );
             }
             let title = ctx.read_response(Id::new("issue_title")).unwrap().rect;
+            assert!(!ctx.memory(|memory| memory.has_focus(Id::new("issue_title"))));
             let description = ctx
-                .read_response(Id::new("issue_description"))
+                .read_response(Id::new("issue_markdown_preview"))
                 .unwrap()
                 .rect;
             let assignee = ctx
@@ -1132,11 +1141,13 @@ fn markdown_preview_switches_without_changing_or_saving_the_draft() {
         is_new: false,
         confirm_delete: false,
     });
-    for control in [
-        "issue_description_preview",
-        "issue_description_write",
-        "issue_description_preview",
-    ] {
+    frame(&mut app, &ctx, vec![]);
+    assert!(app.picture_editor.markdown_preview);
+    assert!(
+        ctx.read_response(Id::new("issue_markdown_preview"))
+            .is_some()
+    );
+    for control in ["issue_description_write", "issue_description_preview"] {
         for _ in 0..8 {
             frame(&mut app, &ctx, vec![]);
         }
@@ -1166,13 +1177,14 @@ fn markdown_preview_switches_without_changing_or_saving_the_draft() {
             original.description
         );
     }
+    click_control(&mut app, &ctx, Id::new("issue_description_write"));
     save_dialog(&mut app, &ctx);
     assert_eq!(
         app.repo.load().unwrap().unwrap().issues[0].description,
         source
     );
     app.new_issue(Status::Backlog);
-    assert!(!app.picture_editor.markdown_preview);
+    assert!(app.picture_editor.markdown_preview);
     std::fs::remove_dir_all(dir).unwrap();
 }
 
@@ -1579,7 +1591,10 @@ fn pictures_are_draft_only_until_saved_and_reopen_in_the_editor() {
         confirm_delete: false,
     });
     frame(&mut app, &ctx, vec![]);
-    assert!(ctx.read_response(Id::new("issue_description")).is_some());
+    assert!(
+        ctx.read_response(Id::new("issue_markdown_preview"))
+            .is_some()
+    );
     frame(&mut app, &ctx, vec![]);
     let picture_id = app.state.issues[0].pictures[0].id.clone();
     let pos = ctx
@@ -1632,6 +1647,7 @@ fn description_pictures_wrap_and_close_button_removes_only_the_draft_picture() {
     for _ in 0..6 {
         frame(&mut app, &ctx, vec![]);
     }
+    click_control(&mut app, &ctx, Id::new("issue_description_write"));
     let rects: Vec<_> = ids
         .iter()
         .map(|id| {
@@ -2741,6 +2757,7 @@ fn description_toolbar_formats_selected_text_supports_undo_and_keeps_changes_in_
     for _ in 0..8 {
         frame(&mut app, &ctx, vec![]);
     }
+    click_control(&mut app, &ctx, Id::new("issue_description_write"));
     let select = |start, end| {
         let id = Id::new("issue_description");
         let mut state = egui::TextEdit::load_state(&ctx, id).unwrap();

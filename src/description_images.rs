@@ -73,7 +73,7 @@ impl Editor {
         editor
     }
     pub fn reset(&mut self) {
-        self.markdown_preview = false;
+        self.markdown_preview = true;
         self.description_counts = None;
         self.pending = None;
         self.textures.clear();

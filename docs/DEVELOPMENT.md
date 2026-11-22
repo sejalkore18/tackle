@@ -82,8 +82,9 @@ The reference groups shortcuts into Workspace, Issue editor, and Controls.
 Switch sections with `⌘1` / `⌘2` / `⌘3` or Tab then Return. Scroll with `↑` / `↓`,
 `Page Up` / `Page Down`, or `Home` / `End`.
 Global shortcuts apply outside dialogs and menus. Inside an issue editor, `⌘1`–`⌘9`
-focus fields instead of switching views. New issue and project dialogs focus their
-first input. Closing a dialog returns focus to the control that opened it.
+focus fields instead of switching views. Issue dialogs open in Preview with no
+field focused. New project dialogs focus their first input. Closing a dialog
+returns focus to the control that opened it.
 
 | Shortcut | Action |
 | --- | --- |
@@ -109,9 +110,8 @@ Issue editor field shortcuts: `⌘1` title, `⌘2` description (switches to Writ
 menu, use `↑` / `↓` or `Tab` / `⇧Tab` to choose, then `Return` / `Space` to apply.
 `Escape` dismisses the menu and restores its trigger without closing the editor.
 
-Tab order starts at the title, continues through the description controls,
-attachments and sub-issues, then properties and footer actions, and wraps through
-header actions. `⇧Tab` reverses the order. Tab moves between fields. Return
+Tab cycles through header actions, the title, description controls, attachments
+and sub-issues, properties, and footer actions. `⇧Tab` reverses the order. Return
 inserts a newline in the title, description, and project notes. In a sub-issue
 title, Return moves focus to its edit button and Shift-Return inserts a newline.
 Standard text selection, copy/paste, and undo shortcuts remain available.

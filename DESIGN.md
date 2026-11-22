@@ -490,9 +490,10 @@ preserves the original issue numbers, order, and content.
 The issue header shows the project, the copyable reference for saved issues,
 and the title when it has scrolled out of the document. The document contains
 the wrapping title, description, pictures, and Sub-issues. Description has a
-Focus control, Write/Preview buttons, and a Markdown card with formatting in
-Write mode and live word and character counts. Formatting returns focus to the
-description and supports undo.
+Focus control, Write/Preview buttons, and a Markdown card with live word and
+character counts. The dialog opens in Preview with no field focused. Write
+shows the formatting toolbar. Formatting returns focus to the description and
+supports undo.
 
 Sub-issues share a bordered card with dividers, a completed/total count, and a
 progress bar. Each row has a checkbox, a wrapping title, and edit and remove
@@ -500,9 +501,9 @@ actions. Add inserts a blank row and focuses its title. Properties lists Project
 Status, Priority, Assignee, Label, Estimate, Cycle, and Starred in that order,
 with Created at the bottom for saved issues. Label supports custom text and
 suggestions. Cycle and Estimate are editable fields. The footer has Cancel,
-Save or Create issue, and utilities for copying Markdown and an agent prompt.
-The delete utility opens a confirmation below the document and requires the
-exact issue reference.
+Save or Create issue, a Markdown copy icon, and labeled Delete issue and Copy
+agent prompt actions. Delete issue opens a confirmation below the document and
+requires the exact issue reference.
 
 Use the existing offline Markdown renderer. Preserve source text, inline style,
 code, task-list and table behavior. Images retain aspect ratio, wrap into available
@@ -688,8 +689,8 @@ animation for deterministic capture; card motion has dedicated sequence capture.
   save and navigate. Search supports Down to focus and Return to open its first result.
 - Tab and Shift-Tab traverse actionable controls inside the active modal. Static
   captions and window drag regions are not Tab stops. Multiline form inputs use
-  Tab for navigation. New forms focus the first field, and closing restores the
-  opener's focus. Property menus trap Tab/Shift-Tab and Up/Down within choices;
+  Tab for navigation. Project and workspace creation focus the first field.
+  Closing restores the opener's focus. Property menus trap Tab/Shift-Tab and Up/Down within choices;
   selection or Escape returns focus to the trigger. Enter/Space activates focused
   controls. Keyboard issue moves use the same commit path as dragging.
 - Custom painted controls use `keyboard::focus` for a 1-point violet inset outline

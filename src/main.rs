@@ -382,7 +382,6 @@ impl Tackle {
                         is_new: false,
                         confirm_delete: false,
                     });
-                    app.picture_editor.markdown_preview = true;
                 }
                 Ok("modal-long") => {
                     app.state.projects[0].name =
@@ -1822,12 +1821,14 @@ impl Tackle {
             self.dialog_return_focus = ctx.memory(|memory| memory.focused());
             if let Dialog::Issue { draft, .. } = &dialog {
                 issue_editor::State::reset_fields(ctx, draft);
+                if let Some(id) = self.dialog_return_focus {
+                    ctx.memory_mut(|memory| memory.surrender_focus(id));
+                }
             }
         }
         let initial_focus = self
             .focus_dialog
             .then(|| match &dialog {
-                Dialog::Issue { .. } => Some(Id::new("issue_title")),
                 Dialog::Project { .. } | Dialog::EditProject { .. } => {
                     Some(Id::new("project_name"))
                 }
@@ -2102,7 +2103,11 @@ impl Tackle {
                             };
                             self.picture_editor.reset();
                             self.issue_editor = issue_editor::State::default();
-                            ctx.memory_mut(|memory| memory.request_focus(Id::new("issue_title")));
+                            ctx.memory_mut(|memory| {
+                                if let Some(id) = memory.focused() {
+                                    memory.surrender_focus(id);
+                                }
+                            });
                         }
                     }
                     Err(error) => self.dialog_error = error,

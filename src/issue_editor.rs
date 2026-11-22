@@ -686,19 +686,7 @@ impl IssueEditor<'_> {
             ui.spacing_mut().item_spacing.x = 8.0;
             if !self.is_new
                 && ui
-                    .add_enabled_ui(!self.read_only, |ui| {
-                        let (rect, _) =
-                            ui.allocate_exact_size(Vec2::splat(26.0), egui::Sense::hover());
-                        editor_icon(
-                            ui,
-                            rect,
-                            Id::new("issue_delete"),
-                            Icon::Trash,
-                            colors.danger,
-                            "Delete issue",
-                        )
-                        .clicked()
-                    })
+                    .add_enabled_ui(!self.read_only, |ui| delete_button(ui).clicked())
                     .inner
             {
                 if *self.confirm_delete {
@@ -743,6 +731,32 @@ impl IssueEditor<'_> {
             });
         });
     }
+}
+
+fn delete_button(ui: &mut egui::Ui) -> egui::Response {
+    let colors = crate::theme::palette(ui.ctx());
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(105.0, 32.0), egui::Sense::hover());
+    let response = ui.interact(rect, Id::new("issue_delete"), egui::Sense::click());
+    let color = if response.hovered() {
+        colors.text
+    } else {
+        colors.muted
+    };
+    let icon =
+        egui::Rect::from_center_size(rect.left_center() + Vec2::new(10.0, 0.0), Vec2::splat(13.0));
+    design::draw(ui.painter(), icon, Icon::Trash, color);
+    ui.painter().text(
+        rect.left_center() + Vec2::new(24.0, 0.0),
+        egui::Align2::LEFT_CENTER,
+        "Delete issue",
+        FontId::proportional(11.5),
+        color,
+    );
+    response.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), "Delete issue")
+    });
+    keyboard::focus(ui, &response);
+    response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
 fn project_dot(ui: &mut egui::Ui, color: Color32) {

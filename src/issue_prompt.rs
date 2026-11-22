@@ -1,5 +1,5 @@
 use super::design::{self, Icon};
-use eframe::egui::{self, Id, Vec2};
+use eframe::egui::{self, Align2, FontId, Id, Stroke, Vec2};
 use tackle::model::{Issue, Workspace};
 
 fn build(issue: &Issue, workspace: &Workspace, is_new: bool) -> String {
@@ -102,21 +102,49 @@ fn show_with(
         .filter(|feedback| {
             feedback.result.is_err() || feedback.at.elapsed() < std::time::Duration::from_secs(3)
         });
-    let (glyph, color) = match feedback.as_ref().map(|feedback| &feedback.result) {
-        Some(Ok(())) => (Icon::Check, colors.categories[1]),
-        Some(Err(_)) => (Icon::Alert, colors.danger),
-        None => (Icon::Compose, colors.muted),
+    let (label, color) = match feedback.as_ref().map(|feedback| &feedback.result) {
+        Some(Ok(())) => ("Prompt copied", colors.categories[1]),
+        Some(Err(_)) => ("Retry copy", colors.danger),
+        None => ("Copy agent prompt", colors.muted),
     };
-    let (_, rect) = ui.allocate_space(Vec2::splat(25.0));
+    let (_, rect) = ui.allocate_space(Vec2::new(145.0, 32.0));
     let response = ui.interact(
         rect,
         Id::new("issue_copy_agent_prompt"),
         egui::Sense::click(),
     );
-    if response.hovered() {
-        ui.painter().rect_filled(rect, 5, colors.card);
-    }
-    design::draw(ui.painter(), rect.shrink(5.0), glyph, color);
+    ui.painter().rect_filled(
+        rect,
+        6,
+        if response.hovered() {
+            super::mix(colors.card, colors.text, 0.035)
+        } else {
+            colors.card
+        },
+    );
+    ui.painter().rect_stroke(
+        rect,
+        6,
+        Stroke::new(1.0_f32, colors.border),
+        egui::StrokeKind::Inside,
+    );
+    design::draw(
+        ui.painter(),
+        egui::Rect::from_center_size(rect.left_center() + Vec2::new(15.0, 0.0), Vec2::splat(13.0)),
+        Icon::Copy,
+        color,
+    );
+    ui.painter().text(
+        rect.left_center() + Vec2::new(29.0, 0.0),
+        Align2::LEFT_CENTER,
+        label,
+        FontId::proportional(11.5),
+        if response.hovered() && feedback.is_none() {
+            colors.text
+        } else {
+            color
+        },
+    );
     super::keyboard::focus(ui, &response);
     response.widget_info(|| {
         egui::WidgetInfo::labeled(
