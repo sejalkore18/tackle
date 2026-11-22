@@ -14,7 +14,7 @@ pub(super) enum Storage {
     MovingToLocal,
 }
 
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub(super) struct Link {
     #[serde(default)]
     pub storage: Storage,

@@ -1,4 +1,5 @@
 import type { Document } from "mongodb";
+import { createHash } from "node:crypto";
 import { crc32 } from "node:zlib";
 import { AppError } from "../lib/errors";
 import {
@@ -119,6 +120,11 @@ export function decodePicture(picture: Document) {
   const { width, height } = pictureDimensions(picture);
   const base64 = string(picture.png_base64);
   if (base64.length > 11184812) throw invalid();
+  if (
+    picture.base64_sha256 !== undefined &&
+    picture.base64_sha256 !== createHash("sha256").update(base64).digest("hex")
+  )
+    throw invalid();
   const bytes = Buffer.from(base64, "base64");
   if (
     bytes.length > 8 * 1024 * 1024 ||

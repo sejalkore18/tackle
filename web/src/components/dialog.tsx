@@ -9,6 +9,7 @@ export function Dialog({
   children,
   onClose,
   busy = false,
+  suspended = false,
   fullScreenOnMobile = false,
 }: {
   title: string;
@@ -18,6 +19,7 @@ export function Dialog({
   children: ReactNode;
   onClose: () => void;
   busy?: boolean;
+  suspended?: boolean;
   fullScreenOnMobile?: boolean;
 }) {
   const titleId = useId();
@@ -26,7 +28,7 @@ export function Dialog({
   const startedOnBackdrop = useRef(false);
   useLayoutEffect(() => {
     const dialog = ref.current;
-    if (!dialog) return;
+    if (!dialog || suspended) return;
     const viewport = window.visualViewport;
     const updateViewport = () => {
       if (viewport && Math.abs(viewport.scale - 1) < 0.01) {
@@ -69,7 +71,7 @@ export function Dialog({
         opener.focus({ preventScroll: true });
       }
     };
-  }, []);
+  }, [suspended]);
   const isBackdrop = (target: EventTarget, x: number, y: number) => {
     const dialog = ref.current;
     if (!dialog || target !== dialog) return false;

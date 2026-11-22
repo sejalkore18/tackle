@@ -25,6 +25,7 @@ export function IssueViews({
   projects,
   view,
   busy,
+  saving,
   onOpen,
   onAdd,
   onMove,
@@ -33,6 +34,7 @@ export function IssueViews({
   projects: Project[];
   view: "board" | "list";
   busy: boolean;
+  saving: boolean;
   onOpen: (issue: Issue) => void;
   onAdd: (status: Status) => void;
   onMove: (id: string, status: Status, before: string | null) => void;
@@ -88,6 +90,7 @@ export function IssueViews({
                   <button
                     key={issue.id}
                     className={`${view === "board" ? "issue-card" : "issue-row"} ${drag === issue.id ? "dragging" : ""}`}
+                    disabled={saving}
                     draggable={!busy}
                     onDragStart={(e) => {
                       setDrag(issue.id);

@@ -139,6 +139,7 @@ pub(super) fn purge_known_deleted(
     account: &Repository,
     actor: &str,
     client: &mongodb::sync::Client,
+    before_write: &mut impl FnMut() -> Result<(), String>,
 ) -> Result<Vec<String>, String> {
     let mut links = Registry::read_links(account)?;
     if !account.path.exists() {
@@ -152,7 +153,7 @@ pub(super) fn purge_known_deleted(
     let mut deleted = super::workspace_lifecycle::deleted_ids(client, &ids)?;
     deleted.extend(super::workspace_lifecycle::resume_pending(actor, client)?);
     deleted.extend(recorded_ids(base)?);
-    purge_ids(base, &deleted)?;
+    purge_ids_when_ready(base, &deleted, before_write)?;
     Ok(deleted)
 }
 fn recorded_ids(base: &Repository) -> Result<Vec<String>, String> {
@@ -183,11 +184,23 @@ fn remember(base: &Repository, ids: &[String]) -> Result<(), String> {
 pub(super) fn purge_recorded(base: &Repository) -> Result<(), String> {
     purge_ids(base, &recorded_ids(base)?)
 }
+#[cfg(any(not(feature = "snapshots"), test))]
 pub(super) fn purge_ids(base: &Repository, ids: &[String]) -> Result<(), String> {
+    purge_ids_when_ready(base, ids, &mut || Ok(()))
+}
+fn purge_ids_when_ready(
+    base: &Repository,
+    ids: &[String],
+    before_write: &mut impl FnMut() -> Result<(), String>,
+) -> Result<(), String> {
     if ids.is_empty() {
         return Ok(());
     }
-    remember(base, ids)?;
+    let recorded = recorded_ids(base)?;
+    if ids.iter().any(|id| !recorded.contains(id)) {
+        before_write()?;
+        remember(base, ids)?;
+    }
     for repo in repositories(base)? {
         for link in Registry::read_links(&repo)? {
             if link.storage != Storage::Local && ids.contains(&link.workspace_id) {
@@ -199,6 +212,7 @@ pub(super) fn purge_ids(base: &Repository, ids: &[String]) -> Result<(), String>
                     base: base.path.clone(),
                     current: repo.path.clone(),
                 };
+                before_write()?;
                 commit_local(prepare_local(&request)?)?;
             }
         }

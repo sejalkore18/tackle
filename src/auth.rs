@@ -100,6 +100,18 @@ impl Service {
 }
 
 pub(super) fn client() -> Result<Client, String> {
+    static CLIENT: std::sync::OnceLock<Client> = std::sync::OnceLock::new();
+    if let Some(client) = CLIENT.get() {
+        return Ok(client.clone());
+    }
+    #[cfg(test)]
+    let test_uri = std::env::var("TACKLE_TEST_MONGODB_URI").ok();
+    #[cfg(test)]
+    let uri = match test_uri.as_deref() {
+        Some(uri) => uri,
+        None => super::account_configuration::uri()?,
+    };
+    #[cfg(not(test))]
     let uri = super::account_configuration::uri()?;
     let mut options = ClientOptions::parse(uri)
         .run()
@@ -107,7 +119,8 @@ pub(super) fn client() -> Result<Client, String> {
     options.server_selection_timeout = Some(Duration::from_secs(10));
     options.connect_timeout = Some(Duration::from_secs(10));
     // Credentials and hosts from driver errors must never enter UI messages or logs.
-    Client::with_options(options).map_err(|_| UNAVAILABLE.to_string())
+    let client = Client::with_options(options).map_err(|_| UNAVAILABLE.to_string())?;
+    Ok(CLIENT.get_or_init(|| client).clone())
 }
 
 fn hash_password(password: &str) -> Result<String, String> {

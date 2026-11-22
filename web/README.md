@@ -57,7 +57,9 @@ configuration files. Development uses exactly the URI you explicitly set.
 - Opening a workspace reads picture metadata. Picture bytes are loaded and
   validated when the issue editor requests them. Background refresh reuses the
   open workspace when its version and membership metadata are unchanged. The
-  Reload data button runs full validation.
+  Reload data button runs full validation. The server streams projects, issues,
+  and picture headers in one snapshot query. New workspaces have a covering
+  picture index. Legacy picture documents remain readable.
 - Transactions validate records, membership, and revision before saving. Invalid
   or unsupported data blocks writes. Native permanent-deletion receipts fence
   writes so stale clients cannot recreate deleted workspaces.
@@ -84,7 +86,11 @@ mutation replay.
 Issue drafts are saved to browser local storage by account/workspace/issue, with
 one new-issue draft per workspace. Reopen that editor after reconnecting/signing
 in to recover it. Save or Cancel removes the recovery copy. Logout clears visible
-state while retaining account-scoped drafts. Malformed copies are preserved.
+state while retaining account-scoped drafts. The tab keeps one confirmed workspace
+in session storage. A reload checks the account and current workspace memberships
+before showing it. Visible tabs revalidate on focus, reconnect, and once a minute.
+Issue and project edits appear immediately during a save. A failed save restores
+the confirmed board and reopens the draft. Malformed copies are preserved.
 Storage failures appear in the editor; keep it open or copy the draft. Private
 browsing, site-data clearing, or browser eviction can remove browser storage.
 Each production build has its own service worker version. The app checks for

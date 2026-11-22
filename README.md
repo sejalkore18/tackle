@@ -49,13 +49,16 @@ Tackle remembers a successful sign-in in `session.json` at the data root. The
 marker stores a version and username only, never a password or password hash.
 Relaunching opens that account's validated local cache without showing Sign In,
 including while offline. Pending local uploads resume when connectivity permits;
-remote changes are refreshed in the background on launch and when the app regains
-focus. Use the reload icon at the far right of the workspace/project header to
-refresh all account data manually. Reload waits for open dialogs, drags, and active
+remote changes refresh in the background on launch, on focus, and once a minute
+while the window is active. Automatic refresh checks authorized revisions and reuses
+validated cached picture bytes when their content digests match. Use the reload
+icon at the far right of the workspace/project header to refresh all account data
+manually. Reload waits for open dialogs, drags, and active
 syncs to finish, preserves pending local edits and device-only workspaces, and
-keeps the current page when it still exists. Controls pause and the icon becomes
-a spinner during the reload. Connection failures leave cached data available and
-show an error; click reload to retry. Log out clears the saved
+keeps the current page when it still exists. The reload icon spins while the
+workspace stays interactive during network reads. A local edit supersedes an
+older refresh. Cache installation waits for editing to finish. Connection failures
+leave cached data available and show an error. Click reload to retry. Log out clears the saved
 session, so the next launch asks for credentials. If the session or cache is
 invalid, Tackle preserves the files and shows Sign In with an error. If the saved
 session cannot be cleared, logout reports the failure and leaves the account open.

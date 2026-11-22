@@ -19,6 +19,12 @@ import {
   type WorkspaceSnapshot,
   type WorkspaceSummary,
 } from "../lib/model";
+import {
+  cachedWorkspace,
+  rememberWorkspace,
+  forgetWorkspace,
+} from "../lib/workspace-cache";
+import { optimisticWorkspace } from "../lib/optimistic-workspace";
 import { AuthForm } from "./auth-form";
 import { Icon } from "./icons";
 import { IssueEditor, toInput } from "./issue-editor";
@@ -36,6 +42,7 @@ export function TackleApp() {
   const [username, setUsername] = useState<string | null>(null),
     [loading, setLoading] = useState(true);
   const [sessionCheck, setSessionCheck] = useState(0);
+  const [openingId, setOpeningId] = useState<string | null>(null);
   const [workspaces, setWorkspaces] = useState<WorkspaceSummary[]>([]),
     [workspace, setWorkspace] = useState<
       (Workspace & { loadVersion?: string | null }) | null
@@ -65,6 +72,16 @@ export function TackleApp() {
   const navigationToggle = useRef<HTMLButtonElement>(null);
   const search = useRef<HTMLInputElement>(null),
     locked = useRef(false);
+  const projectRevision = useRef<string | null>(null);
+  const reads = useRef(0);
+  const refreshInFlight = useRef(false);
+  const visited = useRef(new Map<string, WorkspaceSnapshot>());
+  const accept = useCallback((account: string, w: WorkspaceSnapshot) => {
+    visited.current.set(w.id, w);
+    rememberWorkspace(account, w);
+    setWorkspace(w);
+    setReadOnly(false);
+  }, []);
   const isEditing = !!editor || projectEditor !== undefined || workspaceEditor;
   useEffect(() => {
     const query = matchMedia("(max-width: 900px)");
@@ -109,7 +126,14 @@ export function TackleApp() {
     };
   }, [drawerOpen, mobile]);
   const clearAccount = useCallback(() => {
+    ++reads.current;
+    visited.current.clear();
+    forgetWorkspace();
+    locked.current = false;
+    setBusy(false);
+    setSaved("");
     setLoading(false);
+    setOpeningId(null);
     setUsername(null);
     setWorkspace(null);
     setWorkspaces([]);
@@ -142,9 +166,11 @@ export function TackleApp() {
       {
         current,
         verifyPictures,
+        generation = reads.current,
       }: {
         current?: string | null;
         verifyPictures?: boolean;
+        generation?: number;
       } = {},
     ) => {
       try {
@@ -154,32 +180,38 @@ export function TackleApp() {
             ? { headers: { "x-tackle-workspace-version": current } }
             : undefined,
         );
-        if (!w) return;
-        setWorkspace(w);
-        setReadOnly(false);
+        if (!w || generation !== reads.current || !username) return;
+        accept(username, w);
         setError("");
         return w;
       } catch (e) {
+        if (generation !== reads.current) return;
+        if (e instanceof RequestError && [403, 422].includes(e.status)) {
+          visited.current.delete(id);
+          forgetWorkspace();
+        }
         if (e instanceof RequestError && e.status === 401) clearAccount();
         if (e instanceof RequestError && e.status === 403) {
           setWorkspace(null);
           setEditor(null);
+          setProjectEditor(undefined);
           try {
             for (const key of Object.keys(localStorage))
               if (key.startsWith(`tackle:draft:${username}:${id}:`))
                 localStorage.removeItem(key);
           } catch {
-            /* No private API data is cached. */
+            /* Draft storage may be unavailable. */
           }
         }
         if (e instanceof RequestError && e.status === 422) setReadOnly(true);
         throw e;
       }
     },
-    [clearAccount, username],
+    [clearAccount, username, accept],
   );
   useEffect(() => {
     let active = true;
+    const generation = ++reads.current;
     setLoading(true);
     void (async () => {
       try {
@@ -208,17 +240,35 @@ export function TackleApp() {
         }
         const selected = list.find((w) => w.id === preferred) ?? list[0];
         if (selected) {
-          const w = await api<WorkspaceSnapshot>(`/workspaces/${selected.id}`);
-          if (active) {
-            setWorkspace(w);
-            setReadOnly(false);
-          }
+          const cached = cachedWorkspace(username, selected.id);
+          if (cached) {
+            visited.current.set(selected.id, cached);
+            setWorkspace(cached);
+            setLoading(false);
+          } else forgetWorkspace();
+          const w = await api<WorkspaceSnapshot | undefined>(
+            `/workspaces/${selected.id}`,
+            cached?.loadVersion
+              ? {
+                  headers: { "x-tackle-workspace-version": cached.loadVersion },
+                }
+              : undefined,
+          );
+          if (active && generation === reads.current && w) accept(username, w);
         } else {
+          forgetWorkspace();
           setWorkspace(null);
           setPage("settings");
         }
       } catch (e) {
-        if (active) {
+        if (active && generation === reads.current) {
+          if (e instanceof RequestError && e.status === 403) {
+            setWorkspace(null);
+            setEditor(null);
+            setProjectEditor(undefined);
+            visited.current.clear();
+            forgetWorkspace();
+          }
           if (e instanceof RequestError && e.status === 401) clearAccount();
           else {
             setError((e as Error).message);
@@ -233,16 +283,28 @@ export function TackleApp() {
     return () => {
       active = false;
     };
-  }, [sessionCheck, clearAccount]);
+  }, [sessionCheck, clearAccount, accept]);
   const refresh = useCallback(
     async (automatic = false) => {
-      if (locked.current || isEditing || loading || !username) return;
+      if (
+        openingId ||
+        refreshInFlight.current ||
+        locked.current ||
+        isEditing ||
+        loading ||
+        !username
+      )
+        return;
       const verifyPictures = !automatic || readOnly;
-      locked.current = true;
-      setBusy(true);
+      refreshInFlight.current = true;
+      const generation = ++reads.current;
       try {
         const list = await api<WorkspaceSummary[]>("/workspaces");
+        if (generation !== reads.current) return;
         setWorkspaces(list);
+        const available = new Set(list.map((w) => w.id));
+        for (const id of visited.current.keys())
+          if (!available.has(id)) visited.current.delete(id);
         try {
           purgeUnavailableDrafts(
             username,
@@ -259,28 +321,42 @@ export function TackleApp() {
             verifyPictures,
           });
         else {
+          forgetWorkspace();
           setWorkspace(null);
+          setEditor(null);
+          setProjectEditor(undefined);
           if (list[0]) await load(list[0].id, { verifyPictures });
         }
       } catch (e) {
+        if (generation !== reads.current) return;
         if (e instanceof RequestError && e.status === 401) clearAccount();
         else setError((e as Error).message);
       } finally {
-        locked.current = false;
-        setBusy(false);
+        refreshInFlight.current = false;
       }
     },
-    [isEditing, loading, username, workspace, load, readOnly, clearAccount],
+    [
+      isEditing,
+      loading,
+      username,
+      workspace,
+      load,
+      readOnly,
+      clearAccount,
+      openingId,
+    ],
   );
   useEffect(() => {
     const focus = () => {
       if (navigator.onLine && document.visibilityState === "visible")
         void refresh(true);
     };
+    const timer = window.setInterval(focus, 60_000);
     window.addEventListener("focus", focus);
     window.addEventListener("online", focus);
     document.addEventListener("visibilitychange", focus);
     return () => {
+      window.clearInterval(timer);
       window.removeEventListener("focus", focus);
       window.removeEventListener("online", focus);
       document.removeEventListener("visibilitychange", focus);
@@ -294,7 +370,9 @@ export function TackleApp() {
     setPriority("");
     setAssignee("");
   };
-  const editProject = (project: Project) =>
+  const editProject = (project: Project) => {
+    if (locked.current) return;
+    projectRevision.current = workspace?.revision ?? null;
     setProjectEditor({
       id: project.id,
       name: project.name,
@@ -302,6 +380,7 @@ export function TackleApp() {
       description: project.description,
       color: project.color,
     });
+  };
   const addIssue = useCallback(
     (status: Status = "Backlog") => {
       if (!workspace || busy || readOnly) return;
@@ -354,15 +433,18 @@ export function TackleApp() {
     if (!workspace || locked.current)
       throw new Error("Wait for the current operation to finish.");
     const id = workspace.id;
+    ++reads.current;
+    const preview = optimisticWorkspace(workspace, operation, requestId);
+    setWorkspace(preview);
     locked.current = true;
     setBusy(true);
     setError("");
     try {
-      const w = await api<Workspace>(
+      const w = await api<WorkspaceSnapshot>(
         `/workspaces/${id}`,
         post({ revision, operation, requestId }),
       );
-      setWorkspace(w);
+      if (username) accept(username, w);
       setSaved("All changes saved");
       setWorkspaces((list) =>
         list.map((item) =>
@@ -370,19 +452,29 @@ export function TackleApp() {
         ),
       );
     } catch (e) {
+      setWorkspace(workspace);
       if (e instanceof RequestError && e.status === 409) {
         try {
-          await load(id);
+          const latest = await load(id);
+          if (latest && operation.type === "saveProject")
+            projectRevision.current = latest.revision;
         } catch {
           /* Keep the original save error and draft. */
         }
       }
       if (e instanceof RequestError && e.status === 401) clearAccount();
       if (e instanceof RequestError && e.status === 403) {
+        visited.current.delete(id);
+        forgetWorkspace();
         setWorkspace(null);
         setEditor(null);
+        setProjectEditor(undefined);
       }
-      if (e instanceof RequestError && e.status === 422) setReadOnly(true);
+      if (e instanceof RequestError && e.status === 422) {
+        setReadOnly(true);
+        visited.current.delete(id);
+        forgetWorkspace();
+      }
       setError((e as Error).message);
       throw e;
     } finally {
@@ -392,18 +484,24 @@ export function TackleApp() {
   };
   const selectWorkspace = async (id: string) => {
     if (locked.current || workspace?.id === id) return;
-    locked.current = true;
-    setBusy(true);
-    setWorkspace(null);
+    const generation = ++reads.current;
+    const cached = visited.current.get(id);
+    setOpeningId(id);
+    setWorkspace(cached ?? null);
+    setReadOnly(false);
     navigate("all");
     try {
-      await load(id);
+      const fresh = await load(id, {
+        current: cached?.loadVersion,
+        generation,
+      });
+      if (generation !== reads.current) return;
+      if (!fresh && cached && username) rememberWorkspace(username, cached);
       localStorage.setItem(`tackle:workspace:${username}`, id);
     } catch (e) {
-      setError((e as Error).message);
+      if (generation === reads.current) setError((e as Error).message);
     } finally {
-      locked.current = false;
-      setBusy(false);
+      setOpeningId((current) => (current === id ? null : current));
     }
   };
   const currentProject = workspace?.projects.find((p) => p.id === page);
@@ -490,7 +588,7 @@ export function TackleApp() {
               <span className="sr-only">Workspace</span>
               <select
                 aria-label="Workspace"
-                value={workspace?.id ?? ""}
+                value={workspace?.id ?? openingId ?? ""}
                 disabled={busy}
                 onChange={(e) => void selectWorkspace(e.target.value)}
               >
@@ -758,6 +856,10 @@ export function TackleApp() {
             onCreateWorkspace={() => setWorkspaceEditor(true)}
             onRename={(name) => commit({ type: "renameWorkspace", name })}
           />
+        ) : !workspace && openingId ? (
+          <div className="empty-state" role="status">
+            Opening your workspace…
+          </div>
         ) : !workspace ? (
           <div className="empty-state">
             <Icon name="projects" size={32} />
@@ -910,10 +1012,13 @@ export function TackleApp() {
             )}
             <IssueViews
               issues={shown}
+              saving={busy}
               projects={projects}
               view={view}
               busy={busy || readOnly}
-              onOpen={(i) => setEditor(toInput(i))}
+              onOpen={(i) => {
+                if (!locked.current) setEditor(toInput(i));
+              }}
               onAdd={addIssue}
               onMove={move}
             />
@@ -940,19 +1045,25 @@ export function TackleApp() {
         <ProjectEditor
           initial={projectEditor ?? undefined}
           onClose={() => setProjectEditor(undefined)}
-          onSave={(project) => commit({ type: "saveProject", project })}
+          onSave={(project) =>
+            commit(
+              { type: "saveProject", project },
+              project.id ? projectRevision.current : workspace.revision,
+            )
+          }
         />
       )}
       {workspaceEditor && (
         <WorkspaceEditor
           onClose={() => setWorkspaceEditor(false)}
           onSave={async (name, requestId) => {
-            const w = await api<Workspace>(
+            ++reads.current;
+            const w = await api<WorkspaceSnapshot>(
               "/workspaces",
               post({ name, requestId }),
             );
             setWorkspaces((list) => [...list, { id: w.id, name: w.name }]);
-            setWorkspace(w);
+            accept(username, w);
             try {
               localStorage.setItem(`tackle:workspace:${username}`, w.id);
             } catch {

@@ -1,3 +1,5 @@
+import { id, nativeRecords } from "../fixtures";
+import { restore } from "../../src/server/records";
 import { test, expect, type Page } from "@playwright/test";
 async function signIn(page: Page) {
   await page.goto("/");
@@ -963,12 +965,12 @@ test.describe("saved-data failure", () => {
     await page.route("**/api/workspaces/0123456789abcdef01234567", (route) =>
       route.request().method() === "POST"
         ? route.fulfill({
-          status: 422,
-          contentType: "application/json",
-          body: JSON.stringify({
-            error: diagnostic,
-          }),
-        })
+            status: 422,
+            contentType: "application/json",
+            body: JSON.stringify({
+              error: diagnostic,
+            }),
+          })
         : route.continue(),
     );
     await page.getByRole("button", { name: "Save", exact: true }).click();
@@ -1036,4 +1038,88 @@ test("workspace and project creation persist through reload", async ({
   await expect(
     page.getByRole("button", { name: /Mobile project MOB/ }),
   ).toBeVisible();
+});
+
+test.describe("background synchronization", () => {
+  test.use({ serviceWorkers: "block" });
+  test("a warm reload stays editable and a failed optimistic save restores the draft", async ({
+    page,
+  }) => {
+    const path = "**/api/workspaces/0123456789abcdef01234567";
+    const stale = { ...restore(id, nativeRecords()), loadVersion: "initial" };
+    await page.route("**/api/workspaces?session=1", (route) =>
+      route.fulfill({
+        json: { username: "test-user", workspaces: [{ id, name: stale.name }] },
+      }),
+    );
+    await page.route(path, (route) => route.fulfill({ json: stale }));
+    await page.goto("/");
+    await expect(
+      page.getByRole("button", { name: /Explore keyboard-first/ }),
+    ).toBeVisible();
+    let releaseRead!: () => void, releaseWrite!: () => void;
+    const reading = new Promise<void>((done) => {
+      releaseRead = done;
+    });
+    const writing = new Promise<void>((done) => {
+      releaseWrite = done;
+    });
+    await page.route(path, async (route) => {
+      if (route.request().method() === "GET") {
+        await reading;
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify(stale),
+        });
+      } else {
+        await writing;
+        await route.fulfill({
+          status: 503,
+          contentType: "application/json",
+          body: JSON.stringify({ error: "Delayed save failed" }),
+        });
+      }
+    });
+    try {
+      await page.reload({ waitUntil: "domcontentloaded" });
+      const original = page.getByRole("button", {
+        name: /Explore keyboard-first/,
+      });
+      await original.click();
+      await page
+        .getByLabel("Issue title", { exact: true })
+        .fill("Pending confirmation");
+      await page.getByRole("button", { name: "Save", exact: true }).click();
+      await expect(
+        page.getByRole("button", { name: /Pending confirmation/ }),
+      ).toBeVisible();
+      await expect(page.getByRole("dialog")).not.toBeVisible();
+      const response = page.waitForResponse(
+        (r) =>
+          r.request().method() === "GET" &&
+          r.url().endsWith("/0123456789abcdef01234567"),
+      );
+      releaseRead();
+      await response;
+      await expect(
+        page.getByRole("button", { name: /Pending confirmation/ }),
+      ).toBeVisible();
+      releaseWrite();
+      await expect(
+        page
+          .locator(".card-title")
+          .filter({ hasText: /Explore keyboard-first/ }),
+      ).toBeVisible();
+      await expect(
+        page.getByRole("dialog").getByText("Delayed save failed"),
+      ).toBeVisible();
+      await expect(page.getByLabel("Issue title", { exact: true })).toHaveValue(
+        "Pending confirmation",
+      );
+    } finally {
+      releaseRead();
+      releaseWrite();
+    }
+  });
 });

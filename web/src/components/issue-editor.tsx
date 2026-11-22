@@ -340,6 +340,7 @@ export function IssueEditor({
       }
       onClose={discard}
       busy={busy}
+      suspended={busy}
       fullScreenOnMobile
     >
       <form

@@ -62,12 +62,21 @@ impl Loaded {
             }
             return Self::persist(base, username, Workspace::empty(), vec![]);
         }
+        Self::refresh(base, username, false, || Ok(()))
+    }
+    pub fn refresh(
+        base: &Repository,
+        username: &str,
+        full: bool,
+        mut before_write: impl FnMut() -> Result<(), String>,
+    ) -> Result<Self, String> {
         let client = super::auth::client()?;
         super::workspace_deletion::purge_known_deleted(
             base,
             &account_repo(base, username),
             username,
             &client,
+            &mut before_write,
         )?;
         let ids = workspace_ids(&client, username)?;
         let repo = account_repo(base, username);
@@ -142,8 +151,47 @@ impl Loaded {
                     .ok_or("Pending workspace data is missing. Local files have been preserved.")?;
                 (owned_scope(state, link.local_id)?, link.clone())
             } else {
-                let (mut state, remote_revision) =
-                    super::workspace_database::download(&client, username, &id)?;
+                let previous = known.filter(|link| {
+                    cached.as_ref().is_some_and(|state| {
+                        state.teamspaces.iter().any(|team| team.id == link.local_id)
+                    })
+                });
+                let revision = previous
+                    .filter(|link| {
+                        !full
+                            && link.base.as_ref().zip(cached.as_ref()).is_some_and(
+                                |(base, local)| {
+                                    super::workspace_identity::same_scope(
+                                        base,
+                                        local,
+                                        link.local_id,
+                                    )
+                                },
+                            )
+                    })
+                    .and_then(|link| link.remote_revision.as_deref());
+                let Some((mut state, remote_revision)) =
+                    super::workspace_database::download_if_changed(
+                        &client,
+                        username,
+                        &id,
+                        revision,
+                        previous
+                            .filter(|_| !full)
+                            .and_then(|link| link.base.as_ref()),
+                    )?
+                else {
+                    let link = previous.ok_or("Workspace cache is missing.")?;
+                    append(
+                        &mut combined,
+                        owned_scope(
+                            cached.as_ref().ok_or("Workspace cache is missing.")?,
+                            link.local_id,
+                        )?,
+                    );
+                    selected_links.push(link.clone());
+                    continue;
+                };
                 let remote_next_id = state.next_id;
                 let id_map = super::workspace_identity::import(
                     &mut state,
@@ -172,7 +220,7 @@ impl Loaded {
                     },
                 )
             };
-            append(&mut combined, state)?;
+            append(&mut combined, state);
             selected_links.push(link);
         }
         if let Some(cached) = &cached {
@@ -187,8 +235,21 @@ impl Loaded {
                 .sort_by_key(|team| order.get(&team.id).copied().unwrap_or(usize::MAX));
         }
         combined.next_id = combined.next_id.max(next_id);
-        combined.validate()?;
-        Self::persist(base, username, combined, selected_links)
+        if cached.as_ref() == Some(&combined) && links == selected_links && repo.path.is_file() {
+            let preferences = repo
+                .load_view_preferences::<Preferences>()?
+                .unwrap_or_default();
+            preferences.validate()?;
+            before_write()?;
+            return Ok(Self {
+                username: username.to_owned(),
+                state: combined,
+                repo,
+                registry: Registry::from_links(selected_links),
+                preferences,
+            });
+        }
+        Self::persist_when(base, username, combined, selected_links, before_write)
     }
     fn persist(
         base: &Repository,
@@ -196,16 +257,25 @@ impl Loaded {
         state: Workspace,
         links: Vec<Link>,
     ) -> Result<Self, String> {
+        Self::persist_when(base, username, state, links, || Ok(()))
+    }
+    fn persist_when(
+        base: &Repository,
+        username: &str,
+        state: Workspace,
+        links: Vec<Link>,
+        mut before_write: impl FnMut() -> Result<(), String>,
+    ) -> Result<Self, String> {
         state.validate()?;
         let repo = account_repo(base, username);
         // Refuse to overwrite malformed account data, including during account creation.
         let previous = repo.load()?;
-        let _ = Registry::read_links(&repo)?;
+        let existing_links = Registry::read_links(&repo)?;
         let preferences = repo
             .load_view_preferences::<Preferences>()?
             .unwrap_or_default();
         preferences.validate()?;
-        repo.save_workspace_links(&links)?;
+        before_write()?;
         if previous.as_ref().is_some_and(|previous| {
             previous
                 .teamspaces
@@ -213,8 +283,12 @@ impl Loaded {
                 .any(|team| !state.teamspaces.iter().any(|next| next.id == team.id))
         }) {
             repo.save_with_backup(&state)?;
-        } else {
+        } else if previous.as_ref() != Some(&state) {
             repo.save(&state)?;
+        }
+        // Advance the cached revision only after its content is durable.
+        if links != existing_links {
+            repo.save_workspace_links(&links)?;
         }
         Ok(Self {
             username: username.into(),
@@ -275,7 +349,7 @@ fn local_workspaces(
             continue;
         }
         let state = cached.ok_or("Local workspace data is missing.")?;
-        append(&mut combined, owned_scope(state, link.local_id)?)?;
+        append(&mut combined, owned_scope(state, link.local_id)?);
         selected.push(link.clone());
     }
     Ok((combined, selected))
@@ -309,15 +383,12 @@ pub(super) fn owned_scope(state: &Workspace, local_id: u64) -> Result<Workspace,
     scoped.validate()?;
     Ok(scoped)
 }
-fn append(combined: &mut Workspace, state: Workspace) -> Result<(), String> {
+fn append(combined: &mut Workspace, state: Workspace) {
     combined.version = combined.version.max(state.version);
     combined.next_id = combined.next_id.max(state.next_id);
     combined.teamspaces.extend(state.teamspaces);
     combined.projects.extend(state.projects);
     combined.issues.extend(state.issues);
-    combined
-        .validate()
-        .map_err(|error| format!("Could not combine your workspaces: {error}"))
 }
 
 #[cfg(test)]
