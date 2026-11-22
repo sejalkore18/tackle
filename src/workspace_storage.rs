@@ -97,7 +97,7 @@ impl super::Tackle {
                 Storage::Mongo,
             )?;
         }
-        self.settings_message = "MongoDB storage selected. The complete workspace will upload; failed uploads remain saved locally and pending.".into();
+        self.confirm("MongoDB storage selected. The complete workspace will upload. Failed uploads remain saved locally and pending.");
         Ok(())
     }
 

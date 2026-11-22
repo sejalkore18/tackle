@@ -144,7 +144,6 @@ export function Pwa({ editing }: { editing: boolean }) {
           tone="warning"
           title="You’re offline"
           message="You can keep editing. Reconnect to save."
-          className="banner-notice"
         />
       )}
       {waiting && (
@@ -156,7 +155,6 @@ export function Pwa({ editing }: { editing: boolean }) {
               ? "Finish editing to update."
               : "Install the latest version when you’re ready."
           }
-          className="banner-notice"
         >
           {!editing && (
             <button

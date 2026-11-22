@@ -706,10 +706,6 @@ kbd {
   margin-left: auto;
   font-size: 11px;
 }
-.banner-notice {
-  margin: 12px 20px 0;
-  flex-shrink: 0;
-}
 .spin {
   animation: spin 1s linear infinite;
 }
@@ -2145,6 +2141,28 @@ kbd {
   min-width: 0;
   color: var(--text);
 }
+.toast-viewport {
+  --toast-start: max(20px, env(safe-area-inset-left));
+  --toast-end: max(20px, env(safe-area-inset-right));
+  --toast-bottom: max(20px, env(safe-area-inset-bottom));
+  position: fixed;
+  z-index: 25;
+  inset: auto var(--toast-end) var(--toast-bottom) auto;
+  width: min(400px, calc(100% - var(--toast-start) - var(--toast-end)));
+  max-height: calc(100dvh - var(--toast-bottom) - 20px);
+  display: grid;
+  gap: 8px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  pointer-events: none;
+}
+.toast-viewport:empty {
+  display: none;
+}
+.toast-viewport > .notice {
+  pointer-events: auto;
+}
 .notice-warning {
   --notice-color: var(--amber);
   --notice-fill: color-mix(in srgb, var(--card) 96.5%, var(--amber));
@@ -2426,14 +2444,6 @@ kbd {
   margin-top: 6px;
   margin-bottom: 26px;
   font-size: 14px;
-}
-.welcome > .banner-notice {
-  width: min(420px, 100%);
-  margin: 0;
-  flex-shrink: 0;
-}
-.welcome-card > .notice {
-  margin-bottom: 16px;
 }
 .welcome-card form {
   display: flex;
@@ -3149,8 +3159,14 @@ kbd {
     border-radius: 6px;
     background: var(--header);
   }
-  .banner-notice {
-    margin: 10px 12px 0;
+  .toast-viewport {
+    --toast-start: max(12px, env(safe-area-inset-left));
+    --toast-end: max(12px, env(safe-area-inset-right));
+    --toast-bottom: max(12px, env(safe-area-inset-bottom));
+  }
+  .toast-viewport .notice-dismiss {
+    min-width: 44px;
+    min-height: 44px;
   }
   .editor-document > .notice {
     margin: 12px;

@@ -4,20 +4,22 @@ import { Icon } from "./icons";
 
 type Tone = "error" | "warning" | "info" | "success";
 
+export function ToastViewport({ children }: { children: ReactNode }) {
+  return <div className="toast-viewport">{children}</div>;
+}
+
 export function Notice({
   tone,
   message,
   title,
   onDismiss,
   children,
-  className = "",
 }: {
   tone: Tone;
   message: string;
   title?: string;
   onDismiss?: () => void;
   children?: ReactNode;
-  className?: string;
 }) {
   const [copyError, setCopyError] = useState(false);
   const long = message.length > 180 || message.split("\n").length > 2;
@@ -30,7 +32,7 @@ export function Notice({
 
   return (
     <div
-      className={`notice notice-${tone} ${className}`}
+      className={`notice notice-${tone}`}
       role={tone === "error" ? "alert" : "status"}
     >
       <span className="notice-icon" aria-hidden="true">
