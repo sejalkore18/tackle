@@ -3208,7 +3208,7 @@ kbd {
   .welcome,
   .dialog-footer {
     /* Only reserve the portion of the safe area still inside the viewport. */
-    padding-bottom: max(
+    --mobile-bottom-inset: max(
       6px,
       var(--mobile-safe-area-bottom, env(safe-area-inset-bottom)) -
         max(
@@ -3216,6 +3216,16 @@ kbd {
           100lvh - var(--dialog-viewport-height, 100dvh) -
             var(--dialog-viewport-top, 0px)
         )
+    );
+    padding-bottom: var(--mobile-bottom-inset);
+  }
+  .board {
+    --board-bottom-gap: 6px;
+    padding-bottom: var(--board-bottom-gap);
+  }
+  .board-column .group-issues {
+    padding-bottom: calc(
+      8px + var(--mobile-bottom-inset) - var(--board-bottom-gap)
     );
   }
 }

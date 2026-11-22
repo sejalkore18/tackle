@@ -445,15 +445,29 @@ test("workspace screens keep navigation and content readable", async ({
   await openFixtureWorkspace(page, baseURL!);
   if (phone) {
     const board = page.locator(".board");
-    await expect(board).toHaveCSS("padding-bottom", "6px");
+    const column = board.locator(".board-column").first();
+    const issues = column.locator(".group-issues");
+    const add = column.getByRole("button", { name: "New issue", exact: true });
+    const browserHeight = (await column.boundingBox())!.height;
     await board.evaluate((element) => {
       element.style.setProperty("--mobile-safe-area-bottom", "34px");
     });
-    await expect(board).toHaveCSS("padding-bottom", "34px");
+    await expect(board).toHaveCSS("padding-bottom", "6px");
+    expect((await column.boundingBox())!.height).toBe(browserHeight);
+    await page.screenshot({ path: "test-results/mobile-compact-board.png" });
+    await issues.evaluate((element) => {
+      element.scrollTop = element.scrollHeight;
+    });
+    await expect(add).toBeInViewport();
+    const bounds = (await add.boundingBox())!;
+    expect(bounds.y + bounds.height).toBeLessThanOrEqual(700 - 34);
+    await add.click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toHaveAccessibleName("New issue");
+    await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
     await board.evaluate((element) => {
       element.style.removeProperty("--mobile-safe-area-bottom");
     });
-    await page.screenshot({ path: "test-results/mobile-compact-board.png" });
     await page.getByRole("button", { name: "Open navigation" }).click();
     await expect(page.locator(".sidebar-footer")).toHaveCSS(
       "padding-bottom",
