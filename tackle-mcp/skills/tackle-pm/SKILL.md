@@ -3,9 +3,9 @@ name: tackle-pm
 description: Manage projects and issues in Tackle through Tackle MCP. Use to find projects, search or filter issues, scope and draft software-development tickets, create tickets, edit issue fields or subtasks, or move issues between statuses.
 ---
 
-# Manage Tackle projects and issues
+# Tackle Create
 
-Use the connected Tackle MCP tools. If the PM tools are missing, surface that the connector needs the updated Tackle MCP build. Use the separate `work` skill when asked to implement a project's AI backlog.
+Use the connected Tackle MCP tools. If the PM tools are missing, surface that the connector needs the updated Tackle MCP build. Use the separate `work` skill to implement one AI-assigned issue or work through a project's AI backlog.
 
 ## Find projects and issues
 
