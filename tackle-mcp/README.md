@@ -43,7 +43,7 @@ codex mcp list
 Open a new Codex session in the project repository. See the
 [official OpenAI documentation for MCP setup](https://learn.chatgpt.com/docs/extend/mcp?surface=cli).
 
-## Manage projects and issues
+## Tackle Create
 
 Install the [tackle-pm skill](skills/tackle-pm/SKILL.md) after building the
 server. Run these commands from the `tackle-mcp` directory.
@@ -83,23 +83,24 @@ uses stdio, so conflicts are MCP `isError` tool results with `409 Conflict` text
 not HTTP responses. Refetch and review before retrying a conflict. AI claim/review
 and blocker actions continue to read and guard their state within one transaction.
 
-## Work through a project's AI backlog
+## Tackle Work
 
-The [work skill](skills/work/SKILL.md) processes the project's AI-assigned
-backlog one ticket at a time, starting with the highest priority. To use it
-across projects, copy the skill folder into your personal Codex skills directory
-once.
+The [work skill](skills/work/SKILL.md) implements one AI-assigned issue or
+processes a project's AI-assigned backlog one issue at a time, starting with
+the highest-priority ready issue. To use it across projects, copy the skill
+folder into your personal Codex skills directory once.
 
 ```sh
 mkdir -p ~/.agents/skills
 cp -R skills/work ~/.agents/skills/
 ```
 
-Open Codex in the project's code repository and enter `$work sm-tracker` or
-`$work "My Project"` to invoke the skill explicitly. A standalone request
-such as `work sm-tracker` can also select the skill when the project is clear.
-When multiple workspaces have a matching project, select one with
-`$work sm-tracker --workspace "Personal"` or use the workspace ID.
+Open Codex in the project's code repository. Enter `$work TAC-42` to implement
+one issue or `$work "My Project"` to process its backlog. A standalone command
+such as `work sm-tracker` also works when it clearly identifies the target. If
+multiple workspaces match, add `--workspace "Personal"` or supply a workspace ID.
+The worker checks `Depends on: TAC-41` declarations before claiming an issue
+and defers it if the prerequisite deliverable is unavailable.
 Codex checks off verified subtasks and submits verified tickets to **In Review**.
 When a ticket is blocked, Codex
 appends a blocker note to its description, leaves it **In Progress**, and

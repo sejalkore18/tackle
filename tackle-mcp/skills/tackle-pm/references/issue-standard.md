@@ -6,7 +6,7 @@ Scope each issue to one outcome that can be delivered and verified together, usu
 
 - Title. Use a specific imperative of at most 70 characters. Put the issue type in the label.
 - Description. Use Markdown and at most 2,000 characters.
-- Subtasks. Use at most five ordered steps of at most 80 characters each. Give each a concrete action and visible result. Use acceptance criteria for observable outcomes and subtasks for steps that help the assignee reach them. Omit subtasks when those steps are already apparent.
+- Subtasks. Use at most five checkpoints of at most 80 characters each. Give each a concrete action and a visible result, and order them by any real dependencies. Use acceptance criteria for the finished outcome and subtasks for distinct checkpoints that help track progress. Omit subtasks when there are no useful checkpoints to track. Leave implementation planning to the assignee.
 
 Count the final text, including Markdown, before writing a new ticket or materially revising one. Tighten wording without losing information. If the proposed work still exceeds a limit or contains independent outcomes, split it. On a narrow edit, preserve unrelated content. If adding to existing content would exceed a limit, make the addition smaller or propose a follow-up issue.
 
@@ -20,12 +20,14 @@ When the user asks for a priority recommendation, use Urgent for production brea
 
 Use the headings in order and omit sections that add no information. Keep concrete verification in the ticket.
 
+Write each acceptance checkbox (or research `Done when` checkbox) so a reviewer can tell whether it passed. Name the scenario or input and the expected behavior or artifact. Include meaningful boundary or failure cases when they are part of the scope. For example, “With a project filter active, the CSV contains only issues from that project.” In Verification, give a known test command, manual check, or artifact location when available. Leave the choice of implementation and any additional checks to the assignee.
+
 ### Feature, refactor, or chore
 
 - `## Context` — why the work is needed and what exists today.
 - `## Goal` — the single outcome to deliver.
 - `## Scope` — what is in scope, with an explicit exclusion when adjacent work could be mistaken for part of the ticket.
-- `## Approach` — relevant files, interfaces, constraints, and any agreed design.
+- `## Constraints` — include only requirements the implementation must honor, such as an existing data format, an agreed interface, or a design decision. Leave the implementation approach to the assignee.
 - `## Acceptance criteria` — Markdown checkboxes for observable conditions.
 - `## Verification` — the test command, manual steps, or expected output.
 
@@ -52,7 +54,7 @@ Scope a spike to findings and any disposable prototype needed to support them. P
 Split along independent outcomes or when acceptance criteria cannot be verified together. Common seams include schema or data preparation, backend behavior, API changes, UI changes, and research that informs implementation. Keep the project usable after each issue.
 
 1. Show the proposed titles and a one-line outcome for each in dependency order. If the user only asked for a draft, stop after proposing the split.
-2. When creating, start with blocking issues so their references are available. Use `Part of: <short theme>` in Context and add `Depends on: <issue reference>` where a dependency is real.
+2. When creating, start with blocking issues so their references are available. Use `Part of: <short theme>` in Context. For real prerequisites, add a standalone line in the description with their exact references from the same workspace, such as `Depends on: TAC-42, TAC-43`. Use it when the dependent issue needs the earlier deliverables before work can begin.
 3. Report all created references in order and identify any planned issues that were not created.
 
 Before saving, check that an assignee can start from the ticket and repository, that the ticket has one goal with observable acceptance criteria, and that its content meets the drafting limits. Check that scope boundaries are clear and that a spike specifies its deliverable and follow-up path.
