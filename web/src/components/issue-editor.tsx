@@ -631,22 +631,24 @@ export function IssueEditor({
                         className={`subtask${task.done ? " subtask-done" : ""}`}
                         key={index}
                       >
-                        <input
-                          aria-label={`Complete sub-issue ${index + 1}`}
-                          type="checkbox"
-                          checked={task.done}
-                          disabled={busy}
-                          onChange={(e) =>
-                            set(
-                              "subtasks",
-                              draft.subtasks.map((t, j) =>
-                                j === index
-                                  ? { ...t, done: e.target.checked }
-                                  : t,
-                              ),
-                            )
-                          }
-                        />
+                        <label className="subtask-check">
+                          <input
+                            aria-label={`Complete sub-issue ${index + 1}`}
+                            type="checkbox"
+                            checked={task.done}
+                            disabled={busy}
+                            onChange={(e) =>
+                              set(
+                                "subtasks",
+                                draft.subtasks.map((t, j) =>
+                                  j === index
+                                    ? { ...t, done: e.target.checked }
+                                    : t,
+                                ),
+                              )
+                            }
+                          />
+                        </label>
                         <GrowingTextarea
                           className="subtask-title"
                           id={titleId}

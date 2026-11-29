@@ -771,7 +771,7 @@ test("narrow dialogs keep actions visible when the visual viewport shrinks", asy
   const preview = dialog.getByRole("button", { name: "Preview", exact: true });
   await expect(dialog.getByLabel("Description", { exact: true })).toHaveCSS(
     "font-size",
-    "14px",
+    "16px",
   );
   await expect(write).toHaveCSS("font-size", "10px");
   await expect(preview).toHaveCSS("font-size", "10px");
@@ -785,7 +785,7 @@ test("narrow dialogs keep actions visible when the visual viewport shrinks", asy
   );
   await expect(
     dialog.getByRole("textbox", { name: "Sub-issue 1", exact: true }),
-  ).toHaveCSS("font-size", "14px");
+  ).toHaveCSS("font-size", "16px");
   if (info.project.name === "iphone")
     await page.screenshot({
       path: "test-results/iphone-description-preview.png",
@@ -794,7 +794,7 @@ test("narrow dialogs keep actions visible when the visual viewport shrinks", asy
   await properties.scrollIntoViewIfNeeded();
   await expect(properties).toBeInViewport();
   const status = dialog.getByRole("combobox", { name: "Status" });
-  await expect(status).toHaveCSS("font-size", "14px");
+  await expect(status).toHaveCSS("font-size", "16px");
   await expect(status).toHaveCSS("min-height", "44px");
   expect(await body.evaluate((element) => element.scrollTop)).toBeGreaterThan(
     0,
@@ -854,6 +854,125 @@ test("narrow dialogs keep actions visible when the visual viewport shrinks", asy
   ).toBeInViewport();
   await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
   await expect(dialog).toHaveCount(0);
+});
+
+test("phone fields avoid focus zoom and controls keep 44-pixel hit areas", async ({
+  page,
+  baseURL,
+}, info) => {
+  test.skip(info.project.name !== "iphone");
+  const sizes = (selector: string) =>
+    page.locator(selector).evaluateAll((elements) =>
+      elements
+        .filter((element) => element.getClientRects().length)
+        .map((element) => {
+          const { width, height } = element.getBoundingClientRect();
+          const fontSize = parseFloat(getComputedStyle(element).fontSize);
+          return {
+            name: element.outerHTML.slice(0, 80),
+            width,
+            height,
+            fontSize,
+          };
+        }),
+    );
+  const expectTargets = async (selector: string) => {
+    const targets = await sizes(selector);
+    expect(targets.length).toBeGreaterThan(0);
+    for (const target of targets) {
+      expect(target.width, target.name).toBeGreaterThanOrEqual(44);
+      expect(target.height, target.name).toBeGreaterThanOrEqual(44);
+    }
+  };
+  const expectNoZoom = async (selector: string) => {
+    const fields = await sizes(selector);
+    expect(fields.length).toBeGreaterThan(0);
+    for (const field of fields)
+      expect(field.fontSize, field.name).toBeGreaterThanOrEqual(16);
+  };
+  await openFixtureWorkspace(page, baseURL!);
+  for (const viewport of [
+    { width: 320, height: 568 },
+    { width: 393, height: 659 },
+  ]) {
+    await page.setViewportSize(viewport);
+    const filters = page.locator(".filter-toggle");
+    if ((await filters.getAttribute("aria-expanded")) !== "true")
+      await filters.click();
+    await expectNoZoom(".toolbar-filters select, .search-field input");
+    await expectTargets(
+      ".view-controls .segmented button, .label-filters button, .toolbar-filters select, .search-field",
+    );
+    await page.getByRole("button", { name: "Open navigation" }).click();
+    await expectNoZoom(".workspace-picker select");
+    await expectTargets(".workspace-picker select");
+    await page.getByRole("button", { name: "Close navigation" }).last().click();
+
+    await page.getByRole("button", { name: /Explore keyboard-first/ }).click();
+    const dialog = page.getByRole("dialog");
+    await expectNoZoom(
+      ".dialog textarea, .dialog select, .dialog input:not([type='checkbox'])",
+    );
+    await expectTargets(".subtask-check");
+    const toolbar = dialog.getByRole("group", { name: "Markdown formatting" });
+    const { x, width } = (await toolbar.boundingBox())!;
+    for (const button of await toolbar.getByRole("button").all()) {
+      const bounds = (await button.boundingBox())!;
+      expect(bounds.x).toBeGreaterThanOrEqual(x);
+      expect(bounds.x + bounds.width).toBeLessThanOrEqual(x + width);
+    }
+    await dialog.locator(".editor-scroll").evaluate((element) => {
+      element.scrollTop = element.scrollHeight;
+    });
+    await expect(dialog.locator(".issue-header-title")).toBeVisible();
+    const project = dialog.locator(".issue-modal-project-name");
+    expect(
+      await project.evaluate(
+        (element) => element.getBoundingClientRect().width,
+      ),
+    ).toBeGreaterThanOrEqual(40);
+    await page.screenshot({
+      path: `test-results/iphone-${viewport.width}-scrolled-editor.png`,
+    });
+    await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(dialog).toBeHidden();
+  }
+
+  await page.setViewportSize({ width: 320, height: 568 });
+  await navigate(page, "Settings");
+  const tabs = page.getByRole("navigation", { name: "Settings sections" });
+  const tops = await tabs
+    .getByRole("button")
+    .evaluateAll((buttons) =>
+      buttons.map((button) => button.getBoundingClientRect().top),
+    );
+  expect(new Set(tops).size).toBe(1);
+  await page.getByRole("button", { name: "Home Screen", exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: "Home Screen", exact: true }),
+  ).toBeFocused();
+  await expect(page.locator("html")).toHaveJSProperty(
+    "scrollWidth",
+    await page.locator("html").evaluate((element) => element.clientWidth),
+  );
+
+  await navigate(page, "Projects");
+  await page
+    .getByRole("button", { name: /New project/ })
+    .first()
+    .click();
+  const heading = page.getByRole("heading", { name: "New project" });
+  await expect(heading).toBeFocused();
+  await expect(heading).toHaveCSS("outline-style", "solid");
+  const accent = await page.evaluate(() => {
+    const probe = document.createElement("i");
+    probe.style.color = "var(--accent)";
+    document.body.append(probe);
+    const color = getComputedStyle(probe).color;
+    probe.remove();
+    return color;
+  });
+  await expect(heading).toHaveCSS("outline-color", accent);
 });
 
 test("revision conflicts keep the draft until the user reviews the current version", async ({

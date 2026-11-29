@@ -147,9 +147,13 @@ input:focus-visible,
 select:focus-visible,
 textarea:focus-visible,
 summary:focus-visible,
-a:focus-visible {
+a:focus-visible,
+h2[tabindex="-1"]:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
+}
+h2[tabindex="-1"]:focus-visible {
+  border-radius: 3px;
 }
 input,
 textarea,
@@ -1530,6 +1534,7 @@ kbd {
 }
 .issue-header-title {
   min-width: 0;
+  flex-shrink: 1000;
   max-width: 400px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2104,6 +2109,11 @@ kbd {
 .subtask-done textarea:not(:focus) {
   color: var(--muted);
   text-decoration: line-through;
+}
+.subtask-check {
+  flex: none;
+  flex-direction: row;
+  cursor: pointer;
 }
 .subtask input[type="checkbox"] {
   width: 17px;
@@ -2747,8 +2757,8 @@ kbd {
     padding: 8px;
   }
   .workspace-picker select {
-    min-height: 30px;
-    font-size: 14px;
+    height: 44px;
+    font-size: 16px;
   }
   .workspace-picker > .icon-button {
     width: 44px;
@@ -2837,7 +2847,7 @@ kbd {
     padding: 2px;
   }
   .segmented button {
-    min-height: 38px;
+    min-height: 44px;
     font-size: 13px;
     padding: 7px 12px;
   }
@@ -2850,10 +2860,10 @@ kbd {
     gap: 8px;
   }
   .toolbar-filters select {
-    font-size: 12px;
+    font-size: 16px;
     max-width: none;
-    min-height: 38px;
-    height: 38px;
+    min-height: 44px;
+    height: 44px;
     flex: 1;
     padding: 6px;
   }
@@ -2861,11 +2871,11 @@ kbd {
     order: -1;
     width: 100%;
     flex: 1 1 100%;
-    height: 40px;
+    height: 44px;
   }
   .search-field input {
     font-size: 16px;
-    min-height: 38px;
+    min-height: 42px;
   }
   .search-field .icon-button {
     min-height: 32px;
@@ -2882,7 +2892,9 @@ kbd {
     margin: 0 -2px;
   }
   .label-filters button {
-    min-height: 38px;
+    flex-shrink: 0;
+    min-height: 44px;
+    min-width: 44px;
     font-size: 12px;
     padding: 6px 10px;
   }
@@ -3017,10 +3029,18 @@ kbd {
     min-height: 44px;
   }
   .settings-jump {
+    flex-wrap: nowrap;
     gap: 4px;
-    margin-bottom: 18px;
+    margin: 0 calc(-1 * max(16px, env(safe-area-inset-right))) 18px
+      calc(-1 * max(16px, env(safe-area-inset-left)));
+    padding-inline: max(16px, env(safe-area-inset-left))
+      max(16px, env(safe-area-inset-right));
+    overflow-x: auto;
+    scrollbar-width: none;
+    overscroll-behavior-x: contain;
   }
   .settings-jump button {
+    flex-shrink: 0;
     min-height: 44px;
     padding-inline: 8px;
     font-size: 12px;
@@ -3117,11 +3137,13 @@ kbd {
     min-height: 140px;
     line-height: 1.7;
   }
+  .markdown {
+    font-size: 14px;
+  }
   .description-input,
-  .markdown,
   .subtask-title,
   .dialog .issue-property-value :is(input, select) {
-    font-size: 14px;
+    font-size: 16px;
   }
   .dialog .growing-textarea textarea {
     font: inherit;
@@ -3135,8 +3157,13 @@ kbd {
     min-height: 44px;
     padding: 6px 12px;
   }
+  .format-toolbar {
+    gap: 0;
+    padding-inline: 4px;
+  }
   .format-toolbar button {
-    min-width: 44px;
+    flex: 0 1 44px;
+    min-width: 36px;
     font-size: 11px;
   }
   .markdown h1 {
@@ -3192,7 +3219,15 @@ kbd {
     --field-padding: calc((44px - 1lh) / 2) 0 10px;
     min-height: 44px;
   }
+  .subtask-check {
+    width: 44px;
+    height: 44px;
+    margin-inline: -8px;
+    align-items: center;
+    justify-content: center;
+  }
   .subtask input[type="checkbox"] {
+    min-height: 0;
     margin-top: 0;
     padding: 0;
   }
