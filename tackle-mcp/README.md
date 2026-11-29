@@ -143,6 +143,13 @@ later go back to a proposal. Codex and Antigravity groups get a worktree and a
 prompt to paste into that agent. Group briefs, including each worker's progress
 log, live in the gitignored `.tackle/batches/` folder.
 
+The watcher keeps its own state (mode, open proposal, held groups) in
+`.tackle/dispatcher.md`. On its first run it checks that it's in the main
+checkout, that `.tackle/` is ignored, that the MCP tools, the work skill and
+`gh` are available, and that no other dispatcher owns the project. Reply
+`stop the loop` to stop; running `/loop /tackle-dispatch Tackle` again resumes
+from the state file and the briefs.
+
 ## AI backlog MCP tools
 
 1. Call `list_ai_backlog` with `projectName` or `projectKey`. It lists tickets
