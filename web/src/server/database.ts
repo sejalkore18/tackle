@@ -281,6 +281,120 @@ export async function backupWorkspace(username: string, id: string) {
     return { name: String(metadata.name), json: nativeBackup(id, records) };
   });
 }
+const ownerHash = (username: string) =>
+  createHash("sha256").update(username).digest("hex");
+const ownerOnly = () =>
+  new AppError("Only the workspace owner can permanently delete it.", 403);
+async function prepareLifecycle(client: MongoClient) {
+  try {
+    await accountDb(client).createCollection("workspace_lifecycle");
+  } catch (error) {
+    if (!(
+      error &&
+      typeof error === "object" &&
+      "code" in error &&
+      error.code === 48
+    ))
+      throw error;
+  }
+}
+// Drop the database, then finalize the receipt. Both steps are idempotent, so
+// a retry after any partial failure finishes the deletion.
+async function finishDeletion(client: MongoClient, id: string) {
+  try {
+    await client.db(id).dropDatabase();
+  } catch {
+    throw new AppError(
+      "Workspace access was revoked, but its database deletion is pending. Retry Delete workspace to finish.",
+      503,
+    );
+  }
+  try {
+    await accountDb(client)
+      .collection<MongoRecord>("workspace_lifecycle")
+      .updateOne({ _id: id }, { $set: { pending: false } });
+  } catch {
+    throw new AppError(
+      "The database was deleted, but its deletion receipt still needs to be finalized. Retry deletion.",
+      503,
+    );
+  }
+}
+/**
+ * Permanently delete a workspace with native semantics: owner-only, no backup.
+ * One transaction writes the content-free receipt that fences stale clients,
+ * marks the metadata deleting, and revokes every membership; then the database
+ * is dropped. A receipt left pending by the same owner resumes on retry.
+ */
+export async function deleteWorkspace(
+  username: string,
+  id: string,
+  confirmation: string,
+) {
+  workspaceId.parse(id);
+  const client = await database();
+  await prepareLifecycle(client);
+  const hash = ownerHash(username);
+  await transaction(async (c, session) => {
+    const lifecycle = accountDb(c).collection<MongoRecord>(
+      "workspace_lifecycle",
+    );
+    const receipt = await lifecycle.findOne({ _id: id }, { session });
+    if (receipt?.deleted === true) {
+      if (receipt.owner_hash !== hash) throw ownerOnly();
+    } else {
+      const metadata = await c
+        .db(id)
+        .collection("workspace_metadata")
+        .findOne({ _id: id as never, workspace_id: id }, { session });
+      if (!metadata)
+        throw new AppError(
+          "This workspace is unavailable or has been deleted.",
+          403,
+        );
+      if (members(metadata)[0] !== username) throw ownerOnly();
+      if (confirmation.trim() !== metadata.name)
+        throw new AppError(
+          "Type the workspace name exactly to confirm deletion.",
+        );
+      await lifecycle.updateOne(
+        { _id: id },
+        { $set: { deleted: true, pending: true, owner_hash: hash } },
+        { session, upsert: true },
+      );
+      await c
+        .db(id)
+        .collection("workspace_metadata")
+        .updateOne(
+          { _id: id as never },
+          { $set: { deleting: true } },
+          { session },
+        );
+    }
+    await accountDb(c)
+      .collection("user_workspaces")
+      .updateMany(
+        { workspace_ids: id },
+        { $pull: { workspace_ids: id as never } },
+        { session },
+      );
+  });
+  await finishDeletion(client, id);
+}
+/** Finish this owner's interrupted deletions, as native does at sign-in. */
+export async function resumeWorkspaceDeletions(username: string) {
+  const client = await database();
+  const pending = await accountDb(client)
+    .collection<MongoRecord>("workspace_lifecycle")
+    .find(
+      { owner_hash: ownerHash(username), deleted: true, pending: true },
+      { projection: { _id: 1 } },
+    )
+    .toArray();
+  for (const { _id } of pending)
+    if (workspaceId.safeParse(_id).success)
+      await deleteWorkspace(username, _id, "");
+}
 export async function createWorkspace(
   username: string,
   name: string,

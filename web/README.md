@@ -159,9 +159,14 @@ and Settings says so while any are pending. Editing a project offers **Delete
 project**: after the exact project name is typed, Tackle waits for queued
 changes to sync, downloads that complete backup, and only then deletes the
 project, its issues, and their pictures in one server transaction. A failed
-backup or delete leaves the project unchanged.
+backup or delete leaves the project unchanged. The workspace owner can
+also **Delete workspace** in Settings with the same typed-name confirmation and
+native rules: the server writes a content-free deletion receipt, revokes every
+membership, and drops the MongoDB database. No backup is created. Every open tab
+clears that workspace's drafts, queued changes, and cached state; an interrupted
+deletion finishes the next time the owner opens the app.
 
-Native controls, device-local storage and automatic backups, project copying, workspace deletion, collaborator removal, advanced date/column filters, and new picture
+Native controls, device-local storage and automatic backups, project copying, collaborator removal, advanced date/column filters, and new picture
 uploads are not exposed by this initial web implementation. Use native Tackle for
 those flows. The browser does not expose a partial deletion flow that bypasses
 native workspace/project deletion safety rules.

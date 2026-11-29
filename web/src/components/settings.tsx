@@ -26,6 +26,7 @@ export function Settings({
   onEditProject,
   onCreateWorkspace,
   onRename,
+  onDeleteWorkspace,
 }: {
   username: string;
   workspace: Workspace | null;
@@ -39,11 +40,17 @@ export function Settings({
   onEditProject: (project: Project) => void;
   onCreateWorkspace: () => void;
   onRename: (name: string) => Promise<void>;
+  /** Owner-only permanent deletion; resolves once the server confirms it. */
+  onDeleteWorkspace: (confirmation: string) => Promise<void>;
 }) {
   const [member, setMember] = useState("");
   const [name, setName] = useState(workspace?.name ?? "");
   const [feedback, setFeedback] = useState<Feedback>();
   const [backingUp, setBackingUp] = useState(false);
+  const [deleting, setDeleting] = useState(false),
+    [confirmDelete, setConfirmDelete] = useState(""),
+    [removing, setRemoving] = useState(false);
+  const canDelete = workspace?.owner === username;
   const homeScreen = useHomeScreen();
   const page = useRef<HTMLDivElement>(null);
   const canInvite = workspace?.owner === username;
@@ -227,6 +234,80 @@ export function Settings({
                 {backingUp ? "Preparing…" : "Download backup"}
               </button>
             </div>
+            {canDelete && (
+              <div className="settings-storage">
+                <div>
+                  <h3>Delete workspace</h3>
+                  <p className="muted">
+                    Permanently delete this workspace for everyone.
+                  </p>
+                </div>
+                <button
+                  className="danger-text"
+                  aria-expanded={deleting}
+                  disabled={removing}
+                  onClick={() => {
+                    setDeleting(!deleting);
+                    setConfirmDelete("");
+                  }}
+                >
+                  <Icon name="trash" /> Delete workspace…
+                </button>
+              </div>
+            )}
+            {canDelete && deleting && (
+              <div className="delete-confirmation settings-delete">
+                <p>
+                  Permanently delete <strong>{workspace.name}</strong>, its{" "}
+                  {workspace.projects.length}{" "}
+                  {workspace.projects.length === 1 ? "project" : "projects"} and{" "}
+                  {workspace.issues.length}{" "}
+                  {workspace.issues.length === 1 ? "issue" : "issues"},
+                  including pictures, for everyone. This deletes its MongoDB
+                  database, removes every collaborator’s access, creates no
+                  backup, and cannot be undone. Changes waiting to sync here are
+                  discarded. Other devices, including native Tackle, remove
+                  their cached copies and managed backups when they reconnect.
+                  Type the workspace name to confirm.
+                </p>
+                <input
+                  aria-label="Confirm workspace name"
+                  value={confirmDelete}
+                  onChange={(e) => setConfirmDelete(e.target.value)}
+                  disabled={removing}
+                  autoComplete="off"
+                  spellCheck={false}
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDeleting(false);
+                    setConfirmDelete("");
+                  }}
+                  disabled={removing}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="danger-button"
+                  disabled={
+                    removing || busy || confirmDelete.trim() !== workspace.name
+                  }
+                  onClick={async () => {
+                    setRemoving(true);
+                    try {
+                      await onDeleteWorkspace(confirmDelete);
+                    } catch (error) {
+                      report("workspace", error);
+                      setRemoving(false);
+                    }
+                  }}
+                >
+                  {removing ? "Deleting…" : "Delete workspace"}
+                </button>
+              </div>
+            )}
             {notice("workspace")}
           </div>
         )}
