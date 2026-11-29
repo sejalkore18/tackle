@@ -30,12 +30,16 @@ await client
   .collection("user_auth")
   .insertMany(
     await Promise.all(
-      ["test-user", "test-user-mobile", "test-user-sync"].map(
-        async (username) => ({
-          username,
-          password_hash: await hash("test-password-only"),
-        }),
-      ),
+      // test-user-guest starts with no workspaces; collaborator tests invite it.
+      [
+        "test-user",
+        "test-user-mobile",
+        "test-user-sync",
+        "test-user-guest",
+      ].map(async (username) => ({
+        username,
+        password_hash: await hash("test-password-only"),
+      })),
     ),
   );
 await client.close();

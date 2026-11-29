@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { MongoMemoryReplSet } from "mongodb-memory-server";
 import { NextRequest } from "next/server";
@@ -10,7 +10,9 @@ import {
   commitWorkspace,
   createWorkspace,
   database,
+  deleteWorkspace,
   listWorkspaces,
+  resumeWorkspaceDeletions,
   loadPicture,
   loadWorkspace,
   type MongoRecord,
@@ -357,6 +359,218 @@ test("new cloud workspaces use the same native metadata, counters and membership
     randomUUID(),
   );
   assert.equal(saved.projects[0].id, "2");
+});
+test("project deletion is atomic and leaves other projects and numbers intact", async () => {
+  const created = await createWorkspace("test-user", "Deletion");
+  let w = created;
+  const save = async (operation: Parameters<typeof commitWorkspace>[3]) =>
+    (w = await commitWorkspace(
+      "test-user",
+      created.id,
+      w.revision,
+      operation,
+      randomUUID(),
+    ));
+  for (const [name, key] of [
+    ["Keep", "KEEP"],
+    ["Remove", "RM"],
+  ])
+    await save({
+      type: "saveProject",
+      project: { name, key, color: 0, description: "" },
+    });
+  const [keep, remove] = w.projects;
+  for (const project of [keep, remove, keep])
+    await save({
+      type: "saveIssue",
+      issue: { ...blankIssue(project.id), title: `In ${project.key}` },
+    });
+  const before = await loadWorkspace("test-user", created.id);
+  await assert.rejects(
+    save({ type: "deleteProject", id: remove.id, confirmation: "remove" }),
+    /exactly/,
+  );
+  assert.deepEqual(await loadWorkspace("test-user", created.id), before);
+  await save({ type: "deleteProject", id: remove.id, confirmation: "Remove" });
+  const after = await loadWorkspace("test-user", created.id);
+  assert.deepEqual(
+    after.projects.map((p) => p.name),
+    ["Keep"],
+  );
+  assert.deepEqual(
+    after.issues.map((i) => [i.title, i.number]),
+    [
+      ["In KEEP", "1"],
+      ["In KEEP", "2"],
+    ],
+  );
+  assert.equal(after.projects[0].nextIssue, "3");
+});
+test("workspace deletion is owner-only, permanent, fenced, and resumable", async () => {
+  const client = await database();
+  const accounts = client.db("tackle_users");
+  await accounts
+    .collection("user_auth")
+    .insertOne({ username: "deletion-member" });
+  const requestId = randomUUID();
+  const created = await createWorkspace("test-user", "Doomed", requestId);
+  const member = await commitWorkspace(
+    "test-user",
+    created.id,
+    created.revision,
+    { type: "addMember", username: "deletion-member" },
+    randomUUID(),
+  );
+  await assert.rejects(
+    deleteWorkspace("deletion-member", created.id, "Doomed"),
+    (e: { status?: number; message: string }) =>
+      e.status === 403 && /owner/.test(e.message),
+  );
+  await assert.rejects(
+    deleteWorkspace("test-user", created.id, "doomed"),
+    /exactly/,
+  );
+  assert.deepEqual(
+    (await loadWorkspace("deletion-member", created.id)).members,
+    ["test-user", "deletion-member"],
+  );
+
+  await deleteWorkspace("test-user", created.id, " Doomed ");
+  const names = (await client.db().admin().listDatabases()).databases.map(
+    (d) => d.name,
+  );
+  assert.ok(!names.includes(created.id));
+  for (const user of ["test-user", "deletion-member"])
+    assert.ok(!(await listWorkspaces(user)).some((w) => w.id === created.id));
+  const receipt = await accounts
+    .collection<MongoRecord>("workspace_lifecycle")
+    .findOne({ _id: created.id });
+  assert.equal(receipt?.deleted, true);
+  assert.equal(receipt?.pending, false);
+  assert.deepEqual(Object.keys(receipt ?? {}).sort(), [
+    "_id",
+    "deleted",
+    "generation",
+    "owner_hash",
+    "pending",
+  ]);
+  // A stale client with the old revision or request ID cannot recreate it.
+  await assert.rejects(
+    commitWorkspace(
+      "test-user",
+      created.id,
+      member.revision,
+      { type: "renameWorkspace", name: "Back" },
+      randomUUID(),
+    ),
+    /access|deleted/,
+  );
+  await assert.rejects(
+    createWorkspace("test-user", "Doomed", requestId),
+    /permanently deleted/,
+  );
+  assert.ok(
+    !(await client.db().admin().listDatabases()).databases.some(
+      (d) => d.name === created.id,
+    ),
+  );
+
+  // An interrupted deletion (receipt written, database not yet dropped)
+  // finishes when the owner opens the app again; others cannot finish it.
+  const interrupted = await createWorkspace("test-user", "Interrupted");
+  await accounts.collection<MongoRecord>("workspace_lifecycle").updateOne(
+    { _id: interrupted.id },
+    {
+      $set: {
+        deleted: true,
+        pending: true,
+        owner_hash: createHash("sha256").update("test-user").digest("hex"),
+      },
+    },
+  );
+  await assert.rejects(
+    deleteWorkspace("deletion-member", interrupted.id, ""),
+    /owner/,
+  );
+  await resumeWorkspaceDeletions("test-user");
+  assert.ok(
+    !(await client.db().admin().listDatabases()).databases.some(
+      (d) => d.name === interrupted.id,
+    ),
+  );
+  assert.equal(
+    (
+      await accounts
+        .collection<MongoRecord>("workspace_lifecycle")
+        .findOne({ _id: interrupted.id })
+    )?.pending,
+    false,
+  );
+  assert.ok(
+    !(await listWorkspaces("test-user")).some((w) => w.id === interrupted.id),
+  );
+});
+test("only the owner removes collaborators, who lose access while assignments stay", async () => {
+  const client = await database();
+  await client
+    .db("tackle_users")
+    .collection("user_auth")
+    .insertMany([{ username: "removal-a" }, { username: "removal-b" }]);
+  let w = await createWorkspace("test-user", "Shared");
+  const commit = async (
+    operation: Parameters<typeof commitWorkspace>[3],
+    actor = "test-user",
+  ) =>
+    (w = await commitWorkspace(
+      actor,
+      w.id,
+      w.revision,
+      operation,
+      randomUUID(),
+    ));
+  await commit({ type: "addMember", username: "removal-a" });
+  await commit({ type: "addMember", username: "removal-b" });
+  await commit({
+    type: "saveProject",
+    project: { name: "Shared", key: "SH", color: 0, description: "" },
+  });
+  await commit({
+    type: "saveIssue",
+    issue: {
+      ...blankIssue(w.projects[0].id),
+      title: "Assigned",
+      assignee: "removal-a",
+    },
+  });
+  await assert.rejects(
+    commit({ type: "removeMember", username: "removal-b" }, "removal-a"),
+    (e: { status?: number; message: string }) =>
+      e.status === 403 && /owner/.test(e.message),
+  );
+  await assert.rejects(
+    commit({ type: "removeMember", username: "test-user" }),
+    /owner cannot be removed/,
+  );
+  await commit({ type: "removeMember", username: "removal-a" });
+  assert.deepEqual(w.members, ["test-user", "removal-b"]);
+  assert.equal(w.issues[0].assignee, "removal-a");
+  await assert.rejects(loadWorkspace("removal-a", w.id), /access/);
+  assert.ok(!(await listWorkspaces("removal-a")).some((x) => x.id === w.id));
+  assert.deepEqual((await loadWorkspace("removal-b", w.id)).members, [
+    "test-user",
+    "removal-b",
+  ]);
+  // The removed user's stale queued change is refused.
+  await assert.rejects(
+    commitWorkspace(
+      "removal-a",
+      w.id,
+      w.revision,
+      { type: "renameWorkspace", name: "Mine" },
+      randomUUID(),
+    ),
+    /access/,
+  );
 });
 test("cross-origin writes and missing origin headers fail closed", () => {
   process.env.TACKLE_APP_ORIGIN = "https://tackle.example";

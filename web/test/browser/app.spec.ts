@@ -411,6 +411,277 @@ test("Settings downloads a native backup and warns about queued changes", async 
   await page.getByRole("button", { name: "Save name" }).click();
   await expect(page.locator(".save-state")).toHaveText("All changes saved");
 });
+test.describe("project deletion", () => {
+  // Route stubs must see the backup request, not a service worker fetch.
+  test.use({ serviceWorkers: "block" });
+  test("needs the typed name and a backup, then removes the project everywhere", async ({
+    page,
+    context,
+  }, info) => {
+    await signIn(page, "test-user-sync");
+    const name = `Disposable ${info.project.name}`;
+    await navigate(page, "Projects");
+    await page
+      .getByRole("button", { name: "New project", exact: true })
+      .click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByLabel("Name", { exact: true }).fill(name);
+    await dialog
+      .getByLabel("Issue prefix", { exact: true })
+      .fill(info.project.name === "iphone" ? "DELM" : "DELD");
+    await dialog
+      .getByRole("button", { name: "Create project", exact: true })
+      .click();
+    await expect(dialog).not.toBeVisible();
+    await expect(page.locator(".save-state")).toHaveText("All changes saved");
+
+    // A second tab showing the project falls back after it is deleted.
+    const other = await context.newPage();
+    await other.goto("/");
+    const projectButton = (tab: Page) =>
+      tab
+        .getByRole("navigation", { name: "Project views" })
+        .getByRole("button", { name: new RegExp(`^${name} \\d+$`) });
+    await expect(
+      other.getByRole("button", { name: /Explore keyboard-first/ }),
+    ).toBeVisible();
+    const toggle = other.getByRole("button", { name: "Open navigation" });
+    if (await toggle.isVisible()) await toggle.click();
+    await projectButton(other).click();
+    await expect(other.locator(".app-shell")).toBeVisible();
+
+    const openDeletion = async () => {
+      await navigate(page, "Settings");
+      await page
+        .getByRole("listitem")
+        .filter({ hasText: name })
+        .getByRole("button", { name: "Edit" })
+        .click();
+      await dialog.getByRole("button", { name: "Delete project" }).click();
+    };
+    const confirmation = dialog.getByLabel("Confirm project name");
+    const remove = dialog.getByRole("button", { name: "Back up and delete" });
+    await openDeletion();
+    await expect(dialog.getByText(/Permanently delete/)).toContainText(
+      "0 issues",
+    );
+    await confirmation.fill(name.toLowerCase());
+    await expect(remove).toBeDisabled();
+    await dialog.getByRole("button", { name: "Cancel deletion" }).click();
+    await expect(confirmation).not.toBeVisible();
+
+    await page.route("**/api/workspaces/*/backup", (route) =>
+      route.fulfill({
+        status: 503,
+        contentType: "application/json",
+        body: JSON.stringify({ error: "Backup storage is unavailable." }),
+      }),
+    );
+    await dialog.getByRole("button", { name: "Delete project" }).click();
+    await confirmation.fill(name);
+    await remove.click();
+    await expect(
+      dialog.getByText("Backup storage is unavailable."),
+    ).toBeVisible();
+    await page.unroute("**/api/workspaces/*/backup");
+    await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+    await page.reload();
+    await expect(
+      page.getByRole("button", { name: /Explore keyboard-first/ }),
+    ).toBeVisible();
+    await navigate(page, "Settings");
+    await expect(
+      page.getByRole("listitem").filter({ hasText: name }),
+    ).toBeVisible();
+
+    await page
+      .getByRole("listitem")
+      .filter({ hasText: name })
+      .getByRole("button", { name: "Edit" })
+      .click();
+    await dialog.getByRole("button", { name: "Delete project" }).click();
+    await confirmation.fill(name);
+    const download = page.waitForEvent("download");
+    await remove.click();
+    const backup = JSON.parse(
+      Buffer.concat(
+        await Array.fromAsync(await (await download).createReadStream()),
+      ).toString("utf8"),
+    );
+    expect(backup.projects.map((p: { name: string }) => p.name)).toContain(
+      name,
+    );
+    await expect(dialog).not.toBeVisible();
+    await expect(
+      page.getByRole("listitem").filter({ hasText: name }),
+    ).toHaveCount(0);
+
+    await other.reload();
+    await expect(
+      other.getByRole("button", { name: /Explore keyboard-first/ }),
+    ).toBeVisible();
+    await expect(other.getByRole("button", { name, exact: true })).toHaveCount(
+      0,
+    );
+    await other.close();
+  });
+});
+test("only the owner can permanently delete a workspace, and every tab lets go", async ({
+  page,
+  context,
+  baseURL,
+}, info) => {
+  await signIn(page, "test-user-sync");
+  await navigate(page, "Settings");
+  // The fixture workspace belongs to test-user: no action, and the API refuses.
+  await expect(
+    page.getByRole("heading", { name: "Workspace", exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Delete workspace…" }),
+  ).toHaveCount(0);
+  const refused = await page.request.delete(`/api/workspaces/${id}`, {
+    headers: { origin: new URL(baseURL!).origin },
+    data: { confirmation: "Studio" },
+  });
+  expect(refused.status()).toBe(403);
+
+  const name = `Doomed ${info.project.name}`;
+  await page
+    .getByRole("main")
+    .getByRole("button", { name: "Create workspace", exact: true })
+    .click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Name", { exact: true }).fill(name);
+  await dialog
+    .getByRole("button", { name: "Create workspace", exact: true })
+    .click();
+  await expect(dialog).not.toBeVisible();
+  const option = (tab: Page) =>
+    tab.getByLabel("Workspace", { exact: true }).locator("option", {
+      hasText: name,
+    });
+  await expect(option(page)).toHaveCount(1);
+
+  const other = await context.newPage();
+  await other.goto("/");
+  await expect(
+    other.getByLabel("Workspace", { exact: true }).locator("option:checked"),
+  ).toHaveText(name);
+
+  await navigate(page, "Settings");
+  await page.getByRole("button", { name: "Delete workspace…" }).click();
+  const confirmation = page.getByLabel("Confirm workspace name");
+  const remove = page.getByRole("button", {
+    name: "Delete workspace",
+    exact: true,
+  });
+  await expect(page.getByText(/creates no backup/)).toBeVisible();
+  await confirmation.fill(name.toUpperCase());
+  await expect(remove).toBeDisabled();
+  await confirmation.fill(name);
+  await remove.click();
+
+  for (const tab of [page, other]) {
+    await expect(option(tab)).toHaveCount(0);
+    await expect(
+      tab.getByLabel("Workspace", { exact: true }).locator("option:checked"),
+    ).toHaveText(/^Studio/);
+  }
+  const listed = await page.request.get("/api/workspaces");
+  expect(
+    ((await listed.json()) as { name: string }[]).map((w) => w.name),
+  ).not.toContain(name);
+  await other.reload();
+  await expect(
+    other.getByRole("button", { name: /Explore keyboard-first/ }),
+  ).toBeVisible();
+  await expect(option(other)).toHaveCount(0);
+  await other.close();
+});
+test("the owner removes a collaborator, whose open tab then loses access", async ({
+  page,
+  browser,
+  baseURL,
+}, info) => {
+  await signIn(page, "test-user-sync");
+  const name = `Shared ${info.project.name}`;
+  await navigate(page, "Settings");
+  await page
+    .getByRole("main")
+    .getByRole("button", { name: "Create workspace", exact: true })
+    .click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Name", { exact: true }).fill(name);
+  await dialog
+    .getByRole("button", { name: "Create workspace", exact: true })
+    .click();
+  await expect(dialog).not.toBeVisible();
+  await navigate(page, "Settings");
+  await page.getByLabel("Username", { exact: true }).fill("test-user-guest");
+  await page.getByRole("button", { name: "Add collaborator" }).click();
+  await expect(page.getByText("Collaborator added.")).toBeVisible();
+  // The owner row never offers removal.
+  await expect(
+    page.getByRole("button", { name: "Remove test-user-sync" }),
+  ).toHaveCount(0);
+
+  // The collaborator opens the shared workspace in their own browser.
+  const memberContext = await browser.newContext();
+  const member = await memberContext.newPage();
+  // The guest's only workspace is the new one, so it has no fixture issues.
+  await member.goto("/");
+  await member.getByLabel("Username", { exact: true }).fill("test-user-guest");
+  await member
+    .getByLabel("Password", { exact: true })
+    .fill("test-password-only");
+  await member.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(member.locator(".app-shell")).toBeVisible();
+  const workspaceId = await page.evaluate(() =>
+    localStorage.getItem("tackle:workspace:test-user-sync"),
+  );
+  await member.evaluate(
+    (id) => localStorage.setItem("tackle:workspace:test-user-guest", id!),
+    workspaceId,
+  );
+  await member.reload();
+  await expect(
+    member.getByLabel("Workspace", { exact: true }).locator("option:checked"),
+  ).toHaveText(name);
+  await navigate(member, "Settings");
+  // A collaborator has no remove action, and the server refuses one.
+  await expect(member.getByRole("button", { name: /^Remove / })).toHaveCount(0);
+  const current = await (
+    await member.request.get(`/api/workspaces/${workspaceId}`)
+  ).json();
+  const refused = await member.request.post(`/api/workspaces/${workspaceId}`, {
+    headers: { origin: new URL(baseURL!).origin },
+    data: {
+      revision: current.revision,
+      operation: { type: "removeMember", username: "test-user-sync" },
+      requestId: crypto.randomUUID(),
+    },
+  });
+  expect(refused.status()).toBe(403);
+
+  await page.getByRole("button", { name: "Remove test-user-guest" }).click();
+  await page
+    .getByRole("button", { name: "Remove test-user-guest", exact: true })
+    .last()
+    .click();
+  await expect(
+    page.getByText("Removed test-user-guest from this workspace."),
+  ).toBeVisible();
+  await expect(page.locator(".access-row")).toHaveCount(0);
+
+  await member.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(
+    member.getByLabel("Workspace", { exact: true }).locator("option", {
+      hasText: name,
+    }),
+  ).toHaveCount(0);
+  await memberContext.close();
+});
 test("account creation stays usable in short viewports and preserves auth feedback", async ({
   page,
 }, info) => {

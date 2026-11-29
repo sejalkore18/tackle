@@ -1,22 +1,36 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { colors, projectInput, type ProjectInput } from "../lib/model";
 import { Dialog } from "./dialog";
+import { Icon } from "./icons";
 import { Notice } from "./notice";
 export function ProjectEditor({
   initial,
+  issueCount = 0,
   onClose,
   onSave,
+  onDelete,
 }: {
   initial?: ProjectInput;
+  issueCount?: number;
   onClose: () => void;
   onSave: (project: ProjectInput) => Promise<void>;
+  /** Downloads a complete backup, then deletes the saved project. */
+  onDelete?: (confirmation: string) => Promise<void>;
 }) {
   const [draft, setDraft] = useState<ProjectInput>(
     initial ?? { name: "", key: "", description: "", color: 0 },
   );
   const [busy, setBusy] = useState(false),
     [error, setError] = useState("");
+  const [deleting, setDeleting] = useState(false),
+    [confirm, setConfirm] = useState("");
+  const deletePrompt = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (deleting) deletePrompt.current?.focus();
+  }, [deleting]);
+  const savedName = initial?.name ?? "";
+  const issues = `${issueCount} ${issueCount === 1 ? "issue" : "issues"}`;
   return (
     <Dialog
       title={initial ? "Edit project" : "New project"}
@@ -99,14 +113,79 @@ export function ProjectEditor({
               ))}
             </div>
           </fieldset>
+          {deleting && onDelete && (
+            <div className="delete-confirmation">
+              <p ref={deletePrompt} tabIndex={-1}>
+                Permanently delete <strong>{savedName}</strong> and its {issues}{" "}
+                for everyone in this workspace? A complete workspace backup
+                downloads first; nothing is deleted if it fails. Type the
+                project name to confirm.
+              </p>
+              <input
+                aria-label="Confirm project name"
+                value={confirm}
+                onChange={(e) => setConfirm(e.target.value)}
+                disabled={busy}
+                autoComplete="off"
+                spellCheck={false}
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  setDeleting(false);
+                  setConfirm("");
+                }}
+                disabled={busy}
+              >
+                Cancel deletion
+              </button>
+              <button
+                type="button"
+                className="danger-button"
+                disabled={busy || confirm.trim() !== savedName}
+                onClick={async () => {
+                  setBusy(true);
+                  setError("");
+                  try {
+                    await onDelete(confirm);
+                    onClose();
+                  } catch (e) {
+                    setError((e as Error).message);
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+              >
+                {busy ? "Deleting…" : "Back up and delete"}
+              </button>
+            </div>
+          )}
           {error && <Notice tone="error" message={error} />}
         </div>
         <footer className="dialog-footer">
+          {onDelete && (
+            <div className="editor-utilities">
+              <button
+                type="button"
+                aria-label="Delete project"
+                title="Delete project"
+                aria-expanded={deleting}
+                className="icon-button danger-text"
+                disabled={busy}
+                onClick={() => {
+                  setDeleting(!deleting);
+                  setConfirm("");
+                }}
+              >
+                <Icon name="trash" />
+              </button>
+            </div>
+          )}
           <div className="dialog-actions">
             <button type="button" onClick={onClose} disabled={busy}>
               Cancel
             </button>
-            <button className="primary" disabled={busy}>
+            <button className="primary" disabled={busy || deleting}>
               {busy ? "Saving…" : initial ? "Save" : "Create project"}
             </button>
           </div>

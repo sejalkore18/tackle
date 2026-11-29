@@ -139,10 +139,23 @@ export const mutation = z.discriminatedUnion("type", [
       before: recordId.nullable(),
     })
     .strict(),
+  z
+    .object({
+      type: z.literal("deleteProject"),
+      id: recordId,
+      confirmation: z.string().max(4000),
+    })
+    .strict(),
   z.object({ type: z.literal("renameWorkspace"), name: title }).strict(),
   z
     .object({
       type: z.literal("addMember"),
+      username: z.string().trim().min(1).max(256),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("removeMember"),
       username: z.string().trim().min(1).max(256),
     })
     .strict(),

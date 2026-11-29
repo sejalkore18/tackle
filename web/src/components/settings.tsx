@@ -23,9 +23,11 @@ export function Settings({
   onTheme,
   onLogout,
   onAddMember,
+  onRemoveMember,
   onEditProject,
   onCreateWorkspace,
   onRename,
+  onDeleteWorkspace,
 }: {
   username: string;
   workspace: Workspace | null;
@@ -36,14 +38,23 @@ export function Settings({
   onTheme: (theme: string) => void;
   onLogout: () => Promise<void>;
   onAddMember: (name: string) => Promise<void>;
+  /** Owner-only; revokes the collaborator's access to this workspace. */
+  onRemoveMember: (name: string) => Promise<void>;
   onEditProject: (project: Project) => void;
   onCreateWorkspace: () => void;
   onRename: (name: string) => Promise<void>;
+  /** Owner-only permanent deletion; resolves once the server confirms it. */
+  onDeleteWorkspace: (confirmation: string) => Promise<void>;
 }) {
   const [member, setMember] = useState("");
   const [name, setName] = useState(workspace?.name ?? "");
   const [feedback, setFeedback] = useState<Feedback>();
   const [backingUp, setBackingUp] = useState(false);
+  const [deleting, setDeleting] = useState(false),
+    [confirmDelete, setConfirmDelete] = useState(""),
+    [removing, setRemoving] = useState(false);
+  const canDelete = workspace?.owner === username;
+  const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
   const homeScreen = useHomeScreen();
   const page = useRef<HTMLDivElement>(null);
   const canInvite = workspace?.owner === username;
@@ -227,6 +238,80 @@ export function Settings({
                 {backingUp ? "Preparing…" : "Download backup"}
               </button>
             </div>
+            {canDelete && (
+              <div className="settings-storage">
+                <div>
+                  <h3>Delete workspace</h3>
+                  <p className="muted">
+                    Permanently delete this workspace for everyone.
+                  </p>
+                </div>
+                <button
+                  className="danger-text"
+                  aria-expanded={deleting}
+                  disabled={removing}
+                  onClick={() => {
+                    setDeleting(!deleting);
+                    setConfirmDelete("");
+                  }}
+                >
+                  <Icon name="trash" /> Delete workspace…
+                </button>
+              </div>
+            )}
+            {canDelete && deleting && (
+              <div className="delete-confirmation settings-delete">
+                <p>
+                  Permanently delete <strong>{workspace.name}</strong>, its{" "}
+                  {workspace.projects.length}{" "}
+                  {workspace.projects.length === 1 ? "project" : "projects"} and{" "}
+                  {workspace.issues.length}{" "}
+                  {workspace.issues.length === 1 ? "issue" : "issues"},
+                  including pictures, for everyone. This deletes its MongoDB
+                  database, removes every collaborator’s access, creates no
+                  backup, and cannot be undone. Changes waiting to sync here are
+                  discarded. Other devices, including native Tackle, remove
+                  their cached copies and managed backups when they reconnect.
+                  Type the workspace name to confirm.
+                </p>
+                <input
+                  aria-label="Confirm workspace name"
+                  value={confirmDelete}
+                  onChange={(e) => setConfirmDelete(e.target.value)}
+                  disabled={removing}
+                  autoComplete="off"
+                  spellCheck={false}
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDeleting(false);
+                    setConfirmDelete("");
+                  }}
+                  disabled={removing}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="danger-button"
+                  disabled={
+                    removing || busy || confirmDelete.trim() !== workspace.name
+                  }
+                  onClick={async () => {
+                    setRemoving(true);
+                    try {
+                      await onDeleteWorkspace(confirmDelete);
+                    } catch (error) {
+                      report("workspace", error);
+                      setRemoving(false);
+                    }
+                  }}
+                >
+                  {removing ? "Deleting…" : "Delete workspace"}
+                </button>
+              </div>
+            )}
             {notice("workspace")}
           </div>
         )}
@@ -283,6 +368,57 @@ export function Settings({
                     <small className="muted">
                       {member === workspace.owner ? "Owner" : "Collaborator"}
                     </small>
+                    {canInvite && member !== workspace.owner && (
+                      <button
+                        className="danger-text"
+                        aria-label={`Remove ${member}`}
+                        aria-expanded={confirmRemove === member}
+                        disabled={workspaceBusy || syncPending}
+                        onClick={() =>
+                          setConfirmRemove(
+                            confirmRemove === member ? null : member,
+                          )
+                        }
+                      >
+                        Remove
+                      </button>
+                    )}
+                    {confirmRemove === member && (
+                      <div className="delete-confirmation access-remove">
+                        <p>
+                          Remove <strong>{member}</strong> from this workspace?
+                          They lose access on every device the next time it
+                          checks in. Issues assigned to them stay as they are.
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmRemove(null)}
+                          disabled={busy}
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="button"
+                          className="danger-button"
+                          disabled={workspaceBusy || syncPending}
+                          onClick={async () => {
+                            try {
+                              await onRemoveMember(member);
+                              setConfirmRemove(null);
+                              setFeedback({
+                                section: "people",
+                                tone: "success",
+                                message: `Removed ${member} from this workspace.`,
+                              });
+                            } catch (error) {
+                              report("people", error);
+                            }
+                          }}
+                        >
+                          {busy ? "Removing…" : `Remove ${member}`}
+                        </button>
+                      </div>
+                    )}
                   </li>
                 ))}
               </ul>

@@ -45,6 +45,12 @@ import { Icon, IdTag } from "./icons";
 import { IssueEditor, toInput } from "./issue-editor";
 import { Avatar, IssueViews } from "./issue-views";
 import { ProjectEditor, WorkspaceEditor } from "./project-editor";
+import { downloadBackup } from "../lib/backup";
+import {
+  announceWorkspaceDeletion,
+  onWorkspaceDeleted,
+  purgeDeletedWorkspace,
+} from "../lib/workspace-deletion";
 import { Settings } from "./settings";
 import { Projects } from "./projects";
 import { Pwa } from "./pwa";
@@ -109,6 +115,14 @@ export function TackleApp() {
     [],
   );
   const isEditing = !!editor || projectEditor !== undefined || workspaceEditor;
+  // A project deleted here or on another device leaves its page: show a
+  // remaining project, or the projects empty state.
+  useEffect(() => {
+    if (!workspace || ["today", "all", "projects", "settings"].includes(page))
+      return;
+    if (!workspace.projects.some((p) => p.id === page))
+      setPage(workspace.projects[0]?.id ?? "projects");
+  }, [workspace, page]);
   useEffect(() => {
     const query = matchMedia("(max-width: 900px)");
     const changed = () => {
@@ -427,6 +441,72 @@ export function TackleApp() {
       description: project.description,
       color: project.color,
     });
+  };
+  // Drop every local copy of a permanently deleted workspace, then open a
+  // remaining one or the empty state. Runs in the deleting tab and every other.
+  const forgetDeletedWorkspace = (id: string) => {
+    if (!username) return;
+    purgeDeletedWorkspace(username, id);
+    visited.current.delete(id);
+    if (outbox.current?.base.id === id) {
+      outbox.current = null;
+      setPending(0);
+      setSyncError("");
+    }
+    const remaining = workspaces.filter((w) => w.id !== id);
+    setWorkspaces(remaining);
+    if (workspace?.id !== id) return;
+    ++reads.current;
+    setWorkspace(null);
+    setEditor(null);
+    setProjectEditor(undefined);
+    setReadOnly(false);
+    if (remaining[0]) {
+      void load(remaining[0].id).catch(() => {});
+      try {
+        localStorage.setItem(`tackle:workspace:${username}`, remaining[0].id);
+      } catch {
+        /* The first workspace opens by default. */
+      }
+    } else setPage("settings");
+  };
+  const deletedElsewhere = useEffectEvent((account: string, id: string) => {
+    if (account === username) forgetDeletedWorkspace(id);
+  });
+  useEffect(() => onWorkspaceDeleted(deletedElsewhere), []);
+  // Owner-only and permanent: the server revokes access and drops the database.
+  // Queued changes for it are discarded; no backup is created.
+  const deleteWorkspace = async (confirmation: string) => {
+    if (!workspace || !username || locked.current)
+      throw new Error("Wait for the current operation to finish.");
+    const id = workspace.id;
+    locked.current = true;
+    setBusy(true);
+    try {
+      await api(`/workspaces/${id}`, {
+        method: "DELETE",
+        body: JSON.stringify({ confirmation }),
+      });
+    } catch (e) {
+      if (e instanceof RequestError && e.status === 401) clearAccount();
+      throw e;
+    } finally {
+      locked.current = false;
+      setBusy(false);
+    }
+    forgetDeletedWorkspace(id);
+    announceWorkspaceDeletion(username, id);
+  };
+  // Project deletion needs a complete confirmed backup first, so it never
+  // queues: it waits for synced changes, downloads the backup, then commits.
+  const deleteProject = async (id: string, confirmation: string) => {
+    if (!workspace) return;
+    if (outbox.current)
+      throw new Error(
+        "Wait until all changes are saved so the backup includes them.",
+      );
+    await downloadBackup(workspace.id);
+    await commitConfirmed({ type: "deleteProject", id, confirmation });
   };
   const addIssue = useCallback(
     (status: Status = "Backlog") => {
@@ -1148,9 +1228,13 @@ export function TackleApp() {
             onAddMember={(name) =>
               commitConfirmed({ type: "addMember", username: name })
             }
+            onRemoveMember={(name) =>
+              commitConfirmed({ type: "removeMember", username: name })
+            }
             onEditProject={editProject}
             onCreateWorkspace={() => setWorkspaceEditor(true)}
             onRename={(name) => commit({ type: "renameWorkspace", name })}
+            onDeleteWorkspace={deleteWorkspace}
           />
         ) : !workspace && openingId ? (
           <div className="empty-state" role="status">
@@ -1386,7 +1470,16 @@ export function TackleApp() {
       {projectEditor !== undefined && workspace && (
         <ProjectEditor
           initial={projectEditor ?? undefined}
+          issueCount={
+            workspace.issues.filter((i) => i.projectId === projectEditor?.id)
+              .length
+          }
           onClose={() => setProjectEditor(undefined)}
+          onDelete={
+            projectEditor?.id && !readOnly
+              ? (confirmation) => deleteProject(projectEditor.id!, confirmation)
+              : undefined
+          }
           onSave={(project) =>
             commit(
               { type: "saveProject", project },
