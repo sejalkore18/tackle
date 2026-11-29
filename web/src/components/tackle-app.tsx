@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { preload } from "react-dom";
 import { api, post, RequestError, purgeUnavailableDrafts } from "../lib/client";
 import {
   blankIssue,
@@ -68,6 +69,11 @@ type Page = "today" | "all" | "projects" | "settings" | string;
 const sidebarPreference = "tackle:sidebar-collapsed";
 
 export function TackleApp() {
+  preload("/fonts/IBMPlexSans-Regular.ttf", {
+    as: "font",
+    type: "font/ttf",
+    crossOrigin: "anonymous",
+  });
   const [username, setUsername] = useState<string | null>(null),
     [loading, setLoading] = useState(true);
   const [sessionCheck, setSessionCheck] = useState(0);

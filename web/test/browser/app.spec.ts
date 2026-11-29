@@ -108,6 +108,36 @@ test("native-style views and themes fit desktop and mobile widths", async ({
   await page.screenshot({
     path: `test-results/${info.project.name}-issue-light.png`,
   });
+  const dialog = page.getByRole("dialog");
+  const caption = dialog.locator(".description-header > span");
+  await expect(caption).toHaveCSS("font-family", /^Plex,/);
+  await expect(caption).toHaveCSS("font-weight", "600");
+  await expect(dialog.locator(".dialog-title-badge h2")).toHaveCSS(
+    "font-family",
+    /^PlexMono,/,
+  );
+  const description = dialog.getByRole("textbox", { name: "Description" });
+  await expect(description).toHaveCSS("font-family", /^Plex,/);
+  await expect(description).toHaveCSS(
+    "font-size",
+    info.project.name === "iphone" ? "16px" : "14px",
+  );
+  await description.fill("### Heading\n\n#### Details\n\n**Text** and `code`");
+  await dialog.getByRole("button", { name: "Preview", exact: true }).click();
+  const markdown = dialog.locator(".markdown");
+  const heading = markdown.getByRole("heading", { level: 3 });
+  const details = markdown.getByRole("heading", { level: 4 });
+  await expect(heading).toHaveCSS("font-weight", "600");
+  await expect(details).toHaveCSS("font-weight", "600");
+  await expect(details).toHaveCSS(
+    "font-size",
+    info.project.name === "iphone" ? "13.5px" : "15px",
+  );
+  await expect(markdown.locator("strong")).toHaveCSS("font-weight", "600");
+  await expect(markdown.locator("code")).toHaveCSS("font-family", /^PlexMono,/);
+  await page.screenshot({
+    path: `test-results/${info.project.name}-markdown-light.png`,
+  });
   await page.getByRole("button", { name: "Cancel", exact: true }).click();
   await page.keyboard.press("Control+1");
   await expect(
@@ -1618,9 +1648,18 @@ test("PWA recovers after reconnecting and waits for drafts before updating", asy
   await expect(toasts).toBeInViewport();
   expect(await toolbar.boundingBox()).toEqual(beforeOffline);
   await page.reload();
-  await expect(
-    page.getByRole("heading", { name: "You’re offline" }),
-  ).toBeVisible();
+  const offlineHeading = page.getByRole("heading", { name: "You’re offline" });
+  await expect(offlineHeading).toBeVisible();
+  await expect(offlineHeading).toHaveCSS("font-family", /^Plex,/);
+  await expect(offlineHeading).toHaveCSS("font-weight", "600");
+  expect(
+    await page.evaluate(async () => {
+      await document.fonts.ready;
+      return Array.from(document.fonts)
+        .filter((face) => face.family === "Plex" && face.status === "loaded")
+        .map((face) => face.weight);
+    }),
+  ).toEqual(["400", "600"]);
   await expect(page.getByRole("link", { name: "Try again" })).toBeVisible();
   await context.setOffline(false);
   await expect(
