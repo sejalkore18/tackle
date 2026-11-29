@@ -435,7 +435,7 @@ export function IssueEditor({
                 />
               </div>
               <div className="description-header">
-                <span className="mono">
+                <span>
                   <Icon name="list" size={14} /> Description
                 </span>
                 <div className="description-actions">

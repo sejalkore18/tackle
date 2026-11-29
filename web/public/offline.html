@@ -5,11 +5,26 @@
     content="width=device-width,initial-scale=1,viewport-fit=cover"
   /><meta name="theme-color" content="#0a0c12" /><title>Tackle · Offline</title
   ><style>
+    @font-face {
+      font-family: Plex;
+      src: url("/fonts/IBMPlexSans-Regular.ttf") format("truetype");
+      font-weight: 400;
+      font-display: swap;
+    }
+    @font-face {
+      font-family: Plex;
+      src: url("/fonts/IBMPlexSans-SemiBold.ttf") format("truetype");
+      font-weight: 600;
+      font-display: swap;
+    }
     body {
       margin: 0;
       background: #0a0c12;
       color: #f1f5f9;
-      font: 16px system-ui;
+      font:
+        16px Plex,
+        system-ui,
+        sans-serif;
       min-height: 100svh;
       display: grid;
       place-items: center;
@@ -26,6 +41,7 @@
     }
     h1 {
       font-size: 24px;
+      font-weight: 600;
     }
     p {
       color: #94a3b8;

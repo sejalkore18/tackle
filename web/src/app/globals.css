@@ -14,7 +14,7 @@
 @font-face {
   font-family: Plex;
   src: url("/fonts/IBMPlexSans-SemiBold.ttf") format("truetype");
-  font-weight: 600 900;
+  font-weight: 600;
   font-display: swap;
 }
 @font-face {
@@ -107,6 +107,7 @@ body {
   color: var(--text);
   font-family: var(--font-ui);
   font-size: 13px;
+  font-synthesis: style;
   -webkit-font-smoothing: antialiased;
 }
 button,
@@ -204,7 +205,6 @@ h1 {
   font-size: 24px;
   line-height: 1.4;
   font-weight: 600;
-  letter-spacing: -0.6px;
 }
 h2 {
   font-size: 14px;
@@ -213,6 +213,11 @@ h2 {
 h3 {
   font-size: 12px;
   font-weight: 500;
+}
+b,
+strong,
+th {
+  font-weight: 600;
 }
 p {
   line-height: 1.65;
@@ -238,6 +243,7 @@ kbd,
 code,
 pre {
   font-family: var(--font-code);
+  font-weight: 400;
 }
 .icon {
   display: inline-block;
@@ -1129,6 +1135,7 @@ kbd {
 }
 .issue-group .group-heading .count {
   color: var(--muted);
+  font-size: 11px;
 }
 .issue-group .group-issues {
   overflow: visible;
@@ -1253,7 +1260,7 @@ kbd {
 }
 .project-card-title strong {
   min-width: 0;
-  font-size: 16px;
+  font-size: 15px;
   line-height: 1.35;
   overflow-wrap: anywhere;
 }
@@ -1630,10 +1637,9 @@ kbd {
   color: var(--text);
 }
 .dialog-title-badge h2 {
-  font:
-    11px PlexMono,
-    JetBrains,
-    monospace;
+  font-family: var(--font-code);
+  font-size: 11px;
+  font-weight: 400;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1750,7 +1756,6 @@ kbd {
   font-size: 24px;
   line-height: 30px;
   font-weight: 600;
-  letter-spacing: -0.3px;
 }
 .issue-title-field::after,
 .dialog .title-input {
@@ -1772,7 +1777,6 @@ kbd {
   width: 100%;
   height: 100%;
   font: inherit;
-  letter-spacing: inherit;
   background: transparent;
   border-radius: 0;
   resize: none;
@@ -1935,10 +1939,9 @@ kbd {
 .markdown p {
   margin-bottom: 12px;
 }
-.markdown h1,
-.markdown h2,
-.markdown h3 {
+.markdown :is(h1, h2, h3, h4, h5, h6) {
   margin: 14px 0 8px;
+  font-weight: 600;
 }
 .markdown h1 {
   font-size: 21px;
@@ -1948,6 +1951,15 @@ kbd {
 }
 .markdown h3 {
   font-size: 16px;
+}
+.markdown h4 {
+  font-size: 15px;
+}
+.markdown h5 {
+  font-size: 14px;
+}
+.markdown h6 {
+  font-size: 13.5px;
 }
 .markdown ul,
 .markdown ol {
@@ -1959,12 +1971,16 @@ kbd {
   padding: 12px;
   border-radius: 6px;
   overflow: auto;
-  font-size: 12px;
+  font-size: 12.5px;
+}
+.markdown code {
+  font-size: min(1em, 12.5px);
 }
 .markdown table {
   display: block;
   overflow: auto;
   border-collapse: collapse;
+  font-size: 12.5px;
 }
 .markdown td,
 .markdown th {
@@ -2607,7 +2623,6 @@ kbd {
   gap: 12px;
   font-weight: 600;
   font-size: 24px;
-  letter-spacing: -0.035em;
 }
 .welcome-brand > span:first-child {
   display: grid;
@@ -2651,7 +2666,6 @@ kbd {
 .welcome-card h1 {
   font-size: 24px;
   line-height: 1.25;
-  letter-spacing: -0.025em;
 }
 .welcome-card > p {
   margin-top: 6px;
@@ -3310,8 +3324,14 @@ kbd {
   .markdown h3 {
     font-size: 14px;
   }
-  .markdown pre {
-    font-size: 10px;
+  .markdown h4 {
+    font-size: 13.5px;
+  }
+  .markdown h5 {
+    font-size: 13px;
+  }
+  .markdown h6 {
+    font-size: 12.5px;
   }
   .markdown-editor-footer,
   .issue-estimate-unit {

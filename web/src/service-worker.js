@@ -4,6 +4,8 @@ const CACHE = `tackle-public-${BUILD_ID}`;
 const PUBLIC = [
   "/offline.html",
   "/Tackle-mark.svg",
+  "/fonts/IBMPlexSans-Regular.ttf",
+  "/fonts/IBMPlexSans-SemiBold.ttf",
   "/icons/icon-192.png",
   "/icons/icon-512.png",
   "/icons/maskable-512.png",

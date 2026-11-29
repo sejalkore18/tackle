@@ -817,6 +817,12 @@ status glyphs. `IdTag` in `web/src/components/icons.tsx` draws the identifier ta
 and the web `Icon` paths mirror the native vector icons on the same 16-point grid.
 Project colors in `web/src/lib/model.ts` keep the native index order. Keep mobile
 adaptations within this visual language.
+
+Use regular, medium, and semibold IBM Plex Sans for the same text roles as
+native. Use regular IBM Plex Mono for identifiers, counts, shortcuts, and code.
+Markdown headings and bold text use semibold. The offline reconnect page uses
+the same bundled regular and semibold faces, cached by the service worker.
+
 Align the sidebar brand with its left-aligned workspace and navigation content.
 Global web errors, connectivity warnings, and update messages use the same
 bottom-corner toast treatment as native feedback. On phones, use 12-pixel
