@@ -383,6 +383,7 @@ fn keyboard_opens_original_issue_and_escape_restores_its_focus() {
 #[test]
 fn keyboard_can_edit_every_issue_property() {
     let (mut app, ctx, dir) = fixture("keyboard_properties");
+    seed_cycles(&mut app, &[("Sprint 1", "2026-11-02", "2026-11-15")]);
     frame(&mut app, &ctx, vec![]);
     press(&mut app, &ctx, egui::Key::N, egui::Modifiers::COMMAND);
     press(&mut app, &ctx, egui::Key::Num1, egui::Modifiers::COMMAND);
@@ -391,7 +392,12 @@ fn keyboard_can_edit_every_issue_property() {
         &ctx,
         vec![egui::Event::Text("Property tour".into())],
     );
-    for key_code in [egui::Key::Num4, egui::Key::Num5, egui::Key::Num7] {
+    for key_code in [
+        egui::Key::Num4,
+        egui::Key::Num5,
+        egui::Key::Num7,
+        egui::Key::Num8,
+    ] {
         press(&mut app, &ctx, key_code, egui::Modifiers::COMMAND);
         press(&mut app, &ctx, egui::Key::Space, egui::Modifiers::NONE);
         assert!(egui::Popup::is_any_open(&ctx), "{key_code:?}");
@@ -404,7 +410,6 @@ fn keyboard_can_edit_every_issue_property() {
     }
     for (key, field, value) in [
         (egui::Key::Num6, "issue_label_picker", "Feature"),
-        (egui::Key::Num8, "issue_cycle", "Sprint 1"),
         (egui::Key::Num9, "issue_estimate", "21"),
     ] {
         press(&mut app, &ctx, key, egui::Modifiers::COMMAND);
@@ -1573,7 +1578,6 @@ fn custom_issue_properties_save_and_clear_without_changing_the_saved_draft_early
     }
     for (field, value) in [
         ("issue_label_picker", "Accessibility"),
-        ("issue_cycle", "Cycle 21"),
         ("issue_estimate", "4294967295"),
     ] {
         click_control(&mut app, &ctx, Id::new(field));
@@ -1599,7 +1603,6 @@ fn custom_issue_properties_save_and_clear_without_changing_the_saved_draft_early
         .unwrap()
         .clone();
     assert_eq!(saved.label, "Accessibility");
-    assert_eq!(saved.cycle, "Cycle 21");
     assert_eq!(saved.estimate, u32::MAX);
 
     let id = saved.id;
@@ -1608,7 +1611,7 @@ fn custom_issue_properties_save_and_clear_without_changing_the_saved_draft_early
         is_new: false,
         confirm_delete: false,
     });
-    for field in ["issue_label_picker", "issue_cycle", "issue_estimate"] {
+    for field in ["issue_label_picker", "issue_estimate"] {
         click_control(&mut app, &ctx, Id::new(field));
         press(&mut app, &ctx, egui::Key::A, egui::Modifiers::COMMAND);
         press(&mut app, &ctx, egui::Key::Backspace, egui::Modifiers::NONE);
@@ -1616,7 +1619,7 @@ fn custom_issue_properties_save_and_clear_without_changing_the_saved_draft_early
     save_dialog(&mut app, &ctx);
     let state = app.repo.load().unwrap().unwrap();
     let saved = state.issues.iter().find(|issue| issue.id == id).unwrap();
-    assert!(saved.label.is_empty() && saved.cycle.is_empty());
+    assert!(saved.label.is_empty());
     assert_eq!(saved.estimate, 0);
     std::fs::remove_dir_all(dir).unwrap();
 }
@@ -5571,5 +5574,159 @@ fn long_sign_in_errors_and_protected_storage_notices_keep_recovery_controls_visi
     );
     assert!(app.storage_blocked);
     assert_eq!(std::fs::read(&app.repo.path).unwrap(), disk);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+fn cycle_day(text: &str) -> chrono::NaiveDate {
+    chrono::NaiveDate::parse_from_str(text, "%Y-%m-%d").unwrap()
+}
+
+/// Define cycles for the fixture's teamspace in memory and on disk.
+fn seed_cycles(app: &mut Tackle, cycles: &[(&str, &str, &str)]) {
+    let drafts = cycles
+        .iter()
+        .map(|(name, start, end)| tackle::model::CycleDraft {
+            id: None,
+            name: (*name).into(),
+            start: cycle_day(start),
+            end: cycle_day(end),
+        })
+        .collect();
+    Arc::make_mut(&mut app.state)
+        .set_cycles(app.teamspace, drafts)
+        .unwrap();
+    app.repo.save(&app.state).unwrap();
+}
+
+fn cycles_draft(app: &mut Tackle) -> &mut cycle_editor::Draft {
+    match &mut app.dialog {
+        Some(Dialog::Cycles(draft)) => draft,
+        _ => panic!("cycle editor is not open"),
+    }
+}
+
+#[test]
+fn cycle_editor_adds_renames_and_deletes_cycles_with_their_issues() {
+    let (mut app, ctx, dir) = fixture("cycle_editor");
+    app.view = View::Settings;
+    click_control(&mut app, &ctx, Id::new("settings_cycles"));
+    assert!(matches!(app.dialog, Some(Dialog::Cycles(_))));
+    click_control(&mut app, &ctx, Id::new("cycle_add"));
+    click_control(&mut app, &ctx, Id::new("cycle_add"));
+    assert_eq!(cycles_draft(&mut app).rows.len(), 2);
+    // Invalid rows show inline errors and keep Save from writing anything.
+    let before = std::fs::read(&app.repo.path).unwrap();
+    cycles_draft(&mut app).rows[1].name = "cycle 1".into();
+    save_dialog(&mut app, &ctx);
+    assert!(app.dialog.is_some());
+    assert_eq!(std::fs::read(&app.repo.path).unwrap(), before);
+    cycles_draft(&mut app).rows[1].name = "Cycle 2".into();
+    cycles_draft(&mut app).rows[1].end = "2020-01-01".into();
+    save_dialog(&mut app, &ctx);
+    assert_eq!(std::fs::read(&app.repo.path).unwrap(), before);
+    let draft = cycles_draft(&mut app);
+    draft.rows[0].start = "2026-11-02".into();
+    draft.rows[0].end = "2026-11-15".into();
+    draft.rows[1].start = "2026-11-16".into();
+    draft.rows[1].end = "2026-11-29".into();
+    save_dialog(&mut app, &ctx);
+    assert!(app.dialog.is_none(), "{}", app.dialog_error);
+    let saved = app.repo.load().unwrap().unwrap();
+    assert_eq!(saved.version, 6);
+    let names: Vec<_> = saved.teamspaces[0]
+        .cycles
+        .iter()
+        .map(|c| c.name.as_str())
+        .collect();
+    assert_eq!(names, ["Cycle 1", "Cycle 2"]);
+
+    // Issues follow a rename; deleting a used cycle asks first, then clears it.
+    let mut state = (*app.state).clone();
+    state.issues[0].cycle = "Cycle 1".into();
+    state.issues[1].cycle = "Cycle 2".into();
+    state.issues[2].cycle = "Cycle 14 · Active".into();
+    app.repo.save(&state).unwrap();
+    app.state = state.into();
+    app.view = View::Settings;
+    click_control(&mut app, &ctx, Id::new("settings_cycles"));
+    cycles_draft(&mut app).rows[0].name = "Sprint 1".into();
+    click_control(&mut app, &ctx, Id::new(("cycle_delete", 1_usize)));
+    assert_eq!(cycles_draft(&mut app).confirm_delete, Some(1));
+    assert_eq!(cycles_draft(&mut app).rows.len(), 2);
+    click_control(&mut app, &ctx, Id::new(("cycle_delete_confirm", 1_usize)));
+    assert_eq!(cycles_draft(&mut app).rows.len(), 1);
+    // Nothing is written until Save.
+    assert_eq!(app.repo.load().unwrap().unwrap().issues[1].cycle, "Cycle 2");
+    save_dialog(&mut app, &ctx);
+    assert!(app.dialog.is_none(), "{}", app.dialog_error);
+    let saved = app.repo.load().unwrap().unwrap();
+    assert_eq!(saved.teamspaces[0].cycles.len(), 1);
+    assert_eq!(saved.issues[0].cycle, "Sprint 1");
+    assert_eq!(saved.issues[1].cycle, "");
+    assert_eq!(saved.issues[2].cycle, "Cycle 14 · Active");
+    assert_eq!(*app.state, saved);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn issue_cycle_picker_lists_cycles_and_keeps_unmatched_saved_text() {
+    let (mut app, ctx, dir) = fixture("cycle_picker");
+    seed_cycles(
+        &mut app,
+        &[
+            ("Later", "2026-12-07", "2026-12-20"),
+            ("Earlier", "2026-11-23", "2026-12-06"),
+        ],
+    );
+    let issue = app.state.issues[1].clone();
+    assert_eq!(issue.cycle, "Cycle 14 · Active");
+    app.show_dialog(Dialog::Issue {
+        draft: issue.clone(),
+        is_new: false,
+        confirm_delete: false,
+    });
+    click_control(&mut app, &ctx, Id::new("issue_cycle"));
+    assert!(egui::Popup::is_any_open(&ctx));
+    press(&mut app, &ctx, egui::Key::Escape, egui::Modifiers::NONE);
+    // Saving another edit keeps the unmatched value byte-for-byte.
+    if let Some(Dialog::Issue { draft, .. }) = &mut app.dialog {
+        draft.title = "Retitled".into();
+    }
+    save_dialog(&mut app, &ctx);
+    assert!(app.dialog.is_none(), "{}", app.dialog_error);
+    let saved = app.repo.load().unwrap().unwrap();
+    let kept = saved.issues.iter().find(|i| i.id == issue.id).unwrap();
+    assert_eq!(
+        (kept.title.as_str(), kept.cycle.as_str()),
+        ("Retitled", "Cycle 14 · Active")
+    );
+
+    // Keyboard: ⌘8 focuses the picker; choices are No cycle, then by start date.
+    app.show_dialog(Dialog::Issue {
+        draft: kept.clone(),
+        is_new: false,
+        confirm_delete: false,
+    });
+    for _ in 0..3 {
+        frame(&mut app, &ctx, vec![]);
+    }
+    press(&mut app, &ctx, egui::Key::Num8, egui::Modifiers::COMMAND);
+    assert!(ctx.memory(|memory| memory.has_focus(Id::new("issue_cycle"))));
+    press(&mut app, &ctx, egui::Key::Space, egui::Modifiers::NONE);
+    press(&mut app, &ctx, egui::Key::ArrowDown, egui::Modifiers::NONE);
+    press(&mut app, &ctx, egui::Key::Enter, egui::Modifiers::NONE);
+    assert!(!egui::Popup::is_any_open(&ctx));
+    let Some(Dialog::Issue { draft, .. }) = &app.dialog else {
+        panic!("issue editor closed");
+    };
+    assert_eq!(draft.cycle, "Earlier");
+    // Choosing No cycle clears it.
+    press(&mut app, &ctx, egui::Key::Num8, egui::Modifiers::COMMAND);
+    press(&mut app, &ctx, egui::Key::Space, egui::Modifiers::NONE);
+    press(&mut app, &ctx, egui::Key::Enter, egui::Modifiers::NONE);
+    let Some(Dialog::Issue { draft, .. }) = &app.dialog else {
+        panic!("issue editor closed");
+    };
+    assert_eq!(draft.cycle, "");
     std::fs::remove_dir_all(dir).unwrap();
 }

@@ -1146,3 +1146,89 @@ fn invalid_cycle_records_fail_validation_without_changing_saved_data() {
     );
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn replacing_cycles_renames_and_clears_only_matching_issues_in_the_teamspace() {
+    use tackle::model::CycleDraft;
+    let mut state = Workspace::empty();
+    let team = state.add_teamspace("Studio").unwrap();
+    let other = state.add_teamspace("Other").unwrap();
+    let project = state.add_project(team, "App", "APP", "", 0).unwrap();
+    let outside = state.add_project(other, "Ops", "OPS", "", 0).unwrap();
+    for (project, title, cycle) in [
+        (project, "Renamed", "Cycle 1"),
+        (project, "Deleted", "Cycle 2"),
+        (project, "Free text", "Someday"),
+        (outside, "Other teamspace", "Cycle 1"),
+    ] {
+        let mut draft = issue(project, title);
+        draft.cycle = cycle.into();
+        state.add_issue(draft).unwrap();
+    }
+    let draft = |id, name: &str, start, end| CycleDraft {
+        id,
+        name: name.into(),
+        start: day(start),
+        end: day(end),
+    };
+    state
+        .set_cycles(
+            team,
+            vec![
+                draft(None, "Cycle 1", "2026-11-02", "2026-11-15"),
+                draft(None, "Cycle 2", "2026-11-16", "2026-11-29"),
+            ],
+        )
+        .unwrap();
+    assert_eq!(state.version, 6);
+    let ids: Vec<_> = state.teamspaces[0].cycles.iter().map(|c| c.id).collect();
+    assert_eq!(state.issues_in_cycle(team, "Cycle 1"), 1);
+    let before = state.clone();
+    // An invalid replacement leaves the workspace untouched.
+    assert!(
+        state
+            .set_cycles(
+                team,
+                vec![
+                    draft(Some(ids[0]), "Cycle 2", "2026-11-02", "2026-11-15"),
+                    draft(Some(ids[1]), "cycle 2", "2026-11-16", "2026-11-29"),
+                ],
+            )
+            .is_err()
+    );
+    assert!(
+        state
+            .set_cycles(
+                team,
+                vec![draft(Some(9999), "Lost", "2026-11-02", "2026-11-15")]
+            )
+            .is_err()
+    );
+    assert_eq!(state, before);
+    state
+        .set_cycles(
+            team,
+            vec![
+                draft(Some(ids[0]), "Sprint 1", "2026-11-02", "2026-11-16"),
+                draft(None, "Sprint 3", "2026-11-30", "2026-12-13"),
+            ],
+        )
+        .unwrap();
+    let cycles = &state.teamspaces[0].cycles;
+    assert_eq!((cycles[0].id, cycles[0].end), (ids[0], day("2026-11-16")));
+    assert!(cycles[1].id > ids[1]);
+    let by_title = |title: &str| {
+        state
+            .issues
+            .iter()
+            .find(|i| i.title == title)
+            .unwrap()
+            .cycle
+            .clone()
+    };
+    assert_eq!(by_title("Renamed"), "Sprint 1");
+    assert_eq!(by_title("Deleted"), "");
+    assert_eq!(by_title("Free text"), "Someday");
+    assert_eq!(by_title("Other teamspace"), "Cycle 1");
+    state.validate().unwrap();
+}

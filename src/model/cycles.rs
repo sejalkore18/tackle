@@ -47,6 +47,104 @@ impl Cycle {
     }
 }
 
+/// An edited cycle. `id` is `None` for a cycle added in this draft.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CycleDraft {
+    pub id: Option<u64>,
+    pub name: String,
+    pub start: NaiveDate,
+    pub end: NaiveDate,
+}
+
+impl super::Workspace {
+    /// Replace a teamspace's cycles in one change. Issues that referenced a renamed
+    /// cycle follow the new name; issues in a deleted cycle are cleared. Free-text
+    /// cycle values that never matched a cycle record stay as saved.
+    pub fn set_cycles(&mut self, teamspace_id: u64, drafts: Vec<CycleDraft>) -> Result<(), String> {
+        let index = self
+            .teamspaces
+            .iter()
+            .position(|team| team.id == teamspace_id)
+            .ok_or("Teamspace no longer exists.")?;
+        let previous = &self.teamspaces[index].cycles;
+        let mut next_id = self.next_id;
+        let mut cycles = Vec::with_capacity(drafts.len());
+        for draft in drafts {
+            let id = match draft.id {
+                Some(id) if previous.iter().any(|cycle| cycle.id == id) => id,
+                Some(_) => {
+                    return Err(
+                        "A cycle was removed elsewhere. Reopen cycles and try again.".into(),
+                    );
+                }
+                None => {
+                    let id = next_id;
+                    next_id = next_id
+                        .checked_add(1)
+                        .ok_or("There are no record identifiers available for this cycle.")?;
+                    id
+                }
+            };
+            cycles.push(Cycle {
+                id,
+                name: draft.name.trim().into(),
+                start: draft.start,
+                end: draft.end,
+            });
+        }
+        validate(&cycles)?;
+        if cycles.iter().map(|c| c.id).collect::<HashSet<_>>().len() != cycles.len() {
+            return Err("Invalid or duplicate record identifier.".into());
+        }
+        let renames: Vec<(String, String)> = previous
+            .iter()
+            .filter_map(|old| {
+                let name = cycles
+                    .iter()
+                    .find(|cycle| cycle.id == old.id)
+                    .or_else(|| cycles.iter().find(|cycle| cycle.name == old.name))
+                    .map_or(String::new(), |cycle| cycle.name.clone());
+                (name != old.name).then(|| (old.name.clone(), name))
+            })
+            .collect();
+        let projects: HashSet<_> = self
+            .projects
+            .iter()
+            .filter(|project| project.teamspace_id == teamspace_id)
+            .map(|project| project.id)
+            .collect();
+        for issue in self
+            .issues
+            .iter_mut()
+            .filter(|issue| projects.contains(&issue.project_id))
+        {
+            if let Some((_, name)) = renames.iter().find(|(old, _)| *old == issue.cycle) {
+                issue.cycle.clone_from(name);
+            }
+        }
+        if !cycles.is_empty() {
+            self.version = self.version.max(6);
+        }
+        self.teamspaces[index].cycles = cycles;
+        self.next_id = next_id;
+        Ok(())
+    }
+
+    /// Count a teamspace's issues that reference a cycle by name.
+    pub fn issues_in_cycle(&self, teamspace_id: u64, name: &str) -> usize {
+        let projects: HashSet<_> = self
+            .projects
+            .iter()
+            .filter(|project| project.teamspace_id == teamspace_id)
+            .map(|project| project.id)
+            .collect();
+        self.issues
+            .iter()
+            .filter(|issue| projects.contains(&issue.project_id) && issue.cycle == name)
+            .count()
+    }
+}
+
 /// Check one teamspace's cycle list. Names compare case-insensitively.
 pub fn validate(cycles: &[Cycle]) -> Result<(), String> {
     let mut names = HashSet::new();

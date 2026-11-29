@@ -3,7 +3,7 @@ use std::collections::{HashMap, HashSet};
 
 mod cycles;
 mod filters;
-pub use cycles::{Cycle, CycleState};
+pub use cycles::{Cycle, CycleDraft, CycleState};
 pub use filters::{DateFilter, DateWindow, IssueFilter, SubtaskFilter};
 
 /// The newest saved workspace format this build reads and writes.

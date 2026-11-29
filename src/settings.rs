@@ -7,6 +7,7 @@ pub enum Action {
     Theme(super::theme::Theme),
     Collaborators(super::collaborators::Action),
     Shortcuts,
+    Cycles,
     Delete(u64),
     DeleteProject(u64),
     Create,
@@ -287,6 +288,37 @@ pub fn show(
                                     .color(colors.muted),
                             );
                         }
+                    });
+                    ui.add_space(22.0);
+                    section_heading(ui, "Cycles");
+                    ui.add_space(12.0);
+                    card(colors).show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        let cycles = state
+                            .teamspaces
+                            .iter()
+                            .find(|team| team.id == current)
+                            .map_or(0, |team| team.cycles.len());
+                        let description = match cycles {
+                            0 => "Plan work in dated cycles. Issues choose from this list.".into(),
+                            1 => "1 cycle".to_string(),
+                            n => format!("{n} cycles"),
+                        };
+                        setting_row(ui, "Workspace cycles", None, &description, 156.0, |ui| {
+                            let response = ui.add_enabled(
+                                writable,
+                                egui::Button::new(RichText::new("Manage cycles…").size(10.5))
+                                    .min_size(Vec2::new(116.0, 28.0)),
+                            );
+                            ui.interact(
+                                response.rect,
+                                Id::new("settings_cycles"),
+                                egui::Sense::hover(),
+                            );
+                            if response.clicked() {
+                                action = Some(Action::Cycles);
+                            }
+                        });
                     });
                     ui.add_space(22.0);
                     section_heading(ui, "Workspace data");
