@@ -706,7 +706,7 @@ test("issue modal copies the reference and updates Markdown and sub-issue progre
   await expect(description).toHaveValue("Draft description\n- [ ] ");
   await expect(description).toBeFocused();
   await description.pressSequentially("Check layout");
-  await expect(dialog.getByText("7 words · 36 chars")).toBeVisible();
+  await expect(dialog.getByText("7 words, 36 characters")).toBeVisible();
   await dialog.getByRole("button", { name: "Preview", exact: true }).click();
   await expect(dialog.getByText("Check layout", { exact: true })).toBeVisible();
 

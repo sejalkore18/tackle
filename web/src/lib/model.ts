@@ -9,13 +9,14 @@ export const statusLabels: Record<Status, string> = {
   InReview: "In review",
   Done: "Done",
 };
+// Saved project color indexes map to these hues; keep the order stable.
 export const colors = [
-  "#818cf8",
-  "#2dd49b",
-  "#fbbf24",
-  "#22d3ee",
-  "#fb7185",
-  "#c4c5cf",
+  "#a796ff",
+  "#3dd9a0",
+  "#f5bd4a",
+  "#4bc8ee",
+  "#ff7097",
+  "#cac6d8",
 ];
 export const recordId = z
   .string()

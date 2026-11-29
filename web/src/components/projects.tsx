@@ -1,5 +1,5 @@
 import { colors, type Issue, type Project } from "../lib/model";
-import { Icon } from "./icons";
+import { Icon, IdTag } from "./icons";
 
 export function Projects({
   projects,
@@ -28,13 +28,17 @@ export function Projects({
       summary.active++;
   }
 
+  const done = issues.filter((issue) => issue.status === "Done").length;
+  const overall = issues.length ? Math.round((done / issues.length) * 100) : 0;
+
   return (
     <div className="projects-page page-scroll">
       <div className="workspace-page-heading">
         <h1>Projects</h1>
         <p>
-          {projects.length} {projects.length === 1 ? "project" : "projects"} ·{" "}
-          {issues.length} {issues.length === 1 ? "issue" : "issues"}
+          {projects.length} {projects.length === 1 ? "project" : "projects"}{" "}
+          with {issues.length} {issues.length === 1 ? "issue" : "issues"} in
+          this workspace, {overall}% complete.
         </p>
       </div>
       <div className="project-grid">
@@ -57,7 +61,7 @@ export function Projects({
                     style={{ color }}
                   />
                   <strong>{project.name}</strong>
-                  <span className="mono platform-tag">{project.key}</span>
+                  <IdTag text={project.key} color={color} />
                   <Icon name="arrow" className="project-card-arrow" />
                 </span>
                 {project.description && (
@@ -69,7 +73,9 @@ export function Projects({
                   <span>
                     {summary.done} of {summary.total} complete
                   </span>
-                  <span className="mono">{percent}%</span>
+                  <span className="mono" style={{ color }}>
+                    {percent}%
+                  </span>
                 </span>
                 <span className="project-progress" aria-hidden="true">
                   <span style={{ background: color, width: `${percent}%` }} />

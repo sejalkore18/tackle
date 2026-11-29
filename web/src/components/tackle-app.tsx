@@ -41,7 +41,7 @@ import {
   type Outbox,
 } from "../lib/workspace-outbox";
 import { AuthForm } from "./auth-form";
-import { Icon } from "./icons";
+import { Icon, IdTag } from "./icons";
 import { IssueEditor, toInput } from "./issue-editor";
 import { Avatar, IssueViews } from "./issue-views";
 import { ProjectEditor, WorkspaceEditor } from "./project-editor";
@@ -864,7 +864,6 @@ export function TackleApp() {
         <div className="brand">
           <img src="/Tackle-mark.svg" alt="" width="20" height="20" />
           <strong>Tackle</strong>
-          <span className="mono platform-tag">WEB</span>
           <button
             className="icon-button mobile-only"
             aria-label="Close navigation"
@@ -893,7 +892,10 @@ export function TackleApp() {
                   </option>
                 ))}
               </select>
-              <small>Workspace · {projects.length} projects</small>
+              <small>
+                {projects.length}{" "}
+                {projects.length === 1 ? "project" : "projects"}
+              </small>
             </label>
             <button
               className="icon-button"
@@ -923,8 +925,7 @@ export function TackleApp() {
               <Icon name="search" />
             </button>
           </div>
-          <h2 className="nav-section">Workspace</h2>
-          <nav aria-label="Workspace views">
+          <nav aria-label="Workspace views" className="workspace-nav">
             {[
               {
                 id: "today",
@@ -1068,7 +1069,10 @@ export function TackleApp() {
                 "All issues"}
             </strong>
             {currentProject && (
-              <span className="platform-tag mono">{currentProject.key}</span>
+              <IdTag
+                text={currentProject.key}
+                color={colors[currentProject.color]}
+              />
             )}
           </div>
           <div className="header-actions">
@@ -1195,7 +1199,9 @@ export function TackleApp() {
                     <Icon name="list" /> List
                   </button>
                 </div>
-                <span className="count mono">{shown.length} issues</span>
+                <span className="issue-count">
+                  {shown.length} {shown.length === 1 ? "issue" : "issues"}
+                </span>
                 <button
                   className="icon-button mobile-only filter-toggle"
                   aria-label="Show filters"

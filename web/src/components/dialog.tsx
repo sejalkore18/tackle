@@ -117,7 +117,7 @@ export function Dialog({
         </div>
         <div className="dialog-header-actions">
           {fullScreenOnMobile && (
-            <span className="dialog-close-hint mono">Esc to close</span>
+            <kbd className="dialog-close-hint">Esc to close</kbd>
           )}
           <button
             type="button"

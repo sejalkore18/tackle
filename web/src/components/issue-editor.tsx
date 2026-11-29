@@ -576,9 +576,9 @@ export function IssueEditor({
                   <span>
                     <Icon name="document" size={14} /> Markdown supported
                   </span>
-                  <span className="mono">
-                    {wordCount.toLocaleString()} words ·{" "}
-                    {draft.description.length.toLocaleString()} chars
+                  <span className="markdown-counts">
+                    {wordCount.toLocaleString()} words,{" "}
+                    {draft.description.length.toLocaleString()} characters
                   </span>
                 </div>
               </div>
@@ -938,9 +938,9 @@ export function IssueEditor({
               />
             </label>
             {current && (
-              <dl className="issue-date mono muted">
+              <dl className="issue-date muted">
                 <dt>Created</dt>
-                <dd>
+                <dd className="mono">
                   {current.createdAt === null
                     ? "Unknown"
                     : new Date(current.createdAt * 1000).toLocaleDateString()}
@@ -996,7 +996,7 @@ export function IssueEditor({
               disabled={busy || !ready || conflict || readOnly}
             >
               {busy ? "Saving…" : current ? "Save" : "Create issue"}
-              <kbd aria-hidden="true">⌘ ↵</kbd>
+              <kbd aria-hidden="true">⌘↵</kbd>
             </button>
           </div>
         </footer>
