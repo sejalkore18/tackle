@@ -172,8 +172,13 @@ Monday-based weeks, inclusive custom ranges, and Unknown date for legacy issues)
 estimate range, subtask, picture, and starred rules. Each board column and list
 group has its own filter for the current view. Filters are view-only and last for
 the tab session; unlike native, Done starts at All time and filters do not sync.
+Editing a project offers **Copy project**: choose another workspace you belong
+to and a project key that is free there. After queued changes sync, the server
+copies the project and its issues, in order and with their numbers, details,
+dates, and full-resolution pictures, in one transaction across both workspaces.
+The source project is unchanged, and a rejected key creates nothing.
 
-Native controls, device-local storage and automatic backups, project copying, and new picture
+Native controls, device-local storage and automatic backups, and new picture
 uploads are not exposed by this initial web implementation. Use native Tackle for
 those flows. The browser does not expose a partial deletion flow that bypasses
 native workspace/project deletion safety rules.
