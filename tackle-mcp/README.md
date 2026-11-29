@@ -108,6 +108,12 @@ own copy of the issue standard; keep `skills/work/references/issue-standard.md`
 identical to the `tackle-pm` copy.
 The worker checks `Depends on: TAC-41` declarations before claiming an issue
 and defers it if the prerequisite deliverable is unavailable.
+
+With `$work --brief <path>`, the worker runs in group mode for a brief written
+by the dispatch skill. It works the listed tickets in order in the brief's
+worktree, opens one draft PR per ticket stacked on the previous one, adds the PR
+link to each ticket before submitting it, and appends progress to the brief.
+It never merges.
 Codex checks off verified subtasks and submits verified tickets to **In Review**.
 When a ticket is blocked, Codex
 appends a blocker note to its description, leaves it **In Progress**, and
