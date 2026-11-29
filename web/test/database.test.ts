@@ -358,6 +358,52 @@ test("new cloud workspaces use the same native metadata, counters and membership
   );
   assert.equal(saved.projects[0].id, "2");
 });
+test("project deletion is atomic and leaves other projects and numbers intact", async () => {
+  const created = await createWorkspace("test-user", "Deletion");
+  let w = created;
+  const save = async (operation: Parameters<typeof commitWorkspace>[3]) =>
+    (w = await commitWorkspace(
+      "test-user",
+      created.id,
+      w.revision,
+      operation,
+      randomUUID(),
+    ));
+  for (const [name, key] of [
+    ["Keep", "KEEP"],
+    ["Remove", "RM"],
+  ])
+    await save({
+      type: "saveProject",
+      project: { name, key, color: 0, description: "" },
+    });
+  const [keep, remove] = w.projects;
+  for (const project of [keep, remove, keep])
+    await save({
+      type: "saveIssue",
+      issue: { ...blankIssue(project.id), title: `In ${project.key}` },
+    });
+  const before = await loadWorkspace("test-user", created.id);
+  await assert.rejects(
+    save({ type: "deleteProject", id: remove.id, confirmation: "remove" }),
+    /exactly/,
+  );
+  assert.deepEqual(await loadWorkspace("test-user", created.id), before);
+  await save({ type: "deleteProject", id: remove.id, confirmation: "Remove" });
+  const after = await loadWorkspace("test-user", created.id);
+  assert.deepEqual(
+    after.projects.map((p) => p.name),
+    ["Keep"],
+  );
+  assert.deepEqual(
+    after.issues.map((i) => [i.title, i.number]),
+    [
+      ["In KEEP", "1"],
+      ["In KEEP", "2"],
+    ],
+  );
+  assert.equal(after.projects[0].nextIssue, "3");
+});
 test("cross-origin writes and missing origin headers fail closed", () => {
   process.env.TACKLE_APP_ORIGIN = "https://tackle.example";
   assert.throws(

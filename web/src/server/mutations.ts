@@ -175,6 +175,27 @@ export function applyMutation(
       find(r.projects, operation.id);
       reorder("project_order", operation.id, operation.before);
       break;
+    case "deleteProject": {
+      // Native semantics: the trimmed confirmation must equal the saved name.
+      const project = find(r.projects, operation.id);
+      if (operation.confirmation.trim() !== project.name)
+        throw new AppError(
+          "Type the project name exactly to confirm deletion.",
+        );
+      const removed = new Set(
+        r.issues
+          .filter((i) => integer(i.project_id).toString() === operation.id)
+          .map((i) => i._id),
+      );
+      r.projects = r.projects.filter((p) => p._id !== operation.id);
+      r.issues = r.issues.filter((i) => !removed.has(i._id));
+      r.pictures = r.pictures.filter((p) => !removed.has(p.issue_id));
+      m.project_order = m.project_order.filter(
+        (id: string) => id !== operation.id,
+      );
+      m.issue_order = m.issue_order.filter((id: string) => !removed.has(id));
+      break;
+    }
     case "renameWorkspace":
       m.name = operation.name;
       break;

@@ -260,3 +260,58 @@ test("cycle state follows the local calendar date with inclusive ends", () => {
   assert.equal(cycleState(cycle, new Date(2026, 10, 15, 23, 59)), "Active");
   assert.equal(cycleState(cycle, new Date(2026, 10, 16)), "Completed");
 });
+test("deleting a project removes only its issues and pictures and checks the typed name", () => {
+  const r = nativeRecords();
+  const png = readFileSync(
+    new URL("../../assets/Tackle-mark.png", import.meta.url),
+  );
+  r.issues[0].picture_ids = ["5:native-picture"];
+  r.pictures.push({
+    _id: "5:native-picture",
+    issue_id: "5",
+    id: "native-picture",
+    width: png.readUInt32BE(16),
+    height: png.readUInt32BE(20),
+    png_base64: png.toString("base64"),
+  });
+  r.projects[1].next_issue = 4n;
+  r.issues.push({
+    ...r.issues[1],
+    _id: "15",
+    id: 15n,
+    project_id: 3n,
+    number: 3n,
+  });
+  r.metadata.issue_order = [...r.metadata.issue_order, "15"];
+  const before = structuredClone(r);
+  assert.throws(
+    () =>
+      applyMutation(
+        id,
+        r,
+        { type: "deleteProject", id: "2", confirmation: "platform" },
+        100,
+      ),
+    /exactly/,
+  );
+  assert.deepEqual(r, before);
+  const changed = applyMutation(
+    id,
+    r,
+    { type: "deleteProject", id: "2", confirmation: " Platform " },
+    100,
+  );
+  assert.deepEqual(r, before);
+  const view = restore(id, changed);
+  assert.deepEqual(
+    view.projects.map((p) => p.id),
+    ["3", "4"],
+  );
+  assert.deepEqual(
+    view.issues.map((i) => [i.id, i.number]),
+    [["15", "3"]],
+  );
+  assert.equal(view.projects[0].nextIssue, "4");
+  assert.deepEqual(changed.pictures, []);
+  assert.equal(changed.metadata.next_id, r.metadata.next_id);
+});

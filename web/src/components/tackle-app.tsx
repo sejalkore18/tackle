@@ -45,6 +45,7 @@ import { Icon, IdTag } from "./icons";
 import { IssueEditor, toInput } from "./issue-editor";
 import { Avatar, IssueViews } from "./issue-views";
 import { ProjectEditor, WorkspaceEditor } from "./project-editor";
+import { downloadBackup } from "../lib/backup";
 import { Settings } from "./settings";
 import { Projects } from "./projects";
 import { Pwa } from "./pwa";
@@ -109,6 +110,14 @@ export function TackleApp() {
     [],
   );
   const isEditing = !!editor || projectEditor !== undefined || workspaceEditor;
+  // A project deleted here or on another device leaves its page: show a
+  // remaining project, or the projects empty state.
+  useEffect(() => {
+    if (!workspace || ["today", "all", "projects", "settings"].includes(page))
+      return;
+    if (!workspace.projects.some((p) => p.id === page))
+      setPage(workspace.projects[0]?.id ?? "projects");
+  }, [workspace, page]);
   useEffect(() => {
     const query = matchMedia("(max-width: 900px)");
     const changed = () => {
@@ -427,6 +436,17 @@ export function TackleApp() {
       description: project.description,
       color: project.color,
     });
+  };
+  // Project deletion needs a complete confirmed backup first, so it never
+  // queues: it waits for synced changes, downloads the backup, then commits.
+  const deleteProject = async (id: string, confirmation: string) => {
+    if (!workspace) return;
+    if (outbox.current)
+      throw new Error(
+        "Wait until all changes are saved so the backup includes them.",
+      );
+    await downloadBackup(workspace.id);
+    await commitConfirmed({ type: "deleteProject", id, confirmation });
   };
   const addIssue = useCallback(
     (status: Status = "Backlog") => {
@@ -1386,7 +1406,16 @@ export function TackleApp() {
       {projectEditor !== undefined && workspace && (
         <ProjectEditor
           initial={projectEditor ?? undefined}
+          issueCount={
+            workspace.issues.filter((i) => i.projectId === projectEditor?.id)
+              .length
+          }
           onClose={() => setProjectEditor(undefined)}
+          onDelete={
+            projectEditor?.id && !readOnly
+              ? (confirmation) => deleteProject(projectEditor.id!, confirmation)
+              : undefined
+          }
           onSave={(project) =>
             commit(
               { type: "saveProject", project },
