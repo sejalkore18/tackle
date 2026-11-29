@@ -2,7 +2,7 @@ use super::{
     IssueAction as Action, avatar, badge, design, design::Icon, icon, icon_button, issue_date, mix,
     primary, status_dot,
 };
-use eframe::egui::{self, Align, Align2, FontId, Frame, Id, Layout, RichText, Stroke, Vec2};
+use eframe::egui::{self, Align, FontId, Frame, Id, Layout, RichText, Stroke, Vec2};
 use tackle::model::{Issue, Project, Status};
 
 pub fn show(
@@ -30,9 +30,9 @@ pub fn show(
                 continue;
             }
             Frame::new()
-                .fill(mix(colors.bg, colors.sidebar, 0.4))
-                .stroke(Stroke::new(1.0_f32, colors.border))
-                .corner_radius(12)
+                .fill(colors.well)
+                .stroke(Stroke::new(1.0_f32, mix(colors.border, colors.well, 0.35)))
+                .corner_radius(14)
                 .show(ui, |ui| {
                     ui.spacing_mut().item_spacing.y = 0.0;
                     let (heading, _) = ui.allocate_exact_size(
@@ -47,7 +47,7 @@ pub fn show(
                             icon(ui, Icon::ChevronDown, colors.subtle, 12.0);
                             ui.add_space(4.0);
                             status_dot(ui, status);
-                            ui.label(RichText::new(status.label()).font(design::semibold(13.0)));
+                            ui.label(RichText::new(status.label()).font(design::semibold(13.5)));
                             ui.label(
                                 RichText::new(group.len().to_string())
                                     .monospace()
@@ -83,7 +83,8 @@ pub fn show(
                             ui.interact(rect, Id::new(("issue_list", i.id)), egui::Sense::click());
                         design::hairline(ui.painter(), rect.left_top(), rect.right_top());
                         if response.hovered() {
-                            ui.painter().rect_filled(rect, 0, colors.card);
+                            ui.painter()
+                                .rect_filled(rect, 0, mix(colors.well, colors.text, 0.035));
                         }
                         ui.scope_builder(
                             egui::UiBuilder::new()
@@ -92,20 +93,23 @@ pub fn show(
                             |ui| {
                                 design::priority(ui, i.priority);
                                 ui.add_space(12.0);
-                                let key = projects
-                                    .iter()
-                                    .find(|p| p.id == i.project_id)
-                                    .map_or("", |p| p.key.as_str());
+                                let project = projects.iter().find(|p| p.id == i.project_id);
                                 let (identifier, _) = ui.allocate_exact_size(
-                                    Vec2::new(64.0, 20.0),
+                                    Vec2::new(82.0, 20.0),
                                     egui::Sense::hover(),
                                 );
-                                ui.painter().text(
+                                design::id_tag_at(
+                                    ui.painter(),
                                     identifier.left_center(),
-                                    Align2::LEFT_CENTER,
-                                    format!("{key}-{}", i.number),
-                                    FontId::monospace(12.0),
-                                    colors.muted,
+                                    &format!(
+                                        "{}-{}",
+                                        project.map_or("", |p| p.key.as_str()),
+                                        i.number
+                                    ),
+                                    project.map_or(colors.subtle, |p| {
+                                        colors.categories[p.color % colors.categories.len()]
+                                    }),
+                                    10.5,
                                 );
                                 let trailing = if rect.width() > 800.0 { 240.0 } else { 130.0 };
                                 let (title, _) = ui.allocate_exact_size(

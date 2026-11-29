@@ -68,14 +68,15 @@ pub fn show(ui: &mut egui::Ui, workspace: &Workspace, current: u64) -> Option<Ac
     ui.painter().text(
         egui::pos2(text_left, rect.top() + 25.0),
         Align2::LEFT_TOP,
-        format!(
-            "Workspace · {} projects",
-            workspace
-                .projects
-                .iter()
-                .filter(|p| p.teamspace_id == current)
-                .count()
-        ),
+        match workspace
+            .projects
+            .iter()
+            .filter(|p| p.teamspace_id == current)
+            .count()
+        {
+            1 => "1 project".to_owned(),
+            count => format!("{count} projects"),
+        },
         FontId::proportional(10.5),
         colors.muted,
     );

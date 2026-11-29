@@ -45,7 +45,7 @@ mod workspace_members;
 mod workspace_merge;
 mod workspace_storage;
 mod workspace_switcher;
-use design::{Icon, icon, icon_button, mix, pill};
+use design::{Icon, icon, icon_button, mix};
 use workspace_accounts::Storage;
 
 use tackle::{
@@ -1125,8 +1125,7 @@ impl Tackle {
                     |ui| {
                         let logo = logo(ui, 24.0);
                         ui.interact(logo.rect, Id::new("sidebar_logo"), egui::Sense::hover());
-                        ui.label(RichText::new("Tackle").font(design::semibold(14.0)));
-                        design::mono_pill(ui, "v1.0", colors.muted);
+                        ui.label(RichText::new("Tackle").font(design::semibold(14.5)));
                     },
                 );
                 ui.advance_cursor_after_rect(title);
@@ -1179,9 +1178,7 @@ impl Tackle {
                                 }
                             }
                         });
-                        ui.add_space(20.0);
-                        ui.label(RichText::new("  WORKSPACE").size(10.5).color(colors.subtle));
-                        ui.add_space(10.0);
+                        ui.add_space(18.0);
                         let current: Vec<_> = self
                             .state
                             .issues
@@ -1230,10 +1227,10 @@ impl Tackle {
                         {
                             self.view = View::Projects;
                         }
-                        ui.add_space(23.0);
+                        ui.add_space(22.0);
                         ui.horizontal(|ui| {
-                            ui.add_space(5.0);
-                            ui.label(RichText::new("PROJECTS").size(10.5).color(colors.subtle));
+                            ui.add_space(8.0);
+                            design::section_label(ui, "Projects");
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                 if icon_button(ui, Icon::Plus, "Create project").clicked() {
                                     if self.teamspace == 0 {
@@ -1428,15 +1425,16 @@ impl Tackle {
                     Id::new("header_project_title"),
                     egui::Sense::hover(),
                 );
-                if self.view != View::Projects {
-                    design::mono_pill(
+                if let Some(project) = project
+                    .as_ref()
+                    .filter(|_| matches!(self.view, View::Board | View::List))
+                {
+                    ui.add_space(2.0);
+                    design::id_tag(
                         ui,
-                        if self.view == View::Today {
-                            "DAY"
-                        } else {
-                            project.as_ref().map_or("ALL", |p| p.key.as_str())
-                        },
-                        colors.muted,
+                        &project.key,
+                        colors.categories[project.color % colors.categories.len()],
+                        10.5,
                     );
                 }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -1529,7 +1527,17 @@ impl Tackle {
                         });
                     });
                 ui.add_space(6.0);
-                design::mono_pill(ui, &format!("{count} issues"), colors.muted);
+                ui.add_space(4.0);
+                ui.label(
+                    RichText::new(if count == 1 {
+                        "1 issue".to_owned()
+                    } else {
+                        format!("{count} issues")
+                    })
+                    .size(12.0)
+                    .color(colors.subtle),
+                );
+                ui.add_space(4.0);
                 if rect.width() > 1000.0 {
                     ui.add_space(6.0);
                     if design::filter_tab(ui, "All", None, self.filters.label.is_none()) {
@@ -2891,17 +2899,22 @@ fn configure(ctx: &egui::Context) {
     let mut fonts = egui::FontDefinitions::default();
     for (name, data) in [
         (
-            "Jakarta",
-            include_bytes!("../assets/fonts/PlusJakartaSans-Regular.ttf").as_slice(),
+            "PlexSans",
+            include_bytes!("../assets/fonts/IBMPlexSans-Regular.ttf").as_slice(),
         ),
         (
-            "JakartaMedium",
-            include_bytes!("../assets/fonts/PlusJakartaSans-Medium.ttf").as_slice(),
+            "PlexSansMedium",
+            include_bytes!("../assets/fonts/IBMPlexSans-Medium.ttf").as_slice(),
         ),
         (
-            "JakartaSemibold",
-            include_bytes!("../assets/fonts/PlusJakartaSans-SemiBold.ttf").as_slice(),
+            "PlexSansSemibold",
+            include_bytes!("../assets/fonts/IBMPlexSans-SemiBold.ttf").as_slice(),
         ),
+        (
+            "PlexMono",
+            include_bytes!("../assets/fonts/IBMPlexMono-Regular.ttf").as_slice(),
+        ),
+        // Plex lacks some keyboard symbols (for example ⌥); JetBrains Mono covers them.
         (
             "JetBrains",
             include_bytes!("../assets/fonts/JetBrainsMono-Regular.ttf").as_slice(),
@@ -2911,20 +2924,21 @@ fn configure(ctx: &egui::Context) {
             .font_data
             .insert(name.into(), egui::FontData::from_static(data).into());
     }
-    fonts
-        .families
-        .get_mut(&egui::FontFamily::Proportional)
-        .unwrap()
-        .insert(0, "Jakarta".into());
-    fonts
-        .families
-        .get_mut(&egui::FontFamily::Monospace)
-        .unwrap()
-        .insert(0, "JetBrains".into());
-    for (family, font) in [("medium", "JakartaMedium"), ("semibold", "JakartaSemibold")] {
+    for (family, primary) in [
+        (egui::FontFamily::Proportional, "PlexSans"),
+        (egui::FontFamily::Monospace, "PlexMono"),
+    ] {
+        let chain = fonts.families.get_mut(&family).unwrap();
+        chain.insert(0, primary.into());
+        chain.insert(1, "JetBrains".into());
+    }
+    for (family, font, fallback) in [
+        ("medium", "PlexSansMedium", "PlexSans"),
+        ("semibold", "PlexSansSemibold", "PlexSans"),
+    ] {
         fonts.families.insert(
             egui::FontFamily::Name(family.into()),
-            vec![font.into(), "Jakarta".into()],
+            vec![font.into(), fallback.into(), "JetBrains".into()],
         );
     }
     ctx.set_fonts(fonts);
@@ -2957,19 +2971,36 @@ fn configure(ctx: &egui::Context) {
 }
 fn primary(ui: &mut egui::Ui, text: &str) -> egui::Response {
     let colors = crate::theme::palette(ui.ctx());
-    let galley =
-        ui.painter()
-            .layout_no_wrap(text.into(), FontId::proportional(12.5), Color32::WHITE);
+    let galley = ui
+        .painter()
+        .layout_no_wrap(text.into(), design::medium(12.5), Color32::WHITE);
     let (rect, response) =
         ui.allocate_exact_size(galley.size() + Vec2::new(30.0, 16.0), egui::Sense::click());
-    let fill = if response.is_pointer_button_down_on() {
+    let pressed = response.is_pointer_button_down_on();
+    let fill = if pressed {
         colors.primary_pressed
     } else if response.hovered() || response.has_focus() {
         colors.primary_hover
     } else {
         colors.primary
     };
+    // Ultraviolet lights the button from beneath; the top lip stays crisp.
+    if !pressed {
+        ui.painter().rect_filled(
+            rect.translate(Vec2::new(0.0, 2.0))
+                .expand2(Vec2::new(-2.0, 0.0)),
+            8,
+            mix(colors.bg, colors.primary, 0.35),
+        );
+    }
     ui.painter().rect_filled(rect, 8, fill);
+    ui.painter().line_segment(
+        [
+            rect.left_top() + Vec2::new(7.0, 0.5),
+            rect.right_top() + Vec2::new(-7.0, 0.5),
+        ],
+        Stroke::new(1.0_f32, mix(fill, Color32::WHITE, 0.28)),
+    );
     ui.painter()
         .galley(rect.center() - galley.size() / 2.0, galley, Color32::WHITE);
     keyboard::focus(ui, &response);
@@ -3004,18 +3035,18 @@ fn paint_nav(
     if selected || hovered {
         ui.painter().rect_filled(
             rect,
-            5,
+            7,
             if selected {
-                mix(colors.sidebar, colors.text, 0.07)
+                mix(colors.sidebar, colors.accent, 0.10)
             } else {
-                colors.card
+                mix(colors.sidebar, colors.text, 0.04)
             },
         );
     }
     if selected {
         ui.painter().rect_filled(
-            egui::Rect::from_min_size(rect.left_top() + Vec2::new(0.0, 6.0), Vec2::new(3.0, 20.0)),
-            1,
+            egui::Rect::from_min_size(rect.left_top() + Vec2::new(0.0, 9.0), Vec2::new(3.0, 14.0)),
+            2,
             colors.accent,
         );
     }
@@ -3034,7 +3065,11 @@ fn paint_nav(
             } else {
                 Icon::Projects
             },
-            if selected { colors.text } else { colors.muted },
+            if selected {
+                colors.accent
+            } else {
+                colors.muted
+            },
         );
     }
     let text_rect = egui::Rect::from_min_max(
@@ -3043,7 +3078,11 @@ fn paint_nav(
     );
     let galley = ui.painter().layout(
         text.into(),
-        FontId::proportional(13.0),
+        if selected {
+            design::medium(13.0)
+        } else {
+            FontId::proportional(13.0)
+        },
         if selected { colors.text } else { colors.muted },
         text_rect.width(),
     );
@@ -3058,7 +3097,11 @@ fn paint_nav(
             Align2::RIGHT_CENTER,
             count,
             FontId::monospace(10.5),
-            colors.subtle,
+            if selected {
+                colors.muted
+            } else {
+                colors.subtle
+            },
         );
     }
 }
@@ -3159,18 +3202,18 @@ fn avatar(ui: &mut egui::Ui, name: &str, size: f32) {
         };
         let color = colors.categories[index];
         ui.painter()
-            .circle_filled(rect.center(), size / 2.0, mix(colors.card, color, 0.22));
+            .circle_filled(rect.center(), size / 2.0, mix(colors.card, color, 0.2));
         ui.painter().circle_stroke(
             rect.center(),
-            size / 2.0,
-            Stroke::new(0.7_f32, mix(colors.card, color, 0.4)),
+            size / 2.0 - 0.35,
+            Stroke::new(0.7_f32, mix(colors.card, color, 0.45)),
         );
         ui.painter().text(
-            rect.center(),
+            rect.center() + Vec2::new(0.0, 0.5),
             Align2::CENTER_CENTER,
             name.chars().next().unwrap().to_uppercase(),
-            FontId::monospace(size * 0.48),
-            mix(color, colors.text, 0.25),
+            design::semibold(size * 0.48),
+            mix(color, colors.text, 0.3),
         );
     }
     response.on_hover_text(tackle::model::assignee_label(name));
@@ -3182,15 +3225,15 @@ fn personal_avatar(ui: &mut egui::Ui, username: &str) {
         ui.painter(),
         r,
         14.0,
-        Color32::from_rgb(71, 85, 105),
-        Color32::from_rgb(51, 65, 85),
+        mix(colors.card, colors.accent, 0.42),
+        mix(colors.card, colors.primary, 0.3),
     );
     ui.painter().text(
-        r.center(),
+        r.center() + Vec2::new(0.0, 0.5),
         Align2::CENTER_CENTER,
         username.chars().next().unwrap_or('Y').to_uppercase(),
-        FontId::proportional(12.0),
-        Color32::from_rgb(241, 245, 249),
+        design::semibold(12.0),
+        colors.text,
     );
     let c = r.right_bottom() - Vec2::splat(3.0);
     ui.painter().circle_filled(c, 4.8, colors.sidebar);
@@ -3216,27 +3259,29 @@ fn draw_status(p: &egui::Painter, r: egui::Rect, status: Status) {
     let color = status_color(status, colors);
     let stroke = Stroke::new(1.3_f32 * scale, color);
     if status == Status::Backlog {
-        for n in 0..8 {
-            let points = (0..=4)
-                .map(|step| {
-                    let a = (n as f32 + (step as f32 / 4.0) * 0.65) * std::f32::consts::TAU / 8.0;
-                    c + Vec2::new(a.cos(), a.sin()) * radius
-                })
-                .collect();
-            p.add(egui::Shape::line(points, stroke));
+        // Backlog is a ring of beads: present, but not yet started.
+        for n in 0..10 {
+            let a = n as f32 * std::f32::consts::TAU / 10.0;
+            p.circle_filled(
+                c + Vec2::new(a.cos(), a.sin()) * radius,
+                0.85 * scale,
+                color,
+            );
         }
     } else {
-        p.circle_stroke(c, radius, stroke);
         if status == Status::Done {
+            // Done is solid: the ring closes into a disc with an ink check.
+            p.circle_filled(c, radius + 0.65 * scale, color);
             p.add(egui::Shape::line(
                 vec![
-                    c + Vec2::new(-2.6, 0.0) * scale,
-                    c + Vec2::new(-0.6, 2.0) * scale,
-                    c + Vec2::new(3.0, -2.0) * scale,
+                    c + Vec2::new(-2.5, 0.1) * scale,
+                    c + Vec2::new(-0.7, 1.9) * scale,
+                    c + Vec2::new(2.7, -1.7) * scale,
                 ],
-                stroke,
+                Stroke::new(1.5_f32 * scale, colors.on_accent),
             ));
         } else {
+            p.circle_stroke(c, radius, stroke);
             let end = if status == Status::InProgress {
                 std::f32::consts::FRAC_PI_2
             } else {
@@ -3285,7 +3330,7 @@ fn badge(ui: &mut egui::Ui, text: &str) {
         text,
         FontId::proportional(11.0),
         mix(color, colors.text, 0.2),
-        mix(colors.card, color, 0.10),
+        mix(colors.card, color, 0.11),
         true,
     );
 }
@@ -3302,11 +3347,16 @@ fn issue_date(issue: &Issue) -> String {
             },
         )
 }
-fn issue_card(ui: &mut egui::Ui, issue: &Issue, key: &str, width: f32) -> egui::Response {
+fn issue_card(
+    ui: &mut egui::Ui,
+    issue: &Issue,
+    project: Option<&tackle::model::Project>,
+    width: f32,
+) -> egui::Response {
     issue_card_with_id(
         ui,
         issue,
-        key,
+        project,
         width,
         Id::new(("issue_click", issue.id)),
         None,
@@ -3315,12 +3365,16 @@ fn issue_card(ui: &mut egui::Ui, issue: &Issue, key: &str, width: f32) -> egui::
 fn issue_card_with_id(
     ui: &mut egui::Ui,
     issue: &Issue,
-    key: &str,
+    project: Option<&tackle::model::Project>,
     width: f32,
     id: Id,
     lifted: Option<f32>,
 ) -> egui::Response {
     let colors = crate::theme::palette(ui.ctx());
+    let key = project.map_or("", |project| project.key.as_str());
+    let project_color = project.map_or(colors.subtle, |project| {
+        colors.categories[project.color % colors.categories.len()]
+    });
     let dragging = egui::DragAndDrop::payload::<u64>(ui.ctx());
     let is_source = dragging.as_deref() == Some(&issue.id);
     let hovered = dragging.is_none()
@@ -3336,15 +3390,24 @@ fn issue_card_with_id(
             if is_source {
                 colors.accent
             } else {
-                let border = mix(colors.border, colors.text, 0.035 + hover * 0.065);
+                let border = mix(
+                    mix(colors.border, colors.text, 0.03),
+                    colors.hover_border,
+                    hover * 0.8,
+                );
                 lifted.map_or(border, |lift| mix(border, colors.accent, lift))
             },
         ))
-        .corner_radius(11)
-        .inner_margin(14)
+        .corner_radius(10)
+        .inner_margin(Margin {
+            left: 14,
+            right: 14,
+            top: 12,
+            bottom: 12,
+        })
         .shadow(egui::epaint::Shadow {
-            offset: [0, (4.0 + 10.0 * hover).round() as i8],
-            blur: (12.0 + 16.0 * hover).round() as u8,
+            offset: [0, (3.0 + 9.0 * hover).round() as i8],
+            blur: (10.0 + 16.0 * hover).round() as u8,
             spread: 0,
             color: Color32::from_black_alpha(
                 (f32::from(colors.card_shadow[0])
@@ -3357,13 +3420,7 @@ fn issue_card_with_id(
             ui.spacing_mut().item_spacing = Vec2::new(6.0, 0.0);
             ui.spacing_mut().interact_size.y = 14.0;
             ui.horizontal(|ui| {
-                status_dot(ui, issue.status);
-                ui.label(
-                    RichText::new(format!("{key}-{}", issue.number))
-                        .monospace()
-                        .size(11.0)
-                        .color(colors.muted),
-                );
+                design::id_tag(ui, &format!("{key}-{}", issue.number), project_color, 10.5);
                 if issue.starred {
                     let (r, _) = ui.allocate_exact_size(Vec2::splat(12.0), egui::Sense::hover());
                     design::star(ui.painter(), r, colors.categories[2], true);
@@ -3372,43 +3429,44 @@ fn issue_card_with_id(
                     design::priority(ui, issue.priority);
                 });
             });
-            ui.add_space(16.0);
+            ui.add_space(11.0);
             ui.add(
                 egui::Label::new(
                     RichText::new(&issue.title)
-                        .font(design::medium(13.0))
+                        .font(design::medium(13.5))
                         .color(colors.text),
                 )
                 .wrap(),
             );
-            ui.add_space(7.0);
             if !issue.subtasks.is_empty() {
+                ui.add_space(8.0);
                 let done = issue.subtasks.iter().filter(|s| s.done).count();
-                Frame::new()
-                    .fill(mix(colors.card, colors.text, 0.03))
-                    .stroke(Stroke::new(0.5_f32, colors.border))
-                    .corner_radius(4)
-                    .inner_margin(Margin::symmetric(8, 3))
-                    .show(ui, |ui| {
-                        ui.horizontal(|ui| {
-                            design::check(ui, colors.accent, 12.0);
-                            ui.label(
-                                RichText::new(format!("{done}/{} subtasks", issue.subtasks.len()))
-                                    .monospace()
-                                    .size(10.5)
-                                    .color(colors.muted),
-                            );
-                            let (r, _) =
-                                ui.allocate_exact_size(Vec2::new(32.0, 4.0), egui::Sense::hover());
-                            ui.painter()
-                                .rect_filled(r, 2, mix(colors.card, colors.text, 0.08));
-                            let mut f = r;
-                            f.max.x =
-                                f.min.x + r.width() * done as f32 / issue.subtasks.len() as f32;
-                            ui.painter().rect_filled(f, 2, colors.accent);
-                        });
-                    });
+                ui.horizontal(|ui| {
+                    design::check(
+                        ui,
+                        if done == issue.subtasks.len() {
+                            colors.categories[1]
+                        } else {
+                            colors.muted
+                        },
+                        12.0,
+                    );
+                    ui.label(
+                        RichText::new(format!("{done}/{} subtasks", issue.subtasks.len()))
+                            .monospace()
+                            .size(10.5)
+                            .color(colors.muted),
+                    );
+                    ui.add_space(2.0);
+                    let (r, _) = ui.allocate_exact_size(Vec2::new(36.0, 3.0), egui::Sense::hover());
+                    ui.painter()
+                        .rect_filled(r, 2, mix(colors.card, colors.text, 0.08));
+                    let mut f = r;
+                    f.max.x = f.min.x + r.width() * done as f32 / issue.subtasks.len() as f32;
+                    ui.painter().rect_filled(f, 2, colors.accent);
+                });
             } else if !issue.description.is_empty() {
+                ui.add_space(5.0);
                 ui.add(
                     egui::Label::new(
                         RichText::new(issue.description.lines().next().unwrap_or(""))
@@ -3418,30 +3476,34 @@ fn issue_card_with_id(
                     .truncate(),
                 );
             }
-            ui.add_space(11.0);
-            ui.separator();
-            ui.add_space(5.0);
+            ui.add_space(14.0);
             ui.horizontal(|ui| {
                 if !issue.label.is_empty() {
                     badge(ui, &issue.label);
                 }
-                if issue.estimate > 0 {
-                    design::mono_pill(ui, &format!("{} pts", issue.estimate), colors.subtle);
+                // Narrow cards drop the estimate before it can collide with the assignee.
+                let estimate = format!("{} pts", issue.estimate);
+                let estimate_width = ui
+                    .painter()
+                    .layout_no_wrap(estimate.clone(), FontId::monospace(10.5), colors.subtle)
+                    .size()
+                    .x;
+                if issue.estimate > 0 && ui.available_width() > estimate_width + 36.0 {
+                    ui.add_space(2.0);
+                    ui.label(
+                        RichText::new(estimate)
+                            .monospace()
+                            .size(10.5)
+                            .color(colors.subtle),
+                    );
                 }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     avatar(ui, &issue.assignee, 20.0);
                 });
             });
         });
-    // The top hairline catches the light, matching the prototype's inset card edge.
     let r = inner.response.rect;
-    ui.painter().line_segment(
-        [
-            r.left_top() + Vec2::new(11.0, 1.0),
-            r.right_top() + Vec2::new(-11.0, 1.0),
-        ],
-        Stroke::new(0.5_f32, mix(colors.border, colors.text, 0.06)),
-    );
+    design::top_light(ui.painter(), r, 10.0, colors);
     let response = ui.interact(r, id, egui::Sense::click_and_drag());
     keyboard::focus(ui, &response);
     response

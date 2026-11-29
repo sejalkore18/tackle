@@ -163,12 +163,7 @@ impl ProjectEditor<'_> {
                         ui.add_space(4.0);
                         color_picker(ui, self.color);
                         ui.add_space(18.0);
-                        ui.label(
-                            RichText::new("PROJECT PREVIEW")
-                                .monospace()
-                                .size(9.0)
-                                .color(colors.muted),
-                        );
+                        heading(ui, "Preview");
                         ui.add_space(4.0);
                         let color = colors.categories[*self.color % colors.categories.len()];
                         let key = if self.key.trim().is_empty() {
@@ -219,25 +214,11 @@ impl ProjectEditor<'_> {
                                 ui.add_space(8.0);
                                 ui.separator();
                                 ui.add_space(5.0);
-                                ui.label(
-                                    RichText::new("ISSUE IDS")
-                                        .monospace()
-                                        .size(8.0)
-                                        .color(colors.muted),
-                                );
+                                ui.label(RichText::new("Issue IDs").size(10.5).color(colors.muted));
+                                ui.add_space(4.0);
                                 ui.horizontal(|ui| {
-                                    pill(
-                                        ui,
-                                        &format!("{key}-1"),
-                                        colors.muted,
-                                        mix(colors.bg, colors.text, 0.025),
-                                    );
-                                    pill(
-                                        ui,
-                                        &format!("{key}-2"),
-                                        colors.muted,
-                                        mix(colors.bg, colors.text, 0.025),
-                                    );
+                                    design::id_tag(ui, &format!("{key}-1"), color, 10.0);
+                                    design::id_tag(ui, &format!("{key}-2"), color, 10.0);
                                 });
                             });
                     });

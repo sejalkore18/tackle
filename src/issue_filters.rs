@@ -341,11 +341,11 @@ fn divider(ui: &mut egui::Ui) {
 fn section(ui: &mut egui::Ui, label: &str) {
     let colors = crate::theme::palette(ui.ctx());
     ui.horizontal(|ui| {
-        ui.label(RichText::new(label).monospace().size(10.0).color(colors.subtle));
-        let hint = match label { "WORKFLOW" => Some("Match any selected option"), "DATES" => Some("Local timezone"), _ => None };
+        design::section_label(ui, label);
+        let hint = match label { "Workflow" => Some("Match any selected option"), "Dates" => Some("Local timezone"), _ => None };
         if let Some(hint) = hint {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                ui.label(RichText::new(hint).size(10.0).color(colors.subtle)).on_hover_text(if label == "DATES" {
+                ui.label(RichText::new(hint).size(10.0).color(colors.subtle)).on_hover_text(if label == "Dates" {
                     "Weeks begin Monday. Dated windows exclude unknown dates. Date ranges include both endpoints."
                 } else { "Select multiple statuses or priorities to match any of them. All other conditions must match." });
             });
@@ -363,7 +363,7 @@ fn fields(
 ) {
     let colors = crate::theme::palette(ui.ctx());
     ui.spacing_mut().item_spacing = Vec2::new(6.0, 4.0);
-    section(ui, "WORKFLOW");
+    section(ui, "Workflow");
     if !column {
         caption(ui, "Status", !filter.statuses.is_empty());
         ui.horizontal_wrapped(|ui| {
@@ -386,13 +386,13 @@ fn fields(
         }
     });
     ui.add_space(14.0);
-    section(ui, "DATES");
+    section(ui, "Dates");
     ui.columns(2, |columns| {
         date_picker(&mut columns[0], "Created", &mut filter.created);
         date_picker(&mut columns[1], "Completed", &mut filter.completed);
     });
     ui.add_space(14.0);
-    section(ui, "PEOPLE & ORGANIZATION");
+    section(ui, "People & organization");
     let projects: Vec<_> = options
         .workspace
         .projects
@@ -449,7 +449,7 @@ fn fields(
         });
     });
     ui.add_space(14.0);
-    section(ui, "DETAILS");
+    section(ui, "Details");
     ui.columns(2, |columns| {
         bool_picker(
             &mut columns[0],

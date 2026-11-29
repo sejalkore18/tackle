@@ -28,6 +28,9 @@ pub enum Icon {
     Filter,
     Reload,
     Alert,
+    Lock,
+    Eye,
+    EyeOff,
 }
 
 pub fn mix(a: Color32, b: Color32, weight: f32) -> Color32 {
@@ -59,7 +62,38 @@ pub fn draw(p: &egui::Painter, rect: Rect, icon: Icon, color: Color32) {
             egui::StrokeKind::Middle,
         );
     };
+    let eye = || {
+        for flip in [-1.0, 1.0] {
+            let points = (0..=16)
+                .map(|n| {
+                    let x = -6.5 + 13.0 * n as f32 / 16.0;
+                    let y = flip * 4.2 * (1.0 - (x / 6.5).powi(2)).sqrt();
+                    point(x, y)
+                })
+                .collect();
+            p.add(egui::Shape::line(points, stroke));
+        }
+        p.circle_stroke(c, 1.9 * s, stroke);
+    };
     match icon {
+        Icon::Lock => {
+            box_at(-5.0, -1.0, 10.0, 7.0);
+            let points = (0..=12)
+                .map(|n| {
+                    let a = std::f32::consts::PI + n as f32 / 12.0 * std::f32::consts::PI;
+                    point(a.cos() * 3.2, -1.0 + a.sin() * 3.6 - 0.4)
+                })
+                .collect();
+            p.add(egui::Shape::line(points, stroke));
+            line([-3.2, -1.4], [-3.2, -1.0]);
+            line([3.2, -1.4], [3.2, -1.0]);
+            p.circle_filled(point(0.0, 2.5), 0.9 * s, color);
+        }
+        Icon::Eye => eye(),
+        Icon::EyeOff => {
+            eye();
+            line([-5.5, 5.5], [5.5, -5.5]);
+        }
         Icon::Alert => {
             p.circle_stroke(c, 6.0 * s, stroke);
             line([0.0, -3.0], [0.0, 0.5]);
@@ -291,7 +325,7 @@ fn paint_icon_button(
     let colors = crate::theme::palette(ui.ctx());
     let rect = response.rect;
     if response.hovered() {
-        ui.painter().rect_filled(rect, 5, colors.card);
+        ui.painter().rect_filled(rect, 6, colors.hover);
     }
     draw(
         ui.painter(),
@@ -317,6 +351,16 @@ pub fn medium(size: f32) -> FontId {
     FontId::new(size, egui::FontFamily::Name("medium".into()))
 }
 
+/// A quiet sentence-case heading for a group of controls or content.
+pub fn section_label(ui: &mut egui::Ui, text: &str) -> egui::Response {
+    let colors = crate::theme::palette(ui.ctx());
+    ui.label(
+        egui::RichText::new(text)
+            .font(semibold(11.5))
+            .color(colors.muted),
+    )
+}
+
 pub fn hairline(p: &egui::Painter, a: egui::Pos2, b: egui::Pos2) {
     let colors = crate::theme::palette(p.ctx());
     p.line_segment([a, b], Stroke::new(1.0_f32, colors.border));
@@ -325,12 +369,12 @@ pub fn hairline(p: &egui::Painter, a: egui::Pos2, b: egui::Pos2) {
 pub fn dropdown_frame(colors: crate::theme::Palette) -> egui::Frame {
     egui::Frame::new()
         .fill(colors.card)
-        .stroke(Stroke::new(1.0_f32, colors.border))
-        .corner_radius(8)
+        .stroke(Stroke::new(1.0_f32, mix(colors.border, colors.text, 0.05)))
+        .corner_radius(10)
         .inner_margin(6)
         .shadow(egui::epaint::Shadow {
-            offset: [0, 6],
-            blur: 16,
+            offset: [0, 10],
+            blur: 28,
             spread: 0,
             color: Color32::from_black_alpha(colors.popup_shadow),
         })
@@ -342,10 +386,17 @@ pub fn dropdown_style(style: &mut egui::Style, colors: crate::theme::Palette) {
     style.visuals.selection.bg_fill = mix(colors.card, colors.accent, 0.18);
     style.visuals.selection.stroke = Stroke::new(1.0_f32, colors.text);
     for state in [
+        &mut style.visuals.widgets.inactive,
         &mut style.visuals.widgets.hovered,
         &mut style.visuals.widgets.active,
     ] {
-        state.bg_fill = mix(colors.card, colors.text, 0.08);
+        state.corner_radius = egui::CornerRadius::same(6);
+    }
+    for state in [
+        &mut style.visuals.widgets.hovered,
+        &mut style.visuals.widgets.active,
+    ] {
+        state.bg_fill = mix(colors.card, colors.text, 0.07);
         state.weak_bg_fill = state.bg_fill;
         state.bg_stroke = Stroke::NONE;
         state.fg_stroke.color = colors.text;
@@ -365,23 +416,47 @@ pub fn dropdown_heading(ui: &mut egui::Ui, text: &str) {
     let colors = crate::theme::palette(ui.ctx());
     ui.label(
         egui::RichText::new(text)
-            .monospace()
-            .size(10.0)
+            .font(semibold(10.5))
             .color(colors.subtle),
     );
 }
 
 pub fn gradient(p: &egui::Painter, rect: Rect, radius: f32, top: Color32, bottom: Color32) {
-    let radius = radius.min(rect.height() / 2.0).min(rect.width() / 2.0);
-    let mut mesh = egui::Mesh::default();
-    let color_at = |y: f32| {
+    gradient_by(p, rect, radius, |pos| {
         mix(
             top,
             bottom,
-            ((y - rect.top()) / rect.height()).clamp(0.0, 1.0),
+            ((pos.y - rect.top()) / rect.height()).clamp(0.0, 1.0),
         )
-    };
-    mesh.colored_vertex(rect.center(), color_at(rect.center().y));
+    });
+}
+
+/// Fills a rounded rectangle with a horizontal gradient from `left` to `right`.
+pub fn horizontal_gradient(
+    p: &egui::Painter,
+    rect: Rect,
+    radius: f32,
+    left: Color32,
+    right: Color32,
+) {
+    gradient_by(p, rect, radius, |pos| {
+        mix(
+            left,
+            right,
+            ((pos.x - rect.left()) / rect.width()).clamp(0.0, 1.0),
+        )
+    });
+}
+
+fn gradient_by(
+    p: &egui::Painter,
+    rect: Rect,
+    radius: f32,
+    color_at: impl Fn(egui::Pos2) -> Color32,
+) {
+    let radius = radius.min(rect.height() / 2.0).min(rect.width() / 2.0);
+    let mut mesh = egui::Mesh::default();
+    mesh.colored_vertex(rect.center(), color_at(rect.center()));
     for (center, start) in [
         (rect.left_top() + Vec2::splat(radius), std::f32::consts::PI),
         (
@@ -397,7 +472,7 @@ pub fn gradient(p: &egui::Painter, rect: Rect, radius: f32, top: Color32, bottom
         for step in 0..=8 {
             let a = start + step as f32 / 8.0 * std::f32::consts::FRAC_PI_2;
             let pos = center + Vec2::new(a.cos(), a.sin()) * radius;
-            mesh.colored_vertex(pos, color_at(pos.y));
+            mesh.colored_vertex(pos, color_at(pos));
         }
     }
     let len = mesh.vertices.len() as u32 - 1;
@@ -409,16 +484,9 @@ pub fn gradient(p: &egui::Painter, rect: Rect, radius: f32, top: Color32, bottom
 
 pub fn color_dot(ui: &mut egui::Ui, color: Color32, size: f32) {
     let (r, _) = ui.allocate_exact_size(Vec2::splat(size + 2.0), egui::Sense::hover());
-    for n in (1..=4).rev() {
-        ui.painter().circle_filled(
-            r.center(),
-            size / 2.0 + n as f32,
-            color.gamma_multiply(0.025),
-        );
-    }
     ui.painter().rect_filled(
         Rect::from_center_size(r.center(), Vec2::splat(size)),
-        (size * 0.3) as u8,
+        (size * 0.32) as u8,
         color,
     );
 }
@@ -460,13 +528,16 @@ fn paint_command(ui: &egui::Ui, position: egui::Pos2, height: f32, color: Color3
 
 pub fn mono_pill(ui: &mut egui::Ui, text: &str, color: Color32) {
     let colors = crate::theme::palette(ui.ctx());
-    let rect = chip(
-        ui,
-        &shortcut_label(text),
-        FontId::monospace(10.5),
+    let galley = ui
+        .painter()
+        .layout_no_wrap(shortcut_label(text), FontId::monospace(10.5), color);
+    let (rect, _) =
+        ui.allocate_exact_size(galley.size() + Vec2::new(12.0, 7.0), egui::Sense::hover());
+    keycap(ui.painter(), rect, colors);
+    ui.painter().galley(
+        rect.center() - galley.size() / 2.0 - Vec2::new(0.0, 0.5),
+        galley,
         color,
-        super::mix(colors.bg, colors.text, 0.04),
-        false,
     );
     if text.starts_with('⌘') {
         paint_command(
@@ -497,16 +568,18 @@ pub fn chip(
 ) -> Rect {
     let colors = crate::theme::palette(ui.ctx());
     let galley = ui.painter().layout_no_wrap(text.into(), font, color);
-    let size = galley.size() + Vec2::new(if dot { 26.0 } else { 12.0 }, 7.0);
+    let size = galley.size() + Vec2::new(if dot { 24.0 } else { 14.0 }, 7.0);
     let (r, _) = ui.allocate_exact_size(size, egui::Sense::hover());
-    ui.painter().rect_filled(r, 5, background);
+    // Chips are fully rounded so they read as tokens, distinct from square controls.
+    let radius = (r.height() / 2.0).round() as u8;
+    ui.painter().rect_filled(r, radius, background);
     ui.painter().rect_stroke(
         r,
-        5,
+        radius,
         Stroke::new(
             0.6_f32,
             if dot {
-                super::mix(background, color, 0.24)
+                super::mix(background, color, 0.18)
             } else {
                 colors.border
             },
@@ -514,15 +587,11 @@ pub fn chip(
         egui::StrokeKind::Inside,
     );
     if dot {
-        let c = r.left_center() + Vec2::new(11.0, 0.0);
-        for n in (1..=3).rev() {
-            ui.painter()
-                .circle_filled(c, 3.0 + n as f32 * 1.2, color.gamma_multiply(0.04));
-        }
-        ui.painter().circle_filled(c, 3.0, color);
+        ui.painter()
+            .circle_filled(r.left_center() + Vec2::new(10.0, 0.0), 2.75, color);
     }
     ui.painter().galley(
-        r.left_center() + Vec2::new(if dot { 20.0 } else { 6.0 }, -galley.size().y / 2.0),
+        r.left_center() + Vec2::new(if dot { 17.0 } else { 7.0 }, -galley.size().y / 2.0),
         galley,
         color,
     );
@@ -543,21 +612,22 @@ pub fn tab(ui: &mut egui::Ui, glyph: Icon, text: &str, selected: bool) -> bool {
     if selected || response.hovered() {
         ui.painter().rect_filled(
             rect,
-            6,
+            7,
             if selected {
-                super::mix(colors.card, colors.text, 0.015)
+                super::mix(colors.card, colors.text, 0.035)
             } else {
-                colors.card
+                super::mix(colors.bg, colors.text, 0.035)
             },
         );
     }
     if selected {
         ui.painter().rect_stroke(
             rect,
-            6,
-            Stroke::new(1.0_f32, super::mix(colors.border, colors.text, 0.06)),
+            7,
+            Stroke::new(1.0_f32, super::mix(colors.border, colors.text, 0.08)),
             egui::StrokeKind::Inside,
         );
+        top_light(ui.painter(), rect, 7.0, colors);
     }
     draw(
         ui.painter(),
@@ -605,7 +675,7 @@ pub fn draw_priority(painter: &egui::Painter, rect: Rect, priority: super::Prior
             if bar < active {
                 super::priority_color(priority, colors)
             } else {
-                colors.border
+                super::mix(colors.border, colors.text, 0.05)
             },
         );
     }
@@ -654,7 +724,7 @@ pub fn action_button(
     let (r, response) = ui.allocate_exact_size(Vec2::new(width, 32.0), egui::Sense::click());
     ui.painter().rect_filled(
         r,
-        6,
+        8,
         super::mix(
             colors.sidebar,
             colors.text,
@@ -663,10 +733,11 @@ pub fn action_button(
     );
     ui.painter().rect_stroke(
         r,
-        6,
+        8,
         Stroke::new(1.0_f32, colors.border),
         egui::StrokeKind::Inside,
     );
+    top_light(ui.painter(), r, 8.0, colors);
     draw(
         ui.painter(),
         Rect::from_center_size(
@@ -699,17 +770,10 @@ pub fn action_button(
             .painter()
             .layout_no_wrap(shortcut_label(shortcut), font, colors.muted);
         let key = Rect::from_center_size(
-            r.right_center() - Vec2::new(11.0 + (galley.size().x + 12.0) / 2.0, 0.0),
+            r.right_center() - Vec2::new(9.0 + (galley.size().x + 12.0) / 2.0, 0.0),
             galley.size() + Vec2::new(12.0, 6.0),
         );
-        ui.painter()
-            .rect_filled(key, 5, super::mix(colors.card, colors.text, 0.04));
-        ui.painter().rect_stroke(
-            key,
-            5,
-            Stroke::new(0.7_f32, super::mix(colors.border, colors.text, 0.06)),
-            egui::StrokeKind::Inside,
-        );
+        keycap(ui.painter(), key, colors);
         if shortcut.starts_with('⌘') {
             paint_command(
                 ui,
@@ -718,8 +782,11 @@ pub fn action_button(
                 colors.muted,
             );
         }
-        ui.painter()
-            .galley(key.center() - galley.size() / 2.0, galley, colors.muted);
+        ui.painter().galley(
+            key.center() - galley.size() / 2.0 - Vec2::new(0.0, 0.5),
+            galley,
+            colors.muted,
+        );
     }
     super::keyboard::focus(ui, &response);
     response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, text));
@@ -737,24 +804,29 @@ pub fn filter_tab(ui: &mut egui::Ui, text: &str, dot: Option<Color32>, selected:
         egui::Sense::click(),
     );
     if selected || response.hovered() {
+        let radius = (r.height() / 2.0).round() as u8;
         ui.painter().rect_filled(
             r,
-            6,
-            super::mix(colors.bg, colors.text, if selected { 0.09 } else { 0.04 }),
+            radius,
+            super::mix(colors.bg, colors.text, if selected { 0.08 } else { 0.035 }),
         );
+        if selected {
+            ui.painter().rect_stroke(
+                r,
+                radius,
+                Stroke::new(0.7_f32, super::mix(colors.border, colors.text, 0.1)),
+                egui::StrokeKind::Inside,
+            );
+        }
     }
     if let Some(dot) = dot {
-        let c = r.left_center() + Vec2::new(6.0, 0.0);
-        for n in (1..=3).rev() {
-            ui.painter()
-                .circle_filled(c, 3.0 + n as f32, dot.gamma_multiply(0.045));
-        }
-        ui.painter().circle_filled(c, 3.0, dot);
+        ui.painter()
+            .circle_filled(r.left_center() + Vec2::new(8.0, 0.0), 2.75, dot);
     }
     ui.painter().galley(
         r.left_center()
             + Vec2::new(
-                if dot.is_some() { 17.0 } else { 9.0 },
+                if dot.is_some() { 16.0 } else { 9.0 },
                 -galley.size().y / 2.0,
             ),
         galley,
@@ -765,14 +837,113 @@ pub fn filter_tab(ui: &mut egui::Ui, text: &str, dot: Option<Color32>, selected:
         .on_hover_cursor(egui::CursorIcon::PointingHand)
         .clicked()
 }
-pub fn radial_glow(
+/// A one-point highlight along a raised surface's top edge, as if lit from above.
+pub fn top_light(p: &egui::Painter, rect: Rect, radius: f32, colors: crate::theme::Palette) {
+    p.line_segment(
+        [
+            rect.left_top() + Vec2::new(radius, 0.5),
+            rect.right_top() + Vec2::new(-radius, 0.5),
+        ],
+        Stroke::new(1.0_f32, mix(colors.border, colors.text, 0.12)),
+    );
+}
+
+/// A small keycap for shortcut hints: a raised face with a darker lower lip.
+pub fn keycap(p: &egui::Painter, rect: Rect, colors: crate::theme::Palette) {
+    p.rect_filled(rect, 4, mix(colors.recessed, colors.border, 0.9));
+    p.rect_filled(
+        Rect::from_min_max(rect.min, rect.max - Vec2::new(0.0, 1.5)),
+        4,
+        mix(colors.card, colors.text, 0.05),
+    );
+    p.rect_stroke(
+        rect,
+        4,
+        Stroke::new(0.7_f32, mix(colors.border, colors.text, 0.07)),
+        egui::StrokeKind::Inside,
+    );
+}
+
+/// Tackle's identifier tag: a clipped-corner label with a punched hole in the
+/// project's color, so mixed-project lists stay legible at a glance.
+pub fn id_tag(ui: &mut egui::Ui, text: &str, hole: Color32, size: f32) -> Rect {
+    let (width, height) = id_tag_size(ui.painter(), text, size);
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(width, height), egui::Sense::hover());
+    id_tag_at(ui.painter(), rect.left_center(), text, hole, size)
+}
+
+fn id_tag_size(p: &egui::Painter, text: &str, size: f32) -> (f32, f32) {
+    let galley = p.layout_no_wrap(text.into(), FontId::monospace(size), Color32::WHITE);
+    let height = (galley.size().y + 5.0).round();
+    (galley.size().x + (height * 0.42).round() + 14.0, height)
+}
+
+/// Paints an identifier tag whose left point sits at `anchor`.
+pub fn id_tag_at(
+    p: &egui::Painter,
+    anchor: egui::Pos2,
+    text: &str,
+    hole: Color32,
+    size: f32,
+) -> Rect {
+    let colors = crate::theme::palette(p.ctx());
+    let (width, height) = id_tag_size(p, text, size);
+    let rect = Rect::from_min_size(
+        anchor - Vec2::new(0.0, height / 2.0),
+        Vec2::new(width, height),
+    );
+    let notch = (height * 0.42).round();
+    paint_id_tag(p, rect, notch, hole, colors);
+    let galley = p.layout_no_wrap(text.into(), FontId::monospace(size), colors.muted);
+    p.galley(
+        egui::pos2(
+            rect.left() + notch + 8.5,
+            rect.center().y - galley.size().y / 2.0,
+        ),
+        galley,
+        colors.muted,
+    );
+    rect
+}
+
+/// Paints only the tag silhouette, for callers that lay out their own contents.
+pub fn tag_outline(p: &egui::Painter, rect: Rect, hole: Color32) -> f32 {
+    let colors = crate::theme::palette(p.ctx());
+    let notch = (rect.height() * 0.42).round();
+    paint_id_tag(p, rect, notch, hole, colors);
+    notch + 6.0
+}
+
+fn paint_id_tag(
     p: &egui::Painter,
     rect: Rect,
-    center: egui::Pos2,
-    radius: Vec2,
-    color: Color32,
-    alpha: u8,
+    notch: f32,
+    hole: Color32,
+    colors: crate::theme::Palette,
 ) {
+    let r = 3.0;
+    // A pointed luggage-tag silhouette; the hole is punched near the point.
+    let outline = vec![
+        egui::pos2(rect.left(), rect.center().y),
+        egui::pos2(rect.left() + notch, rect.top()),
+        egui::pos2(rect.right() - r, rect.top()),
+        egui::pos2(rect.right(), rect.top() + r),
+        egui::pos2(rect.right(), rect.bottom() - r),
+        egui::pos2(rect.right() - r, rect.bottom()),
+        egui::pos2(rect.left() + notch, rect.bottom()),
+    ];
+    p.add(egui::Shape::convex_polygon(
+        outline,
+        mix(colors.card, colors.text, 0.035),
+        Stroke::new(0.8_f32, mix(colors.border, colors.text, 0.12)),
+    ));
+    let hole_center = egui::pos2(rect.left() + notch + 1.5, rect.center().y);
+    p.circle_filled(hole_center, 2.4, mix(colors.recessed, hole, 0.25));
+    p.circle_stroke(hole_center, 2.4, Stroke::new(1.1_f32, hole));
+}
+
+/// A soft elliptical light that fades to transparent at its edge.
+pub fn radial_glow(p: &egui::Painter, center: egui::Pos2, radius: Vec2, color: Color32, alpha: u8) {
     let mut mesh = egui::Mesh::default();
     mesh.colored_vertex(
         center,
@@ -788,6 +959,5 @@ pub fn radial_glow(
     for n in 1..=48 {
         mesh.add_triangle(0, n, n + 1);
     }
-    p.with_clip_rect(rect.intersect(p.clip_rect()))
-        .add(egui::Shape::mesh(mesh));
+    p.add(egui::Shape::mesh(mesh));
 }

@@ -215,30 +215,25 @@ impl IssueEditor<'_> {
                 ui.label(RichText::new("/").size(12.0).color(colors.muted));
             }
             let key = reference.unwrap_or("New issue");
-            let badge_width = 16.0
+            let badge_width = 26.0
                 + key.chars().count() as f32 * 7.0
                 + if reference.is_some() { 22.0 } else { 0.0 };
             let (badge, _) =
-                ui.allocate_exact_size(Vec2::new(badge_width, 26.0), egui::Sense::hover());
-            ui.painter().rect(
+                ui.allocate_exact_size(Vec2::new(badge_width, 24.0), egui::Sense::hover());
+            let inset = design::tag_outline(
+                ui.painter(),
                 badge,
-                7,
-                colors.well,
-                Stroke::new(1.0_f32, colors.border),
-                egui::StrokeKind::Inside,
+                project.map_or(colors.subtle, |project| {
+                    colors.categories[project.color % colors.categories.len()]
+                }),
             );
             let mut content = ui.new_child(
                 egui::UiBuilder::new()
-                    .max_rect(badge.shrink2(Vec2::new(8.0, 0.0)))
+                    .max_rect(badge.with_min_x(badge.left() + inset + 3.0))
                     .layout(Layout::left_to_right(Align::Center)),
             );
             content.spacing_mut().item_spacing.x = 1.0;
-            content.label(
-                RichText::new(key)
-                    .monospace()
-                    .size(11.0)
-                    .color(colors.accent),
-            );
+            content.label(RichText::new(key).monospace().size(11.0).color(colors.text));
             if let Some(reference) = reference {
                 let copied = self.state.copied(CopyTarget::Reference);
                 let (button, _) =
@@ -285,17 +280,12 @@ impl IssueEditor<'_> {
                     actions.close = true;
                 }
                 let (hint, _) = ui.allocate_exact_size(Vec2::new(86.0, 21.0), egui::Sense::hover());
-                ui.painter().rect_stroke(
-                    hint,
-                    5,
-                    Stroke::new(1.0_f32, colors.border),
-                    egui::StrokeKind::Inside,
-                );
+                design::keycap(ui.painter(), hint, colors);
                 ui.painter().text(
-                    hint.center(),
+                    hint.center() - Vec2::new(0.0, 0.5),
                     egui::Align2::CENTER_CENTER,
                     "Esc to close",
-                    FontId::monospace(10.0),
+                    FontId::proportional(10.5),
                     colors.muted,
                 );
             });
@@ -332,7 +322,7 @@ impl IssueEditor<'_> {
                         row(ui, 32.0, 0.0, 0.0, |ui| {
                             ui.spacing_mut().item_spacing.x = 8.0;
                             icon(ui, Icon::List, colors.accent, 14.0);
-                            eyebrow(ui, "DESCRIPTION");
+                            eyebrow(ui, "Description");
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                 let (segment, _) = ui.allocate_exact_size(
                                     Vec2::new(122.0, 32.0),
@@ -440,7 +430,7 @@ impl IssueEditor<'_> {
                     Frame::new().inner_margin(20).show(ui, |ui| {
                         ui.set_width(width - 40.0);
                         ui.set_min_height(height - 40.0);
-                        eyebrow(ui, "PROPERTIES");
+                        eyebrow(ui, "Properties");
                         ui.add_space(16.0);
                         property(ui, "Project", |ui| {
                             let name = project.map_or("Project", |p| p.name.as_str());
@@ -575,12 +565,7 @@ impl IssueEditor<'_> {
                             rule(ui);
                             ui.add_space(12.0);
                             ui.horizontal(|ui| {
-                                ui.label(
-                                    RichText::new("Created")
-                                        .monospace()
-                                        .size(10.0)
-                                        .color(colors.muted),
-                                );
+                                ui.label(RichText::new("Created").size(11.5).color(colors.muted));
                                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                     let date = if self.draft.created_at.is_some() {
                                         issue_date(self.draft)
@@ -930,13 +915,7 @@ fn rule(ui: &mut egui::Ui) {
 }
 
 fn eyebrow(ui: &mut egui::Ui, title: &str) {
-    ui.label(
-        RichText::new(title)
-            .monospace()
-            .size(11.0)
-            .extra_letter_spacing(0.45)
-            .color(crate::theme::palette(ui.ctx()).muted),
-    );
+    design::section_label(ui, title);
 }
 
 fn growing_text(
@@ -1038,17 +1017,15 @@ fn markdown_editor(
                         icon(ui, Icon::Document, colors.accent, 14.0);
                         ui.label(
                             RichText::new("Markdown supported")
-                                .monospace()
-                                .size(11.0)
+                                .size(11.5)
                                 .color(colors.muted),
                         );
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             let (words, chars) = images.description_counts(source);
                             ui.label(
-                                RichText::new(format!("{words} words · {chars} chars"))
-                                    .monospace()
-                                    .size(11.0)
-                                    .color(colors.muted),
+                                RichText::new(format!("{words} words, {chars} characters"))
+                                    .size(11.5)
+                                    .color(colors.subtle),
                             );
                         });
                     });
@@ -1155,7 +1132,7 @@ fn property_picker(
             colors.muted,
         );
         keyboard::property_menu(ui, &response, 220.0, |ui| {
-            design::dropdown_heading(ui, &label.to_uppercase());
+            design::dropdown_heading(ui, label);
             menu(ui);
         });
         keyboard::focus(ui, &response);
@@ -1272,7 +1249,7 @@ fn label_field(ui: &mut egui::Ui, label: &mut String) {
         "Label suggestions",
     );
     keyboard::property_menu(ui, &suggestions, 200.0, |ui| {
-        design::dropdown_heading(ui, "LABEL");
+        design::dropdown_heading(ui, "Label");
         for value in ["Design", "Feature", "Improvement", "Bug", "Docs", ""] {
             if keyboard::menu_value(
                 ui,
@@ -1422,7 +1399,7 @@ fn subtask_section(ui: &mut egui::Ui, draft: &mut Issue) {
     let width = ui.available_width();
     row(ui, 20.0, 0.0, 0.0, |ui| {
         ui.spacing_mut().item_spacing.x = 8.0;
-        eyebrow(ui, "SUB-ISSUES");
+        eyebrow(ui, "Sub-issues");
         Frame::new()
             .fill(mix(colors.card, colors.accent, 0.10))
             .stroke(Stroke::new(
