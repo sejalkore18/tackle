@@ -619,12 +619,12 @@ impl IssueEditor<'_> {
                 ui.add_space(10.0);
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 10.0;
-                    let input = ui.add(
+                    let input = ui.add(crate::design::text_field(
                         egui::TextEdit::singleline(&mut self.state.delete_reference)
                             .id(Id::new("issue_delete_reference"))
                             .desired_width((ui.available_width() - 252.0).max(72.0))
                             .hint_text("Confirm issue reference"),
-                    );
+                    ));
                     if focus {
                         input.request_focus();
                     }
@@ -903,7 +903,7 @@ fn growing_text(
         job.wrap.max_width = width;
         ui.fonts_mut(|fonts| fonts.layout_job(job))
     };
-    let response = ui.add(
+    let response = ui.add(crate::design::text_field(
         egui::TextEdit::multiline(text)
             .id(id)
             .font(font.clone())
@@ -913,7 +913,7 @@ fn growing_text(
             .frame(false)
             .margin(Vec2::new(0.0, 2.0))
             .hint_text(RichText::new(hint).color(colors.subtle)),
-    );
+    ));
     if response.has_focus() {
         ui.painter().hline(
             response.rect.x_range(),
@@ -1123,7 +1123,7 @@ fn text_property(ui: &mut egui::Ui, field: TextProperty, value: &mut String) -> 
     let left = if tint.is_some() { 31 } else { 9 };
     let width = width.min(ui.available_width());
     let paint = ui.painter().add(egui::Shape::Noop);
-    let response = ui.add(
+    let response = ui.add(crate::design::text_field(
         egui::TextEdit::singleline(value)
             .id(Id::new(id))
             .font(if matches!(field, TextProperty::Estimate) {
@@ -1143,7 +1143,7 @@ fn text_property(ui: &mut egui::Ui, field: TextProperty, value: &mut String) -> 
             })
             .text_color(tint.map_or(colors.text, |tint| mix(tint, colors.text, 0.23)))
             .hint_text(RichText::new(hint).color(colors.muted)),
-    );
+    ));
     let rect = response.rect;
     let border = if response.has_focus() {
         colors.accent

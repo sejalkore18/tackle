@@ -490,11 +490,13 @@ fn confirm_delete(
         ui.label(RichText::new(format!("Type the {kind} name to confirm")).size(11.0));
         let response = ui.add_sized(
             [432.0, 38.0],
-            egui::TextEdit::singleline(typed)
-                .id(Id::new(format!("delete_{kind}_name")))
-                .font(FontId::proportional(12.0))
-                .hint_text(RichText::new(name).color(colors.muted))
-                .margin(Vec2::new(11.0, 10.0)),
+            crate::design::text_field(
+                egui::TextEdit::singleline(typed)
+                    .id(Id::new(format!("delete_{kind}_name")))
+                    .font(FontId::proportional(12.0))
+                    .hint_text(RichText::new(name).color(colors.muted))
+                    .margin(Vec2::new(11.0, 10.0)),
+            ),
         );
         if *focus {
             response.request_focus();

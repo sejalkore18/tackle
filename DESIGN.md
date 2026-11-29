@@ -731,6 +731,10 @@ animation for deterministic capture; card motion has dedicated sequence capture.
 - Custom painted controls use `keyboard::focus` for a 1-point violet inset outline
   and scroll newly focused controls into view. Keep the existing palette and
   geometry; do not depend on hover to communicate focus.
+- Add every `egui::TextEdit` through `design::text_field`. It hides egui's
+  full-row caret and paints a one-pixel-aligned, 1-point caret spanning one em
+  around the baseline (0.78 em above, 0.22 em below), clamped to its row, so
+  custom line heights never stretch it. It keeps egui's caret color and blink.
 - Keep focus visible and predictable. Opening an input dialog focuses the intended
   field; toolbar formatting returns focus to the description. Popups and overlays
   must not make Save/Cancel or close controls unreachable.

@@ -404,7 +404,7 @@ impl Editor {
                     job.wrap.max_width = width;
                     ui.fonts_mut(|fonts| fonts.layout_job(job))
                 };
-                let response = ui.add(
+                let response = ui.add(crate::design::text_field(
                     egui::TextEdit::multiline(source)
                         .lock_focus(false)
                         .id(Id::new("issue_description"))
@@ -418,7 +418,7 @@ impl Editor {
                         )
                         .frame(false)
                         .margin(Vec2::ZERO),
-                );
+                ));
                 if response.gained_focus() {
                     response.scroll_to_me(None);
                 }

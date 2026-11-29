@@ -1,4 +1,4 @@
-use eframe::egui::{self, Align2, Color32, FontId, Rect, Stroke, Vec2};
+use eframe::egui::{self, Align2, Color32, FontId, Rect, Stroke, Vec2, emath::GuiRounding};
 
 #[derive(Clone, Copy)]
 pub enum Icon {
@@ -458,6 +458,123 @@ pub fn dropdown_heading(ui: &mut egui::Ui, text: &str) {
             .font(semibold(10.5))
             .color(colors.subtle),
     );
+}
+
+/// Caret extent above and below the baseline, in ems. Together they span one em,
+/// which covers IBM Plex ascenders and descenders without the line gap.
+const CARET_ASCENT: f32 = 0.78;
+const CARET_DESCENT: f32 = 0.22;
+const CARET_WIDTH: f32 = 1.0;
+
+/// Adds a text field whose caret matches its glyphs.
+///
+/// egui 0.33 draws the caret across the full row height, including any custom
+/// `line_height`, extends it 1.5pt past both ends, and centres a 2pt stroke on
+/// the character boundary so it overlaps neighbouring glyphs. Tackle hides
+/// that caret and paints a one-em, one-pixel-aligned caret instead.
+pub fn text_field<'t>(edit: egui::TextEdit<'t>) -> impl egui::Widget + 't {
+    move |ui: &mut egui::Ui| {
+        let style = ui.visuals().text_cursor.clone();
+        ui.visuals_mut().text_cursor.stroke = Stroke::NONE;
+        ui.visuals_mut().text_cursor.blink = false;
+        let output = edit.show(ui);
+        ui.visuals_mut().text_cursor = style.clone();
+        paint_caret(ui, &output, &style);
+        output.response
+    }
+}
+
+fn paint_caret(
+    ui: &egui::Ui,
+    output: &egui::text_edit::TextEditOutput,
+    style: &egui::style::TextCursorStyle,
+) {
+    let response = &output.response;
+    // egui hides the caret for non-interactive fields, which only sense hover.
+    if !response.has_focus() || !response.sense.senses_click() {
+        return;
+    }
+    let Some(range) = output.cursor_range else {
+        return;
+    };
+    let now = ui.input(|input| input.time);
+    let key = response.id.with("tackle_caret");
+    // Read focus state before locking memory; `gained_focus` locks it too.
+    let interacted = response.changed() || response.gained_focus();
+    let idle = ui.data_mut(|data| {
+        let last = data.get_temp_mut_or_insert_with(key, || (range, now));
+        if last.0 != range || interacted {
+            *last = (range, now);
+        }
+        now - last.1
+    });
+    // Like egui, only show (and blink) the caret while the window has focus.
+    if !ui.input(|input| input.focused) {
+        return;
+    }
+    if style.blink {
+        let on = f64::from(style.on_duration);
+        let cycle = on + f64::from(style.off_duration);
+        let phase = idle % cycle;
+        let visible = phase < on;
+        ui.ctx()
+            .request_repaint_after_secs((if visible { on } else { cycle } - phase) as f32);
+        if !visible {
+            return;
+        }
+    }
+    let caret =
+        caret_rect(ui, &output.galley, range.primary).translate(output.galley_pos.to_vec2());
+    let painter = ui.painter().with_clip_rect(output.text_clip_rect);
+    let ppp = ui.pixels_per_point();
+    let width = (CARET_WIDTH * ppp).round().max(1.0) / ppp;
+    let left = (caret.left() - width / 2.0).round_to_pixels(ppp);
+    painter.rect_filled(
+        Rect::from_min_max(
+            egui::pos2(left, caret.top().round_to_pixels(ppp)),
+            egui::pos2(left + width, caret.bottom().round_to_pixels(ppp)),
+        ),
+        0,
+        style.stroke.color,
+    );
+}
+
+/// Returns the zero-width caret at `cursor`, in galley coordinates, spanning one
+/// em around the baseline of the cursor's row and clamped to that row.
+fn caret_rect(ui: &egui::Ui, galley: &egui::Galley, cursor: egui::text::CCursor) -> Rect {
+    let at = galley.pos_from_cursor(cursor);
+    let Some(format) = galley.job.sections.first().map(|section| &section.format) else {
+        return at;
+    };
+    let row = galley.rows.get(galley.layout_from_cursor(cursor).row);
+    let baseline = row
+        .and_then(|row| row.glyphs.first().map(|glyph| row.min_y() + glyph.pos.y))
+        .or_else(|| baseline_offset(galley).map(|offset| at.top() + offset))
+        .unwrap_or_else(|| {
+            // An empty field has no glyphs; measure where one would sit.
+            let mut job = (*galley.job).clone();
+            job.text = "x".into();
+            job.sections.truncate(1);
+            if let Some(section) = job.sections.first_mut() {
+                section.byte_range = 0..1;
+            }
+            let probe = ui.fonts_mut(|fonts| fonts.layout_job(job));
+            at.top() + baseline_offset(&probe).unwrap_or(at.height())
+        });
+    let size = format.font_id.size;
+    Rect::from_x_y_ranges(
+        at.left()..=at.left(),
+        (baseline - size * CARET_ASCENT).max(at.top())
+            ..=(baseline + size * CARET_DESCENT).min(at.bottom()),
+    )
+}
+
+/// Baseline position relative to the top of the first row that has glyphs.
+fn baseline_offset(galley: &egui::Galley) -> Option<f32> {
+    galley
+        .rows
+        .iter()
+        .find_map(|row| row.glyphs.first().map(|glyph| glyph.pos.y))
 }
 
 pub fn gradient(p: &egui::Painter, rect: Rect, radius: f32, top: Color32, bottom: Color32) {
@@ -1013,4 +1130,68 @@ pub fn radial_glow(p: &egui::Painter, center: egui::Pos2, radius: Vec2, color: C
         mesh.add_triangle(0, n, n + 1);
     }
     p.add(egui::Shape::mesh(mesh));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use egui::text::{CCursor, LayoutJob};
+    use std::sync::Arc;
+
+    fn with_ui(check: impl FnOnce(&mut egui::Ui)) {
+        let ctx = egui::Context::default();
+        let mut check = Some(check);
+        let _ = ctx.run(egui::RawInput::default(), |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                if let Some(check) = check.take() {
+                    check(ui);
+                }
+            });
+        });
+    }
+
+    fn layout(ui: &egui::Ui, text: &str, size: f32, line_height: Option<f32>) -> Arc<egui::Galley> {
+        let format = egui::TextFormat {
+            font_id: FontId::proportional(size),
+            line_height,
+            ..Default::default()
+        };
+        let mut job = LayoutJob::single_section(text.to_owned(), format);
+        job.wrap.max_width = f32::INFINITY;
+        ui.fonts_mut(|fonts| fonts.layout_job(job))
+    }
+
+    #[test]
+    fn caret_spans_one_em_inside_tall_rows() {
+        with_ui(|ui| {
+            let galley = layout(ui, "Title\n\nSecond line", 14.0, Some(23.0));
+            for (index, row) in [(0, 0), (6, 1), (8, 2)] {
+                let caret = caret_rect(ui, &galley, CCursor::new(index));
+                let row = &galley.rows[row];
+                assert!(caret.height() <= 14.0 + 0.01, "{caret:?}");
+                assert!(caret.height() > 10.0, "{caret:?}");
+                assert!(caret.top() >= row.min_y() && caret.bottom() <= row.max_y());
+            }
+        });
+    }
+
+    #[test]
+    fn caret_sits_on_the_character_boundary() {
+        with_ui(|ui| {
+            let galley = layout(ui, "Tackle", 13.0, None);
+            let boundary = galley.pos_from_cursor(CCursor::new(3));
+            let caret = caret_rect(ui, &galley, CCursor::new(3));
+            assert_eq!(caret.left(), boundary.left());
+            assert_eq!(caret.width(), 0.0);
+        });
+    }
+
+    #[test]
+    fn empty_field_caret_matches_typed_text() {
+        with_ui(|ui| {
+            let empty = caret_rect(ui, &layout(ui, "", 12.0, Some(21.0)), CCursor::new(0));
+            let typed = caret_rect(ui, &layout(ui, "x", 12.0, Some(21.0)), CCursor::new(0));
+            assert_eq!(empty.y_range(), typed.y_range());
+        });
+    }
 }
