@@ -1,17 +1,17 @@
 ---
-name: work
-description: Implement an AI-assigned Tackle backlog issue or work through a project's AI backlog, first bringing any under-specified ticket up to the issue standard. Use for $work TAC-42, $work followed by a project name or key, or an equivalent standalone work command.
+name: tackle-work
+description: Implement an AI-assigned Tackle backlog issue or work through a project's AI backlog, first bringing any under-specified ticket up to the issue standard. Use for $tackle-work TAC-42, $tackle-work followed by a project name or key, or an equivalent standalone tackle-work command.
 ---
 
 # Tackle Work
 
 ## Select the work
 
-Use `$work <issue reference>` for one issue or `$work <project name or key>` for a project backlog. A standalone `work` command also works when the argument clearly identifies a Tackle issue or a Tackle project. Project names may be quoted. Ask for the target if missing. Both modes accept `--workspace "Workspace Name"` or a workspace ID, and `--no-format` to work tickets exactly as written. If multiple workspaces match, show the matches and ask the user to choose. Confirm the target project's code repository before claiming an issue.
+Use `$tackle-work <issue reference>` for one issue or `$tackle-work <project name or key>` for a project backlog. A standalone `tackle-work` command also works when the argument clearly identifies a Tackle issue or a Tackle project. Project names may be quoted. Ask for the target if missing. Both modes accept `--workspace "Workspace Name"` or a workspace ID, and `--no-format` to work tickets exactly as written. If multiple workspaces match, show the matches and ask the user to choose. Confirm the target project's code repository before claiming an issue.
 
-- **Single issue**, for example `$work TAC-42`. Resolve the exact project key with `search_projects`, passing any workspace selector as `workspace`. Read the issue with `get_issue`, passing the resolved `workspaceId`, `projectKey`, and number as a decimal string. Prepare the ticket and apply the readiness checks below. Report why the issue cannot be claimed if it is missing, ineligible, or waiting on a dependency. End after this issue's outcome. Leave other tickets in the queue, including any prerequisites.
-- **Project backlog**, for example `$work Tackle`. Call `list_ai_backlog` with `projectName` or `projectKey` and any `workspace` selector. If a lookup by name finds no project and the argument could be a key, try it as `projectKey`. Keep the returned `workspace.id` and `project.key` for this queue. Collect all pages via `nextAfterNumber` and `afterNumber`. Consider candidates in priority order (Urgent, High, Medium, Low, None), breaking ties by lowest issue number. Fetch each candidate with `get_issue` and prepare it before attempting to claim it. Track issues already handled in this run so they are not claimed again.
-- **Group brief**, for example `$work --brief /path/to/.tackle/batches/board-drag.md`. Work the tickets listed in a brief written by the `tackle-dispatch` skill, in the listed order, as one stack of PRs. Follow [Group mode](#group-mode) as well as the sections below.
+- **Single issue**, for example `$tackle-work TAC-42`. Resolve the exact project key with `search_projects`, passing any workspace selector as `workspace`. Read the issue with `get_issue`, passing the resolved `workspaceId`, `projectKey`, and number as a decimal string. Prepare the ticket and apply the readiness checks below. Report why the issue cannot be claimed if it is missing, ineligible, or waiting on a dependency. End after this issue's outcome. Leave other tickets in the queue, including any prerequisites.
+- **Project backlog**, for example `$tackle-work Tackle`. Call `list_ai_backlog` with `projectName` or `projectKey` and any `workspace` selector. If a lookup by name finds no project and the argument could be a key, try it as `projectKey`. Keep the returned `workspace.id` and `project.key` for this queue. Collect all pages via `nextAfterNumber` and `afterNumber`. Consider candidates in priority order (Urgent, High, Medium, Low, None), breaking ties by lowest issue number. Fetch each candidate with `get_issue` and prepare it before attempting to claim it. Track issues already handled in this run so they are not claimed again.
+- **Group brief**, for example `$tackle-work --brief /path/to/.tackle/batches/board-drag.md`. Work the tickets listed in a brief written by the `tackle-dispatch` skill, in the listed order, as one stack of PRs. Follow [Group mode](#group-mode) as well as the sections below.
 
 ## Prepare the ticket before claiming
 
