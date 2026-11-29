@@ -26,14 +26,14 @@ Work these in order:
 
 ## Worker instructions
 
-Run the `work` skill in group mode with this brief: `work --brief <absolute path of this file>`. Work only in the worktree above. Never merge a PR, enable auto-merge, or push to `main`; the user merges.
+Run the `tackle-work` skill in group mode with this brief: `--brief <absolute path of this file>`. Work only in the worktree above. Never merge a PR, enable auto-merge, or push to `main`; the user merges.
 
 ## Progress log
 
 - <YYYY-MM-DD HH:MM> Dispatched to <agent>
 ```
 
-Workers append to the progress log in the format the `work` skill's group mode defines, for example:
+Workers append to the progress log in the format the `tackle-work` skill's group mode defines, for example:
 
 ```markdown
 - 2026-11-29 14:02 TAC-51 claimed (fix/tac-51-drag-ghost-flicker)

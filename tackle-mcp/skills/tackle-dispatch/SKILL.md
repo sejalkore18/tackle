@@ -7,11 +7,11 @@ description: Group a Tackle project's ready AI backlog into batches of similar t
 
 The dispatcher prepares tickets, groups them, and hands each group to one worker session. It never implements tickets, claims them, merges PRs, enables auto-merge, or pushes to `main`. Workers claim, implement, and open PRs. The user merges.
 
-This skill needs Claude Code in the Claude desktop app, because it starts worker sessions and is driven by `/loop`. Workers can be Claude Code, Codex, or Antigravity, and each runs the `work` skill in group mode.
+This skill needs Claude Code in the Claude desktop app, because it starts worker sessions and is driven by `/loop`. Workers can be Claude Code, Codex, or Antigravity, and each runs the `tackle-work` skill in group mode.
 
 ## Start and replies
 
-- `/loop /tackle-dispatch <project name or key>` starts the watcher in **manual** mode: each run proposes groups and waits for approval. Add `--auto` to start in **auto** mode. See [Running under /loop](#running-under-loop). Accept `--workspace "Workspace Name"` or a workspace ID as in the `work` skill.
+- `/loop /tackle-dispatch <project name or key>` starts the watcher in **manual** mode: each run proposes groups and waits for approval. Add `--auto` to start in **auto** mode. See [Running under /loop](#running-under-loop). Accept `--workspace "Workspace Name"` or a workspace ID as in the `tackle-work` skill.
 - Run in the project's main checkout. Confirm that it is the project's code repository before the first dispatch.
 - Replies to a proposal:
   - `dispatch` dispatches every proposed group. `dispatch A and C` dispatches only those groups.
@@ -27,7 +27,7 @@ Do these steps in order. Use the task list for progress.
 1. **Load the dispatcher state** and, on the first run, run the preflight (see Running under /loop).
 2. **Read the briefs.** Read every file in `.tackle/batches/` except `done/`. The tickets listed there belong to active groups. Exclude them from preparation and grouping.
 3. **Shepherd open PRs** (see below).
-4. **Prepare the backlog.** Call `list_ai_backlog` and collect all pages. For each ticket not in an active group, fetch it with `get_issue` and apply the `work` skill's "Prepare the ticket before claiming" and "Check readiness before claiming" sections. Stop before claiming. Record which tickets are ready, which are dependency-deferred, and which have unanswered `## Open questions`.
+4. **Prepare the backlog.** Call `list_ai_backlog` and collect all pages. For each ticket not in an active group, fetch it with `get_issue` and apply the `tackle-work` skill's "Prepare the ticket before claiming" and "Check readiness before claiming" sections. Stop before claiming. Record which tickets are ready, which are dependency-deferred, and which have unanswered `## Open questions`.
 5. **Group** the ready tickets (see below).
 6. **Propose or dispatch**, depending on the mode.
 7. **Save the dispatcher state and schedule the next run.**
@@ -77,8 +77,8 @@ Run at most three active groups at a time. Keep any extra groups in the next pro
 1. Run `git fetch origin`. Create a worktree for the group at `../<repository name>-worktrees/<group>` with `git worktree add --detach <path> origin/main`. Workers create their own branches.
 2. Write the brief to `.tackle/batches/<group>.md` from [the brief template](references/brief-template.md). Use absolute paths for the brief and the worktree. Fill in the dispatch reasoning: why these tickets are grouped and, in auto mode, why each auto-dispatch check passed.
 3. Start the worker:
-   - **Claude Code** (default): start a new session in the worktree, titled after the group, with this prompt: `/tackle-work --brief <absolute brief path>`, using the name the `work` skill is installed under. If the app refuses to start it, keep the brief and worktree and put the group in a proposal.
-   - **Codex or Antigravity:** don't start anything. Report the worktree path and give the user this prompt to paste into that agent: `$work --brief <absolute brief path>` (Codex) or the equivalent work-skill command for Antigravity.
+   - **Claude Code** (default): start a new session in the worktree, titled after the group, with this prompt: `/tackle-work --brief <absolute brief path>`. If the app refuses to start it, keep the brief and worktree and put the group in a proposal.
+   - **Codex or Antigravity:** don't start anything. Report the worktree path and give the user this prompt to paste into that agent: `$tackle-work --brief <absolute brief path>` (Codex) or `/tackle-work --brief <absolute brief path>` (Antigravity).
 4. Record the worker session ID in the brief, and append `Dispatched to <agent>` to its log. The worker writes to the brief outside its worktree, so it may ask once for permission to edit that path.
 
 ## Auto mode
@@ -123,7 +123,7 @@ On a run the user typed, check these before anything else. If one fails, report 
 
 - The current directory is the repository's main checkout, not a worktree (`git rev-parse --git-dir` equals `git rev-parse --git-common-dir`).
 - `git check-ignore .tackle/` confirms the folder is ignored.
-- The Tackle MCP backlog tools respond for the project, and the `work` skill is installed.
+- The Tackle MCP backlog tools respond for the project, and the `tackle-work` skill is installed.
 - `gh auth status` succeeds for the repository's remote.
 - No other dispatcher owns the project. If the state file names a different session ID and its last run was less than two hours ago, say so and stop. The user can stop the other dispatcher or tell this one to take over.
 

@@ -5,7 +5,7 @@ description: Manage projects and issues in Tackle through Tackle MCP. Use to fin
 
 # Tackle Create
 
-Use the connected Tackle MCP tools. If the PM tools are missing, surface that the connector needs the updated Tackle MCP build. Use the separate `work` skill to implement one AI-assigned issue or work through a project's AI backlog.
+Use the connected Tackle MCP tools. If the PM tools are missing, surface that the connector needs the updated Tackle MCP build. Use the separate `tackle-work` skill to implement one AI-assigned issue or work through a project's AI backlog.
 
 ## Find projects and issues
 

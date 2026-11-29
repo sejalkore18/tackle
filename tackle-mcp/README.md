@@ -1,14 +1,14 @@
 # Tackle MCP server
 
-A local TypeScript MCP server that connects Codex or another stdio MCP client to
-MongoDB-backed Tackle workspaces. Find projects and issues, manage tickets,
-and process the AI backlog across the workspaces linked to your account.
+A local stdio MCP server that connects Codex, Claude Code, and Antigravity to
+MongoDB-backed Tackle workspaces, plus skills for managing tickets and working
+the AI backlog.
 
 ## Set up
 
-Use Node.js 22.9 or newer and the MongoDB replica set, sharded cluster, or Atlas
-deployment used by Tackle. In Tackle, select MongoDB storage for the workspaces
-you want to use and let them finish syncing.
+Requires Node.js 22.9+ and the MongoDB deployment Tackle syncs to (replica set,
+sharded cluster, or Atlas). In Tackle, switch the workspaces to MongoDB storage
+and let them finish syncing.
 
 ```sh
 npm ci
@@ -16,178 +16,91 @@ npm run build
 cp .env.example .env
 ```
 
-Set the following values in the local `.env` file.
+Set these in `.env`:
 
-- `TACKLE_MONGODB_URI` is the connection string for Tackle's MongoDB deployment.
-  Grant the MongoDB login read access to `tackle_users.user_workspaces` and
-  `tackle_users.workspace_lifecycle` for discovery. In the accessible workspace
-  databases, grant read access to `projects`, `pictures`, `issues`, and
-  `workspace_metadata`. Issue edits and AI backlog actions also need update
-  access to `issues` and `workspace_metadata`. Issue creation needs insert
-  access to `issues` and update access to `projects`.
-- `TACKLE_USERNAME` is your exact Tackle sign-in username. It selects your
-  workspace memberships. MongoDB authenticates the connection using the URI.
-- `TACKLE_WORKSPACE_ID` is an optional restriction to one workspace. Leave it
-  unset to search all your linked MongoDB workspaces. Existing setups can use
-  just the workspace ID and URI for single-workspace mode. The ID matches the
-  database name and the `workspace_id` in Tackle's account-local
-  `workspace-links.json`.
+| Variable | Purpose |
+|---|---|
+| `TACKLE_MONGODB_URI` | Connection string. Needs read access to `tackle_users.user_workspaces` and `tackle_users.workspace_lifecycle`, and read on `projects`, `pictures`, `issues`, `workspace_metadata` in each workspace database. Edits and AI backlog actions need update on `issues` and `workspace_metadata`; issue creation needs insert on `issues` and update on `projects`. |
+| `TACKLE_USERNAME` | Your exact Tackle sign-in username; selects your workspace memberships. |
+| `TACKLE_WORKSPACE_ID` | Optional. Restricts the server to one workspace (its database name). |
 
-From this directory, register the server with the Codex CLI.
+### Register the server
+
+Run from this directory for each agent you use. Re-register if the repository moves.
 
 ```sh
 codex mcp add tackle -- "$(command -v node)" --env-file="$PWD/.env" "$PWD/dist/index.js"
-codex mcp list
+claude mcp add --scope user tackle -- "$(command -v node)" --env-file="$PWD/.env" "$PWD/dist/index.js"
+agy mcp add tackle -- "$(command -v node)" --env-file="$PWD/.env" "$PWD/dist/index.js"
 ```
 
-Open a new Codex session in the project repository. See the
-[official OpenAI documentation for MCP setup](https://learn.chatgpt.com/docs/extend/mcp?surface=cli).
+Check with `codex mcp list`, `claude mcp list`, or `agy mcp list`, then start a
+new session.
 
-## Tackle Create
+### Install the skills
 
-Install the [tackle-pm skill](skills/tackle-pm/SKILL.md) after building the
-server. Run these commands from the `tackle-mcp` directory.
+| Agent | Skills directory | Skills |
+|---|---|---|
+| Codex | `~/.agents/skills` or `~/.codex/skills` | `tackle-pm`, `tackle-work` |
+| Claude Code | `~/.claude/skills` | `tackle-pm`, `tackle-work`, `tackle-dispatch` |
+| Antigravity | `~/.gemini/config/skills` | `tackle-pm`, `tackle-work` |
 
 ```sh
-npm run build
-mkdir -p ~/.agents/skills
-cp -R skills/tackle-pm ~/.agents/skills/
+cp -R skills/tackle-pm skills/tackle-work ~/.agents/skills/
+cp -R skills/tackle-pm skills/tackle-work skills/tackle-dispatch ~/.claude/skills/
+cp -R skills/tackle-pm skills/tackle-work ~/.gemini/config/skills/
 ```
 
-In a new Codex session with the Tackle MCP server connected, try
-`$tackle-pm find high-priority issues in Website assigned to AI` or
-`$tackle-pm move WEB-42 to In Review`. The skill can also select automatically
-for Tackle project and issue management requests.
+Create the directories first if they don't exist, and re-copy after pulling
+skill changes. Codex invokes skills as `$tackle-work`; Claude Code and
+Antigravity as `/tackle-work`.
 
-- `search_projects` finds projects and returns workspace IDs and assignee options.
-- `search_issues` lists a project's issues with text and field filters. Pass
-  `nextAfterNumber` as `afterNumber` to continue a search.
-- `get_issue` reads a ticket by its public issue number and returns its
-  internal ID and an opaque issue revision token.
-- `create_issue` assigns the next project issue number and appends the issue
-  to the workspace's saved order in the same transaction.
-- `update_issue` patches the specified fields, including status, using the
-  revision from `get_issue` to merge independent field edits and reject conflicting edits.
+## Skills
 
-The request/response shapes are unchanged. **Revision semantics changed:** forward
-the `revision` string unchanged; it now contains scoped field fingerprints rather
-than a bare workspace revision (including for legacy workspaces without a revision).
-Old bare workspace revisions and `null` remain accepted with the previous strict
-workspace check. Tokens work across connector instances and contain no description
-or attachment contents. Subtasks remain one replacement field.
+**[tackle-pm](skills/tackle-pm/SKILL.md)** finds projects and issues, drafts
+tickets to the [issue standard](skills/tackle-pm/references/issue-standard.md),
+and creates, edits, or moves them. Try `$tackle-pm move WEB-42 to In Review`.
 
-The merge rule matches desktop drafts: unchanged fields retain the latest saved
-value; independent edits merge; identical edits succeed; different edits to the
-same field fail atomically with `409 Conflict` and the field names. This connector
-uses stdio, so conflicts are MCP `isError` tool results with `409 Conflict` text,
-not HTTP responses. Refetch and review before retrying a conflict. AI claim/review
-and blocker actions continue to read and guard their state within one transaction.
+**[tackle-work](skills/tackle-work/SKILL.md)** implements AI-assigned tickets:
+`$tackle-work TAC-42` for one issue, `$tackle-work "My Project"` for the backlog
+in priority order. It first rewrites tickets that miss the issue standard (skip
+with `--no-format`), checks `Depends on:` lines, then claims, implements,
+checks off verified subtasks, and submits to **In Review** or records a blocker.
+With `--brief <path>` it works a dispatched group as a stack of draft PRs. It
+keeps its own copy of the issue standard; keep it identical to the `tackle-pm` copy.
 
-## Tackle Work
+**[tackle-dispatch](skills/tackle-dispatch/SKILL.md)** (Claude Code only) runs
+the backlog through parallel workers. Start it from the main checkout with
+`/loop /tackle-dispatch Tackle`. It groups three to five related tickets, proposes
+them, and on `dispatch` (or automatically with `--auto`) starts one worker
+session per group in its own worktree. Reply `dispatch, B to codex` to route a
+group elsewhere, `hold B` to wait, or `stop the loop` to stop. It never merges:
+after you merge, it marks tickets Done and retargets the stack. Briefs live in
+`.tackle/batches/` and watcher state in `.tackle/dispatcher.md` (both gitignored).
 
-The [work skill](skills/work/SKILL.md) implements one AI-assigned issue or
-processes a project's AI-assigned backlog one issue at a time, starting with
-the highest-priority ready issue. To use it across projects, copy the skill
-folder into your personal Codex skills directory once.
+## Tools
 
-```sh
-mkdir -p ~/.agents/skills
-cp -R skills/work ~/.agents/skills/
-```
+| Tool | Does |
+|---|---|
+| `search_projects` | Finds projects; returns workspace IDs and assignee options. |
+| `search_issues` | Lists a project's issues with filters; page with `afterNumber`. |
+| `get_issue` | Reads a ticket by number; returns its internal ID and revision. |
+| `create_issue` | Creates a ticket with the next project number. |
+| `update_issue` | Patches fields, including status, against a `revision`. |
+| `list_ai_backlog` | Lists Backlog tickets assigned to the built-in `AI`. |
+| `claim_ai_issue` | Moves an AI ticket to **In Progress** and returns its details. |
+| `get_ai_issue_image` | Returns one attached PNG by `attachmentIndex`. |
+| `submit_ai_issue_for_review` | Moves a claimed ticket to **In Review**. |
+| `record_ai_issue_blocker` | Appends a blocker note; the ticket stays **In Progress**. |
 
-Open Codex in the project's code repository. Enter `$work TAC-42` to implement
-one issue or `$work "My Project"` to process its backlog. A standalone command
-such as `work sm-tracker` also works when it clearly identifies the target. If
-multiple workspaces match, add `--workspace "Personal"` or supply a workspace ID.
-Before claiming, the worker rewrites a ticket that does not meet the issue
-standard (title, template headings, acceptance criteria, size limits, and type
-label), splitting it if it holds independent outcomes. It keeps the original
-request, leaves tickets that need a decision in **Backlog** under
-`## Open questions`, and skips this step with `--no-format`. The skill ships its
-own copy of the issue standard; keep `skills/work/references/issue-standard.md`
-identical to the `tackle-pm` copy.
-The worker checks `Depends on: TAC-41` declarations before claiming an issue
-and defers it if the prerequisite deliverable is unavailable.
-
-With `$work --brief <path>`, the worker runs in group mode for a brief written
-by the dispatch skill. It works the listed tickets in order in the brief's
-worktree, opens one draft PR per ticket stacked on the previous one, adds the PR
-link to each ticket before submitting it, and appends progress to the brief.
-It never merges.
-Codex checks off verified subtasks and submits verified tickets to **In Review**.
-When a ticket is blocked, Codex
-appends a blocker note to its description, leaves it **In Progress**, and
-continues with independent tickets.
-
-## Tackle Dispatch
-
-The [tackle-dispatch skill](skills/tackle-dispatch/SKILL.md) runs a project's
-AI backlog through parallel workers. It formats and readiness-checks tickets,
-groups three to five similar tickets (dependency chains and shared files stay
-together), and starts one worker session per group in its own worktree. Workers
-open a stack of draft PRs, one per ticket. The dispatcher never merges; it marks
-tickets Done after you merge and retargets the rest of the stack. It needs
-Claude Code in the Claude desktop app, plus the work skill for its workers.
-
-```sh
-mkdir -p ~/.claude/skills
-cp -R skills/tackle-dispatch skills/work ~/.claude/skills/
-```
-
-From the project's main checkout, enter `/loop /tackle-dispatch Tackle`. Each
-run proposes groups and waits for a reply such as `dispatch`,
-`dispatch, B to codex`, or `hold B`. Start with `--auto`, or reply
-`dispatch auto`, to have Claude dispatch clear-cut groups itself. Auto mode can
-start sessions only in a chain that follows your own command, so tickets added
-later go back to a proposal. Codex and Antigravity groups get a worktree and a
-prompt to paste into that agent. Group briefs, including each worker's progress
-log, live in the gitignored `.tackle/batches/` folder.
-
-The watcher keeps its own state (mode, open proposal, held groups) in
-`.tackle/dispatcher.md`. On its first run it checks that it's in the main
-checkout, that `.tackle/` is ignored, that the MCP tools, the work skill and
-`gh` are available, and that no other dispatcher owns the project. Reply
-`stop the loop` to stop; running `/loop /tackle-dispatch Tackle` again resumes
-from the state file and the briefs.
-
-## AI backlog MCP tools
-
-1. Call `list_ai_backlog` with `projectName` or `projectKey`. It lists tickets
-   assigned to the built-in `AI` assignee in Backlog, sorted by ticket number.
-   Supply `workspace` to limit lookup to a workspace by name or ID. For
-   subsequent pages, pass the returned `workspace.id` as `workspace` and
-   `nextAfterNumber` as `afterNumber`.
-2. Call `claim_ai_issue` with the returned `workspace.id` as `workspaceId`,
-   along with `projectKey` and `issueId`. A successful claim moves the ticket
-   to **In Progress** and returns its description, subtasks, and attachment count.
-3. Call `get_ai_issue_image` with the same workspace, project, and issue
-   identifiers and an `attachmentIndex` from 1 through the attachment count.
-   Each call returns one synced PNG as an image for Codex to inspect. The
-   `$work` skill opens these images before implementation.
-4. To check off verified subtasks, fetch the current ticket with `get_issue`
-   and pass its internal ID and revision to `update_issue`. Send the full
-   current subtask list with only the verified items newly marked complete.
-   Refetch after a conflict before retrying.
-5. Once the work is implemented and verified, call
-   `submit_ai_issue_for_review` with the same workspace, project, and issue IDs.
-   The ticket moves to **In Review** for a human to review and close.
-6. If work or verification is blocked, call `record_ai_issue_blocker` with
-   `workspaceId`, `projectKey`, `issueId`, and a `blocker` note. The tool
-   appends the note to the existing description and keeps the ticket **In Progress**.
-
-The MCP server handles the ticket workflow when called by the client. Tackle
-loads updates on its next account refresh. Edits preserve the saved issue order and write the issue and workspace
-revision in the same transaction. Desktop uploads merge against their last synced
-snapshot and still compare the workspace revision transactionally, so a racing
-writer cannot be overwritten. Conflicting local values and remote-value previews
-remain available across restarts until the user explicitly retries. Older pending
-caches without a common ancestor require review rather than guessing which edits
-are independent.
+Pass `revision` from `get_issue` unchanged. Independent field edits merge;
+conflicting edits to the same field fail atomically with a `409 Conflict` tool
+error naming the fields, so refetch before retrying. `subtasks` replaces the
+whole list. Older bare workspace revisions and `null` still use the strict
+workspace check. Tackle picks up changes on its next account refresh.
 
 ## Verify
 
-`npm test` builds the server, tests field concurrency checks and MCP tool discovery
-over stdio. Set
-`TACKLE_TEST_MONGODB_URI` to a **disposable test replica set** to also exercise
-the workflow against MongoDB. The integration tests create and drop randomly
-named workspace databases and remove their temporary account records.
+`npm test` builds the server and tests concurrency checks and stdio tool
+discovery. Set `TACKLE_TEST_MONGODB_URI` to a **disposable** replica set to also
+run the MongoDB workflow tests; they create and drop their own databases.
