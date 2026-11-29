@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { id, nativeRecords } from "../fixtures";
 import { restore } from "../../src/server/records";
 import { test, expect, type Page } from "@playwright/test";
@@ -236,6 +237,93 @@ test.describe("issue filters", () => {
     expect(await counts()).toEqual(before);
     expect(await titles()).toEqual(original);
   });
+});
+test("copying a project to another workspace keeps issues and full pictures", async ({
+  page,
+  baseURL,
+}, info) => {
+  // test-user-copy owns a private fixture copy whose PLT-1 has a picture.
+  await signIn(page, "test-user-copy");
+  const sourceId = "0123456789abcdef01234569";
+  const headers = { origin: new URL(baseURL!).origin };
+  const created = await page.request.post("/api/workspaces", {
+    headers,
+    data: {
+      name: `Copy target ${info.project.name}`,
+      requestId: crypto.randomUUID(),
+    },
+  });
+  expect(created.ok()).toBeTruthy();
+  const targetId: string = (await created.json()).id;
+  const snapshot = async (id: string) =>
+    (await page.request.get(`/api/workspaces/${id}`)).json();
+  const source = await snapshot(sourceId);
+  await page.reload();
+  await expect(
+    page.getByRole("button", { name: /Explore keyboard-first/ }),
+  ).toBeVisible();
+  await navigate(page, "Projects");
+  await page
+    .locator("article")
+    .filter({ hasText: "Platform" })
+    .getByRole("button", { name: "Edit project" })
+    .click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: "Copy project" }).click();
+  const destination = dialog.getByRole("combobox", {
+    name: "Destination workspace",
+  });
+  // Only the user's other workspaces are offered.
+  const { workspaces } = await (
+    await page.request.get("/api/workspaces?session=1")
+  ).json();
+  const options = await destination
+    .locator("option")
+    .evaluateAll((list) => list.map((o) => (o as HTMLOptionElement).value));
+  expect(options.sort()).toEqual(
+    workspaces
+      .map((w: { id: string }) => w.id)
+      .filter((id: string) => id !== sourceId)
+      .sort(),
+  );
+  await destination.selectOption(targetId);
+  const key = dialog.getByLabel("Project key in destination");
+  await key.fill("P-1");
+  await dialog.getByRole("button", { name: "Copy to workspace" }).click();
+  await expect(dialog.getByRole("alert")).toContainText("1–8 letters");
+  await page.screenshot({
+    path: `test-results/${info.project.name}-copy-project.png`,
+  });
+  expect((await snapshot(targetId)).projects).toEqual([]);
+  await key.fill("PLTC");
+  await dialog.getByRole("button", { name: "Copy to workspace" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: /PLTC-1.*Explore keyboard-first/ }),
+  ).toBeVisible();
+  await expect(page.locator(".view-controls .issue-count")).toHaveText(
+    "10 issues",
+  );
+
+  const target = await snapshot(targetId);
+  expect(target.projects.map((p: { key: string }) => p.key)).toEqual(["PLTC"]);
+  type Row = { id: string; title: string; number: string; status: string };
+  const summary = (issues: Row[]) =>
+    issues.map(({ title, number, status }) => [title, number, status]);
+  expect(summary(target.issues)).toEqual(
+    summary(
+      source.issues.filter((i: { projectId: string }) => i.projectId === "2"),
+    ),
+  );
+  expect(await snapshot(sourceId)).toEqual(source);
+  const copied = target.issues[0];
+  expect(copied.pictures).toEqual(source.issues[0].pictures);
+  const picture = await page.request.get(
+    `/api/workspaces/${targetId}/pictures/${copied.id}/native-picture`,
+  );
+  expect(Buffer.from(await picture.body())).toEqual(
+    readFileSync(new URL("../../../assets/Tackle-mark.png", import.meta.url)),
+  );
 });
 test("desktop issue toolbar fits as the viewport and sidebar change", async ({
   page,

@@ -15,7 +15,7 @@ import {
   type WorkspaceSummary,
 } from "../lib/model";
 import { decodePicture, members, restore, type Records } from "./records";
-import { applyMutation } from "./mutations";
+import { applyMutation, copyProjectRecords } from "./mutations";
 import { nativeBackup } from "./backup";
 import { isDeepStrictEqual } from "node:util";
 import { createHash, randomUUID } from "node:crypto";
@@ -640,6 +640,78 @@ export function commitWorkspace(
       ...restore(id, changed, "metadata"),
       loadVersion: workspaceVersion(changed.metadata),
     };
+  });
+}
+/**
+ * Copy a project into another workspace the user belongs to, in one
+ * transaction across both databases. The source is only read. A repeated
+ * request ID returns the original copy instead of creating another.
+ */
+export function copyProject(
+  username: string,
+  sourceId: string,
+  projectId: string,
+  targetId: string,
+  key: string,
+  requestId: string,
+): Promise<{ workspace: string; project: string }> {
+  return transaction(async (client, session) => {
+    if (sourceId === targetId)
+      throw new AppError("Choose a different workspace.");
+    const sourceMetadata = await authorize(client, session, username, sourceId),
+      targetMetadata = await authorize(client, session, username, targetId);
+    const source = await readRecords(client, session, sourceId, sourceMetadata),
+      target = await readRecords(client, session, targetId, targetMetadata);
+    restore(sourceId, source);
+    restore(targetId, target);
+    const db = client.db(targetId),
+      receipts = db.collection<MongoRecord>("web_mutations"),
+      receiptId = `${username}:${requestId}`;
+    const receipt = await receipts.findOne({ _id: receiptId }, { session });
+    if (receipt) {
+      if (typeof receipt.project !== "string")
+        throw new AppError("This request was already used.", 409);
+      return { workspace: targetId, project: receipt.project };
+    }
+    const copied = copyProjectRecords(source, projectId, targetId, target, key);
+    await accountDb(client)
+      .collection<MongoRecord>("workspace_lifecycle")
+      .updateOne(
+        { _id: targetId, deleted: { $ne: true } },
+        { $inc: { generation: 1 }, $setOnInsert: { deleted: false } },
+        { session, upsert: true },
+      );
+    const added = (name: "projects" | "issues" | "pictures") =>
+      copied.records[name].slice(target[name].length) as MongoRecord[];
+    for (const name of ["projects", "issues", "pictures"] as const)
+      if (added(name).length)
+        await db
+          .collection<MongoRecord>(name)
+          .insertMany(added(name), { session });
+    copied.records.metadata.revision = new ObjectId().toHexString();
+    const saved = await db
+      .collection<MongoRecord>("workspace_metadata")
+      .replaceOne(
+        {
+          _id: targetId,
+          revision: targetMetadata.revision ?? { $exists: false },
+          deleting: { $ne: true },
+        },
+        copied.records.metadata,
+        { session },
+      );
+    if (!saved.matchedCount)
+      throw new AppError("This workspace changed. Reload and try again.", 409);
+    await receipts.insertOne(
+      {
+        _id: receiptId,
+        created_at: new Date(),
+        revision: copied.records.metadata.revision,
+        project: copied.projectId,
+      },
+      { session },
+    );
+    return { workspace: targetId, project: copied.projectId };
   });
 }
 export function loadPicture(

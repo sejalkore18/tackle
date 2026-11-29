@@ -1,6 +1,11 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { colors, projectInput, type ProjectInput } from "../lib/model";
+import {
+  colors,
+  projectInput,
+  type ProjectInput,
+  type WorkspaceSummary,
+} from "../lib/model";
 import { Dialog } from "./dialog";
 import { Icon } from "./icons";
 import { Notice } from "./notice";
@@ -10,6 +15,8 @@ export function ProjectEditor({
   onClose,
   onSave,
   onDelete,
+  copyTargets = [],
+  onCopy,
 }: {
   initial?: ProjectInput;
   issueCount?: number;
@@ -17,6 +24,10 @@ export function ProjectEditor({
   onSave: (project: ProjectInput) => Promise<void>;
   /** Downloads a complete backup, then deletes the saved project. */
   onDelete?: (confirmation: string) => Promise<void>;
+  /** Other workspaces the user belongs to. */
+  copyTargets?: WorkspaceSummary[];
+  /** Copies the saved project and its issues into another workspace. */
+  onCopy?: (target: string, key: string, requestId: string) => Promise<void>;
 }) {
   const [draft, setDraft] = useState<ProjectInput>(
     initial ?? { name: "", key: "", description: "", color: 0 },
@@ -26,6 +37,15 @@ export function ProjectEditor({
   const [deleting, setDeleting] = useState(false),
     [confirm, setConfirm] = useState("");
   const deletePrompt = useRef<HTMLParagraphElement>(null);
+  const [copying, setCopying] = useState(false),
+    [copyTarget, setCopyTarget] = useState(copyTargets[0]?.id ?? ""),
+    [copyKey, setCopyKey] = useState(initial?.key ?? "");
+  // One ID per destination and key, so a retried request never copies twice.
+  const copyRequest = useRef(crypto.randomUUID());
+  const copyPrompt = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (copying) copyPrompt.current?.focus();
+  }, [copying]);
   useEffect(() => {
     if (deleting) deletePrompt.current?.focus();
   }, [deleting]);
@@ -160,32 +180,127 @@ export function ProjectEditor({
               </button>
             </div>
           )}
+          {copying && onCopy && (
+            <div className="copy-project">
+              <p ref={copyPrompt} tabIndex={-1}>
+                Copy <strong>{savedName}</strong> and its {issues} to another
+                workspace. Issues keep their numbers, order, details, and
+                pictures; this project stays unchanged.
+              </p>
+              {copyTargets.length ? (
+                <>
+                  <label>
+                    Destination workspace
+                    <select
+                      value={copyTarget}
+                      onChange={(e) => {
+                        setCopyTarget(e.target.value);
+                        copyRequest.current = crypto.randomUUID();
+                      }}
+                      disabled={busy}
+                    >
+                      {copyTargets.map((w) => (
+                        <option key={w.id} value={w.id}>
+                          {w.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    Project key in destination
+                    <input
+                      value={copyKey}
+                      onChange={(e) => {
+                        setCopyKey(e.target.value.toUpperCase());
+                        copyRequest.current = crypto.randomUUID();
+                      }}
+                      maxLength={8}
+                      disabled={busy}
+                      autoComplete="off"
+                      spellCheck={false}
+                    />
+                  </label>
+                  <div className="copy-project-actions">
+                    <button
+                      type="button"
+                      onClick={() => setCopying(false)}
+                      disabled={busy}
+                    >
+                      Cancel copy
+                    </button>
+                    <button
+                      type="button"
+                      className="primary"
+                      disabled={busy || !copyTarget || !copyKey.trim()}
+                      onClick={async () => {
+                        setBusy(true);
+                        setError("");
+                        try {
+                          await onCopy(
+                            copyTarget,
+                            copyKey,
+                            copyRequest.current,
+                          );
+                        } catch (e) {
+                          setError((e as Error).message);
+                          setBusy(false);
+                        }
+                      }}
+                    >
+                      {busy ? "Copying…" : "Copy to workspace"}
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <p>Create or join another workspace to copy this project.</p>
+              )}
+            </div>
+          )}
           {error && <Notice tone="error" message={error} />}
         </div>
         <footer className="dialog-footer">
-          {onDelete && (
+          {(onDelete || onCopy) && (
             <div className="editor-utilities">
-              <button
-                type="button"
-                aria-label="Delete project"
-                title="Delete project"
-                aria-expanded={deleting}
-                className="icon-button danger-text"
-                disabled={busy}
-                onClick={() => {
-                  setDeleting(!deleting);
-                  setConfirm("");
-                }}
-              >
-                <Icon name="trash" />
-              </button>
+              {onCopy && (
+                <button
+                  type="button"
+                  aria-label="Copy project"
+                  title="Copy to another workspace"
+                  aria-expanded={copying}
+                  className="icon-button"
+                  disabled={busy}
+                  onClick={() => {
+                    setCopying(!copying);
+                    setDeleting(false);
+                  }}
+                >
+                  <Icon name="copy" />
+                </button>
+              )}
+              {onDelete && (
+                <button
+                  type="button"
+                  aria-label="Delete project"
+                  title="Delete project"
+                  aria-expanded={deleting}
+                  className="icon-button danger-text"
+                  disabled={busy}
+                  onClick={() => {
+                    setDeleting(!deleting);
+                    setConfirm("");
+                    setCopying(false);
+                  }}
+                >
+                  <Icon name="trash" />
+                </button>
+              )}
             </div>
           )}
           <div className="dialog-actions">
             <button type="button" onClick={onClose} disabled={busy}>
               Cancel
             </button>
-            <button className="primary" disabled={busy || deleting}>
+            <button className="primary" disabled={busy || deleting || copying}>
               {busy ? "Saving…" : initial ? "Save" : "Create project"}
             </button>
           </div>

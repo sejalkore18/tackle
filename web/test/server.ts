@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { MongoMemoryReplSet } from "mongodb-memory-server";
 import { MongoClient } from "mongodb";
 import { hash } from "@node-rs/argon2";
+import { readFileSync } from "node:fs";
 import { id, nativeRecords } from "./fixtures";
 process.env.MONGOMS_DOWNLOAD_DIR = "/tmp/tackle-mongodb-binaries";
 const replica = await MongoMemoryReplSet.create({ replSet: { count: 1 } });
@@ -14,26 +15,56 @@ for (const [collection, documents] of Object.entries({
   issues: r.issues,
 }))
   await client.db(id).collection(collection).insertMany(documents);
-// Read-only views (filters) get their own copy so other tests' edits never
-// change what they see.
+// Read-only views (filters) and project copies get private copies of the
+// fixture so other tests' edits never change what they see.
+async function seedPrivate(db: string, owner: string) {
+  const records = nativeRecords();
+  Object.assign(records.metadata, {
+    _id: db,
+    workspace_id: db,
+    username: owner,
+    owner,
+  });
+  for (const [collection, documents] of Object.entries({
+    workspace_metadata: [records.metadata],
+    projects: records.projects,
+    issues: records.issues,
+    pictures: records.pictures,
+  }))
+    if (documents.length)
+      await client.db(db).collection(collection).insertMany(documents);
+  return records;
+}
 const viewId = "0123456789abcdef01234568",
-  view = nativeRecords();
-Object.assign(view.metadata, {
-  _id: viewId,
-  workspace_id: viewId,
-  username: "test-user-views",
-  owner: "test-user-views",
-});
-for (const [collection, documents] of Object.entries({
-  workspace_metadata: [view.metadata],
-  projects: view.projects,
-  issues: view.issues,
-}))
-  await client.db(viewId).collection(collection).insertMany(documents);
-for (const db of [id, viewId]) {
+  copyId = "0123456789abcdef01234569";
+await seedPrivate(viewId, "test-user-views");
+await seedPrivate(copyId, "test-user-copy");
+for (const db of [id, viewId, copyId]) {
   await client.db(db).createCollection("pictures");
   await client.db(db).createCollection("web_mutations");
 }
+// PLT-1 in the copy source has a full-resolution native picture.
+const png = readFileSync(
+  new URL("../../assets/Tackle-mark.png", import.meta.url),
+);
+await client
+  .db(copyId)
+  .collection("issues")
+  .updateOne(
+    { _id: "5" as never },
+    { $set: { picture_ids: ["5:native-picture"] } },
+  );
+await client
+  .db(copyId)
+  .collection("pictures")
+  .insertOne({
+    _id: "5:native-picture" as never,
+    issue_id: "5",
+    id: "native-picture",
+    width: png.readUInt32BE(16),
+    height: png.readUInt32BE(20),
+    png_base64: png.toString("base64"),
+  });
 await client.db("tackle_users").createCollection("workspace_lifecycle");
 await client
   .db("tackle_users")
@@ -43,6 +74,7 @@ await client
     { username: "test-user-mobile", workspace_ids: [id] },
     { username: "test-user-sync", workspace_ids: [id] },
     { username: "test-user-views", workspace_ids: [viewId] },
+    { username: "test-user-copy", workspace_ids: [copyId] },
   ]);
 await client
   .db("tackle_users")
@@ -56,6 +88,7 @@ await client
         "test-user-sync",
         "test-user-guest",
         "test-user-views",
+        "test-user-copy",
       ].map(async (username) => ({
         username,
         password_hash: await hash("test-password-only"),

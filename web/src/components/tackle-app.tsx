@@ -522,6 +522,40 @@ export function TackleApp() {
     await downloadBackup(workspace.id);
     await commitConfirmed({ type: "deleteProject", id, confirmation });
   };
+  // The server copies confirmed records, so queued edits must sync first.
+  const copyProject = async (
+    projectId: string,
+    target: string,
+    key: string,
+    requestId: string,
+  ) => {
+    if (!workspace) return;
+    if (outbox.current)
+      throw new Error(
+        "Wait until all changes are saved so the copy includes them.",
+      );
+    if (locked.current)
+      throw new Error("Wait for the current operation to finish.");
+    locked.current = true;
+    setBusy(true);
+    let copied: { workspace: string; project: string };
+    try {
+      copied = await api(
+        `/workspaces/${workspace.id}/copy`,
+        post({ project: projectId, target, key, requestId }),
+      );
+    } catch (e) {
+      if (e instanceof RequestError && e.status === 401) clearAccount();
+      throw e;
+    } finally {
+      locked.current = false;
+      setBusy(false);
+    }
+    setProjectEditor(undefined);
+    visited.current.delete(copied.workspace);
+    await selectWorkspace(copied.workspace);
+    setPage(copied.project);
+  };
   const addIssue = useCallback(
     (status: Status = "Backlog") => {
       if (!workspace || busy || readOnly) return;
@@ -1548,6 +1582,13 @@ export function TackleApp() {
           onDelete={
             projectEditor?.id && !readOnly
               ? (confirmation) => deleteProject(projectEditor.id!, confirmation)
+              : undefined
+          }
+          copyTargets={workspaces.filter((w) => w.id !== workspace.id)}
+          onCopy={
+            projectEditor?.id && !readOnly
+              ? (target, key, requestId) =>
+                  copyProject(projectEditor.id!, target, key, requestId)
               : undefined
           }
           onSave={(project) =>

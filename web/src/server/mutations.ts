@@ -213,3 +213,86 @@ export function equalRecords(a: Records, b: Records) {
     JSON.stringify(r, (_, v) => (typeof v === "bigint" ? v.toString() : v));
   return encode(a) === encode(b);
 }
+/**
+ * Native `copy_project`: append a copy of a project and its issues, in saved
+ * order, to another workspace with fresh record IDs. Issue numbers, statuses,
+ * dates, subtasks, unknown fields, and full-resolution pictures carry over;
+ * the source records are never modified.
+ */
+export function copyProjectRecords(
+  source: Records,
+  projectId: string,
+  targetId: string,
+  target: Records,
+  key: string,
+): { records: Records; projectId: string } {
+  const project = source.projects.find((p) => p._id === projectId);
+  if (!project)
+    throw new AppError(
+      "This project no longer exists. Reload and try again.",
+      409,
+    );
+  const copyKey = key.trim().toUpperCase();
+  if (!/^[A-Z0-9]{1,8}$/.test(copyKey))
+    throw new AppError("Use 1–8 letters or numbers for the project key.");
+  if (
+    target.projects.some((p) => p.key.toLowerCase() === copyKey.toLowerCase())
+  )
+    throw new AppError(
+      "This project key is already used in the destination workspace.",
+    );
+  const byId = new Map(source.issues.map((i) => [i._id, i]));
+  const issues = (source.metadata.issue_order as string[])
+    .map((id) => byId.get(id)!)
+    .filter((i) => integer(i.project_id) === integer(project.id));
+  const first = nextId(target),
+    end = first + BigInt(issues.length) + 1n;
+  if (end >= 9223372036854775807n)
+    throw new AppError(
+      "There are no record identifiers available for this copy.",
+    );
+  const m = { ...target.metadata };
+  const copy = structuredClone(project);
+  Object.assign(copy, {
+    _id: first.toString(),
+    id: first,
+    teamspace_id: integer(m.local_id),
+    key: copyKey,
+  });
+  const pictures = new Map(source.pictures.map((p) => [p._id, p]));
+  const copiedPictures: Document[] = [];
+  const copiedIssues = issues.map((issue, index) => {
+    const id = first + 1n + BigInt(index),
+      issueId = id.toString();
+    const pictureIds = (issue.picture_ids as string[]).map((key) => {
+      const picture = structuredClone(pictures.get(key)!);
+      const pictureKey = `${issueId}:${picture.id}`;
+      Object.assign(picture, { _id: pictureKey, issue_id: issueId });
+      copiedPictures.push(picture);
+      return pictureKey;
+    });
+    return Object.assign(structuredClone(issue), {
+      _id: issueId,
+      id,
+      project_id: first,
+      picture_ids: pictureIds,
+    });
+  });
+  m.next_id = end.toString();
+  m.project_order = [...m.project_order, copy._id];
+  m.issue_order = [...m.issue_order, ...copiedIssues.map((i) => i._id)];
+  // Copied records need the source's features (up to version 5); a target
+  // never drops to an older format.
+  m.format_version = Math.max(
+    Number(integer(m.format_version)),
+    Math.min(Number(integer(source.metadata.format_version)), 5),
+  );
+  const records: Records = {
+    metadata: m,
+    projects: [...target.projects, copy],
+    issues: [...target.issues, ...copiedIssues],
+    pictures: [...target.pictures, ...copiedPictures],
+  };
+  restore(targetId, records); // Validate every copied record and picture.
+  return { records, projectId: copy._id };
+}

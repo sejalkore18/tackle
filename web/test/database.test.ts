@@ -8,6 +8,7 @@ import { blankIssue } from "../src/lib/model";
 import {
   backupWorkspace,
   commitWorkspace,
+  copyProject,
   createWorkspace,
   database,
   deleteWorkspace,
@@ -405,6 +406,132 @@ test("project deletion is atomic and leaves other projects and numbers intact", 
     ],
   );
   assert.equal(after.projects[0].nextIssue, "3");
+});
+test("copying a project keeps its issues, order, and full pictures and leaves the source intact", async () => {
+  const client = await database();
+  const source = await createWorkspace("test-user", "Copy source"),
+    target = await createWorkspace("test-user", "Copy target");
+  let w = source;
+  const save = async (
+    workspace: string,
+    revision: string | null,
+    operation: Parameters<typeof commitWorkspace>[3],
+  ) =>
+    commitWorkspace("test-user", workspace, revision, operation, randomUUID());
+  w = await save(source.id, w.revision, {
+    type: "saveProject",
+    project: { name: "Studio app", key: "APP", color: 3, description: "Ship" },
+  });
+  const project = w.projects[0];
+  for (const [title, status] of [
+    ["First", "Done"],
+    ["Second", "Backlog"],
+    ["Third", "InReview"],
+  ] as const)
+    w = await save(source.id, w.revision, {
+      type: "saveIssue",
+      issue: {
+        ...blankIssue(project.id, status),
+        title,
+        starred: title === "Second",
+        subtasks: [{ text: "Check", done: true }],
+      },
+    });
+  // Reorder so the copy must follow saved order, not record IDs.
+  w = await save(source.id, w.revision, {
+    type: "moveIssue",
+    id: w.issues[2].id,
+    status: "InReview",
+    before: null,
+  });
+  const png = readFileSync(
+    new URL("../../assets/Tackle-mark.png", import.meta.url),
+  );
+  const second = w.issues.find((i) => i.title === "Second")!,
+    key = `${second.id}:native-picture`;
+  await client
+    .db(source.id)
+    .collection<MongoRecord>("issues")
+    .updateOne({ _id: second.id }, { $set: { picture_ids: [key] } });
+  await client
+    .db(source.id)
+    .collection<MongoRecord>("pictures")
+    .insertOne({
+      _id: key,
+      id: "native-picture",
+      issue_id: second.id,
+      width: png.readUInt32BE(16),
+      height: png.readUInt32BE(20),
+      png_base64: png.toString("base64"),
+    });
+  let t = await save(target.id, target.revision, {
+    type: "saveProject",
+    project: { name: "Website", key: "WEB", color: 0, description: "" },
+  });
+  const before = await loadWorkspace("test-user", source.id),
+    targetBefore = await loadWorkspace("test-user", target.id);
+  const copy = (key: string, requestId = randomUUID(), user = "test-user") =>
+    copyProject(user, source.id, project.id, target.id, key, requestId);
+  await assert.rejects(copy("web"), /already used/);
+  await assert.rejects(copy("TOO-LONG!"), /1–8 letters/);
+  await assert.rejects(
+    copyProject(
+      "test-user",
+      source.id,
+      project.id,
+      source.id,
+      "NEW",
+      randomUUID(),
+    ),
+    /different workspace/,
+  );
+  await assert.rejects(copy("NEW", randomUUID(), "outsider"), /access/);
+  assert.deepEqual(await loadWorkspace("test-user", target.id), targetBefore);
+
+  const requestId = randomUUID();
+  const result = await copy(" app2 ", requestId);
+  assert.deepEqual(await copy("OTHER", requestId), result);
+  t = await loadWorkspace("test-user", target.id);
+  assert.deepEqual(await loadWorkspace("test-user", source.id), before);
+  const copied = t.projects.find((p) => p.id === result.project)!;
+  assert.deepEqual(
+    t.projects.map((p) => p.key),
+    ["WEB", "APP2"],
+  );
+  assert.deepEqual(
+    { ...copied, id: project.id, key: project.key },
+    before.projects[0],
+  );
+  const strip = ({
+    id: _,
+    projectId: __,
+    pictures,
+    ...rest
+  }: (typeof t.issues)[number]) => ({
+    ...rest,
+    pictures: pictures.map(({ width, height, id }) => ({ id, width, height })),
+  });
+  assert.deepEqual(
+    t.issues.filter((i) => i.projectId === copied.id).map(strip),
+    before.issues.map(strip),
+  );
+  const copiedSecond = t.issues.find(
+    (i) => i.projectId === copied.id && i.title === "Second",
+  )!;
+  assert.notEqual(copiedSecond.id, second.id);
+  assert.deepEqual(
+    await loadPicture(
+      "test-user",
+      target.id,
+      copiedSecond.id,
+      "native-picture",
+    ),
+    png,
+  );
+  assert.deepEqual(
+    await loadPicture("test-user", source.id, second.id, "native-picture"),
+    png,
+  );
 });
 test("workspace deletion is owner-only, permanent, fenced, and resumable", async () => {
   const client = await database();
