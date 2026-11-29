@@ -113,6 +113,30 @@ When a ticket is blocked, Codex
 appends a blocker note to its description, leaves it **In Progress**, and
 continues with independent tickets.
 
+## Tackle Dispatch
+
+The [tackle-dispatch skill](skills/tackle-dispatch/SKILL.md) runs a project's
+AI backlog through parallel workers. It formats and readiness-checks tickets,
+groups three to five similar tickets (dependency chains and shared files stay
+together), and starts one worker session per group in its own worktree. Workers
+open a stack of draft PRs, one per ticket. The dispatcher never merges; it marks
+tickets Done after you merge and retargets the rest of the stack. It needs
+Claude Code in the Claude desktop app, plus the work skill for its workers.
+
+```sh
+mkdir -p ~/.claude/skills
+cp -R skills/tackle-dispatch skills/work ~/.claude/skills/
+```
+
+From the project's main checkout, enter `/loop /tackle-dispatch Tackle`. Each
+run proposes groups and waits for a reply such as `dispatch`,
+`dispatch, B to codex`, or `hold B`. Start with `--auto`, or reply
+`dispatch auto`, to have Claude dispatch clear-cut groups itself. Auto mode can
+start sessions only in a chain that follows your own command, so tickets added
+later go back to a proposal. Codex and Antigravity groups get a worktree and a
+prompt to paste into that agent. Group briefs, including each worker's progress
+log, live in the gitignored `.tackle/batches/` folder.
+
 ## AI backlog MCP tools
 
 1. Call `list_ai_backlog` with `projectName` or `projectKey`. It lists tickets
