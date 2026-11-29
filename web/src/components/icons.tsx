@@ -25,6 +25,7 @@ export type IconName =
   | "filter"
   | "reload"
   | "arrow"
+  | "download"
   | "alert"
   | "check";
 // Paths mirror the native vector icons (src/design.rs) on the same 16-point grid.
@@ -133,6 +134,7 @@ const paths: Record<IconName, React.ReactNode> = {
   filter: <path d="M2 3.5h12M4 8h8M6.5 12.5h3" />,
   reload: <path d="M13.5 8a5.5 5.5 0 1 1-1.61 -3.89L13.5 5.6m0-3.4v3.4h-3.4" />,
   arrow: <path d="M2.5 8h11m-4-4 4 4-4 4" />,
+  download: <path d="M8 2.5v8m-3.5-3.5L8 10.5l3.5-3.5M3 13.5h10" />,
 };
 export function Icon({
   name,

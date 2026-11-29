@@ -152,9 +152,12 @@ The web app provides account/workspace creation and switching, project creation
 and editing, board/list/Today views, search and basic filters, issue creation,
 editing, deletion, status/order changes, subtasks, Markdown preview, themes, and
 collaborator invitations. Existing native pictures can be viewed/downloaded at
-full resolution and survive edits.
+full resolution and survive edits. **Settings → Download backup** saves the
+confirmed server copy of the current workspace as a native `workspace.json` file
+with full-resolution pictures; changes still queued in the tab are not included,
+and Settings says so while any are pending.
 
-Native controls, device-local storage/backups, project copying, project/workspace
+Native controls, device-local storage and automatic backups, project copying, project/workspace
 deletion, collaborator removal, advanced date/column filters, and new picture
 uploads are not exposed by this initial web implementation. Use native Tackle for
 those flows. The browser does not expose a partial deletion flow that bypasses

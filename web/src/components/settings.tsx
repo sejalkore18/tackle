@@ -1,5 +1,6 @@
 "use client";
 import { useRef, useState } from "react";
+import { downloadBackup } from "../lib/backup";
 import { colors, type Project, type Workspace } from "../lib/model";
 import { Avatar } from "./issue-views";
 import { Icon } from "./icons";
@@ -42,6 +43,7 @@ export function Settings({
   const [member, setMember] = useState("");
   const [name, setName] = useState(workspace?.name ?? "");
   const [feedback, setFeedback] = useState<Feedback>();
+  const [backingUp, setBackingUp] = useState(false);
   const homeScreen = useHomeScreen();
   const page = useRef<HTMLDivElement>(null);
   const canInvite = workspace?.owner === username;
@@ -188,6 +190,42 @@ export function Settings({
                 </p>
               </div>
               <span className="label-chip">MongoDB</span>
+            </div>
+            <div className="settings-storage">
+              <div>
+                <h3>Backup</h3>
+                <p className="muted">
+                  Download every project, issue, and picture as a file native
+                  Tackle can read.
+                </p>
+                {syncPending && (
+                  <p className="settings-warning" role="status">
+                    Changes still waiting to sync are not included in the
+                    backup.
+                  </p>
+                )}
+              </div>
+              <button
+                disabled={backingUp}
+                onClick={async () => {
+                  setBackingUp(true);
+                  try {
+                    const file = await downloadBackup(workspace.id);
+                    setFeedback({
+                      section: "workspace",
+                      tone: "success",
+                      message: `Backup downloaded as ${file}.`,
+                    });
+                  } catch (error) {
+                    report("workspace", error);
+                  } finally {
+                    setBackingUp(false);
+                  }
+                }}
+              >
+                <Icon name="download" />{" "}
+                {backingUp ? "Preparing…" : "Download backup"}
+              </button>
             </div>
             {notice("workspace")}
           </div>

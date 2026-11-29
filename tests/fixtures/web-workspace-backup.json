@@ -1,0 +1,249 @@
+{
+  "version": 6,
+  "next_id": 20,
+  "teamspaces": [
+    {
+      "id": 1,
+      "name": "Studio",
+      "cycles": [
+        {
+          "id": 15,
+          "name": "Cycle 14",
+          "start": "2026-11-23",
+          "end": "2026-12-06"
+        }
+      ]
+    }
+  ],
+  "projects": [
+    {
+      "id": 2,
+      "teamspace_id": 1,
+      "name": "Platform",
+      "key": "PLT",
+      "description": "A little less friction. A lot more flow.",
+      "color": 0,
+      "next_issue": 11
+    },
+    {
+      "id": 3,
+      "teamspace_id": 1,
+      "name": "Website",
+      "key": "WEB",
+      "description": "Our next chapter on the web.",
+      "color": 1,
+      "next_issue": 1
+    },
+    {
+      "id": 4,
+      "teamspace_id": 1,
+      "name": "Mobile app",
+      "key": "MOB",
+      "description": "Great work, wherever you are.",
+      "color": 2,
+      "next_issue": 1
+    }
+  ],
+  "issues": [
+    {
+      "id": 5,
+      "project_id": 2,
+      "number": 1,
+      "title": "Explore keyboard-first navigation",
+      "created_at": 1794000000,
+      "description": "Make every action accessible from the keyboard, with intuitive shortcuts and effortless focus management.",
+      "pictures": [
+        {
+          "id": "native-picture",
+          "width": 512,
+          "height": 512,
+          "png_base64": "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"
+        }
+      ],
+      "status": "Backlog",
+      "priority": "High",
+      "assignee": "",
+      "label": "Design",
+      "starred": true,
+      "estimate": 1,
+      "cycle": "Cycle 14 · Active",
+      "subtasks": [
+        {
+          "text": "Define acceptance criteria",
+          "done": true
+        },
+        {
+          "text": "Build and refine the experience",
+          "done": false
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "project_id": 2,
+      "number": 2,
+      "title": "Add workspace activity feed",
+      "created_at": 1794000000,
+      "description": "Stream real-time events and status transitions into a clean chronological timeline.",
+      "status": "Backlog",
+      "priority": "Medium",
+      "assignee": "test-user",
+      "label": "Feature",
+      "estimate": 2,
+      "cycle": "Cycle 14 · Active"
+    },
+    {
+      "id": 7,
+      "project_id": 2,
+      "number": 3,
+      "title": "Design the project overview",
+      "created_at": 1794000000,
+      "description": "Bring project goals, milestones, and progress together in one focused overview.",
+      "status": "Backlog",
+      "priority": "Medium",
+      "assignee": "test-user",
+      "label": "Improvement",
+      "estimate": 3,
+      "cycle": "Cycle 14 · Active",
+      "subtasks": [
+        {
+          "text": "Define acceptance criteria",
+          "done": true
+        },
+        {
+          "text": "Build and refine the experience",
+          "done": false
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "project_id": 2,
+      "number": 4,
+      "title": "Build notification preferences",
+      "created_at": 1794000000,
+      "description": "Make every action accessible from the keyboard, with intuitive shortcuts and effortless focus management.",
+      "status": "Backlog",
+      "priority": "High",
+      "assignee": "",
+      "label": "Docs",
+      "estimate": 4,
+      "cycle": "Cycle 14 · Active"
+    },
+    {
+      "id": 9,
+      "project_id": 2,
+      "number": 5,
+      "title": "Write the onboarding guide",
+      "created_at": 1794000000,
+      "description": "Stream real-time events and status transitions into a clean chronological timeline.",
+      "status": "Backlog",
+      "priority": "Medium",
+      "assignee": "test-user",
+      "label": "Design",
+      "estimate": 5,
+      "cycle": "Cycle 14 · Active",
+      "subtasks": [
+        {
+          "text": "Define acceptance criteria",
+          "done": true
+        },
+        {
+          "text": "Build and refine the experience",
+          "done": false
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "project_id": 2,
+      "number": 6,
+      "title": "Make search feel instantaneous",
+      "created_at": 1794000000,
+      "description": "Bring project goals, milestones, and progress together in one focused overview.",
+      "status": "InProgress",
+      "priority": "Medium",
+      "assignee": "test-user",
+      "label": "Feature",
+      "estimate": 1,
+      "cycle": "Cycle 14 · Active"
+    },
+    {
+      "id": 11,
+      "project_id": 2,
+      "number": 7,
+      "title": "Create the component library",
+      "created_at": 1794000000,
+      "description": "Make every action accessible from the keyboard, with intuitive shortcuts and effortless focus management.",
+      "status": "InProgress",
+      "priority": "High",
+      "assignee": "",
+      "label": "Improvement",
+      "estimate": 2,
+      "cycle": "Cycle 14 · Active",
+      "subtasks": [
+        {
+          "text": "Define acceptance criteria",
+          "done": true
+        },
+        {
+          "text": "Build and refine the experience",
+          "done": false
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "project_id": 2,
+      "number": 8,
+      "title": "Refine the sign-in experience",
+      "created_at": 1794000000,
+      "description": "Stream real-time events and status transitions into a clean chronological timeline.",
+      "status": "InReview",
+      "priority": "Medium",
+      "assignee": "test-user",
+      "label": "Docs",
+      "estimate": 3,
+      "cycle": "Cycle 14 · Active"
+    },
+    {
+      "id": 13,
+      "project_id": 2,
+      "number": 9,
+      "title": "Set up the project foundation",
+      "created_at": 1794000000,
+      "description": "Bring project goals, milestones, and progress together in one focused overview.",
+      "status": "Done",
+      "priority": "Medium",
+      "assignee": "test-user",
+      "label": "Design",
+      "estimate": 4,
+      "cycle": "Cycle 14 · Active",
+      "subtasks": [
+        {
+          "text": "Define acceptance criteria",
+          "done": true
+        },
+        {
+          "text": "Build and refine the experience",
+          "done": false
+        }
+      ]
+    },
+    {
+      "id": 14,
+      "project_id": 2,
+      "number": 10,
+      "title": "Define our design principles",
+      "created_at": 1794000000,
+      "completed_at": 1794100000,
+      "description": "Make every action accessible from the keyboard, with intuitive shortcuts and effortless focus management.",
+      "status": "Done",
+      "priority": "High",
+      "assignee": "",
+      "label": "Feature",
+      "estimate": 5,
+      "cycle": "Cycle 14 · Active"
+    }
+  ]
+}

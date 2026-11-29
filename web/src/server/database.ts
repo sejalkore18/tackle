@@ -16,6 +16,7 @@ import {
 } from "../lib/model";
 import { decodePicture, members, restore, type Records } from "./records";
 import { applyMutation } from "./mutations";
+import { nativeBackup } from "./backup";
 import { isDeepStrictEqual } from "node:util";
 import { createHash, randomUUID } from "node:crypto";
 export interface MongoRecord extends Document {
@@ -269,6 +270,15 @@ export async function loadWorkspace(
       !!verifyPictures,
     );
     return { ...restore(id, records, pictureContents), loadVersion };
+  });
+}
+/** Native-format backup of the confirmed workspace, read at one cluster time. */
+export async function backupWorkspace(username: string, id: string) {
+  const client = await database();
+  return client.withSession({ snapshot: true }, async (session) => {
+    const metadata = await authorize(client, session, username, id);
+    const records = await readSnapshot(client, session, id, metadata, true);
+    return { name: String(metadata.name), json: nativeBackup(id, records) };
   });
 }
 export async function createWorkspace(

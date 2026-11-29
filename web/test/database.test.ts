@@ -6,6 +6,7 @@ import { MongoMemoryReplSet } from "mongodb-memory-server";
 import { NextRequest } from "next/server";
 import { blankIssue } from "../src/lib/model";
 import {
+  backupWorkspace,
   commitWorkspace,
   createWorkspace,
   database,
@@ -101,6 +102,16 @@ test("authorization checks both membership and owner/collaborator metadata", asy
     .insertOne({ username: "revoked", workspace_ids: [id] });
   await assert.rejects(loadWorkspace("revoked", id), /access/);
   assert.deepEqual(await listWorkspaces("revoked"), []);
+});
+test("only members can download a backup built from confirmed server state", async () => {
+  const { name, json } = await backupWorkspace("test-user", id);
+  const saved = JSON.parse(json);
+  assert.equal(name, "Studio");
+  assert.equal(saved.teamspaces[0].name, "Studio");
+  assert.equal(saved.projects.length, 3);
+  assert.equal(saved.issues.length, 10);
+  await assert.rejects(backupWorkspace("outsider", id), /access/);
+  await assert.rejects(backupWorkspace("revoked", id), /access/);
 });
 test("background revalidation checks access and detects native membership updates without a new revision", async () => {
   const client = await database();
