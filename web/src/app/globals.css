@@ -3156,10 +3156,10 @@ kbd {
   }
   .description-header {
     margin-top: 16px;
-    font-size: 9px;
+    font-size: 13px;
   }
   .description-header .segmented button {
-    font-size: 10px;
+    font-size: 12px;
     min-height: 44px;
     padding: 6px 12px;
   }
@@ -3185,10 +3185,14 @@ kbd {
     font-size: 10px;
   }
   .markdown-editor-footer,
-  .issue-estimate-unit,
-  .subtasks-header h3,
-  .subtasks-count {
+  .issue-estimate-unit {
     font-size: 9px;
+  }
+  .subtasks-header h3 {
+    font-size: 13px;
+  }
+  .subtasks-count {
+    font-size: 11px;
   }
   .editor-inspector {
     border-left: 0;
@@ -3197,10 +3201,13 @@ kbd {
   }
   .editor-inspector > h3 {
     margin-bottom: 8px;
-    font-size: 8px;
+    font-size: 13px;
   }
   .issue-date {
-    font-size: 8px;
+    font-size: 13px;
+  }
+  .issue-date dd {
+    font-size: 12px;
   }
   .issue-assignee-mark {
     font-size: 7px;
@@ -3209,6 +3216,11 @@ kbd {
   .issue-starred,
   .add-subtask {
     font-size: 11px;
+  }
+  /* Property names sit beside 16px values, so keep them readable. */
+  .issue-property > span:first-child,
+  .issue-starred > span {
+    font-size: 14px;
   }
   .issue-property {
     grid-template-columns: 85px minmax(0, 1fr);

@@ -643,6 +643,10 @@ test("issue editor opens without a title caret and fits the title and footer", a
 
   if (!phone) {
     const inspector = dialog.getByRole("heading", { name: "Properties" });
+    await expect(inspector).toHaveCSS("font-size", "11.5px");
+    await expect(
+      dialog.locator(".issue-property > span:first-child").first(),
+    ).toHaveCSS("font-size", "13px");
     const inspectorTop = (await inspector.boundingBox())!.y;
     await dialog.locator(".editor-document").evaluate((element) => {
       element.scrollTop = 250;
@@ -817,12 +821,12 @@ test("narrow dialogs keep actions visible when the visual viewport shrinks", asy
     "font-size",
     "16px",
   );
-  await expect(write).toHaveCSS("font-size", "10px");
-  await expect(preview).toHaveCSS("font-size", "10px");
+  await expect(write).toHaveCSS("font-size", "12px");
+  await expect(preview).toHaveCSS("font-size", "12px");
   await preview.click();
   await expect(preview).toHaveAttribute("aria-pressed", "true");
-  await expect(preview).toHaveCSS("font-size", "10px");
-  await expect(write).toHaveCSS("font-size", "10px");
+  await expect(preview).toHaveCSS("font-size", "12px");
+  await expect(write).toHaveCSS("font-size", "12px");
   await expect(dialog.locator(".markdown p").first()).toHaveCSS(
     "font-size",
     "14px",
@@ -837,6 +841,40 @@ test("narrow dialogs keep actions visible when the visual viewport shrinks", asy
   const properties = dialog.getByRole("heading", { name: "Properties" });
   await properties.scrollIntoViewIfNeeded();
   await expect(properties).toBeInViewport();
+  await expect(properties).toHaveCSS("font-size", "13px");
+  const propertyLabels = await dialog
+    .locator(".issue-property > span:first-child, .issue-starred > span")
+    .evaluateAll((elements) =>
+      elements.map((element) => ({
+        text: element.textContent?.trim(),
+        fontSize: parseFloat(getComputedStyle(element).fontSize),
+        height: element.getBoundingClientRect().height,
+      })),
+    );
+  expect(propertyLabels.map(({ text }) => text)).toEqual([
+    "Project",
+    "Status",
+    "Priority",
+    "Assignee",
+    "Label",
+    "Estimate",
+    "Cycle",
+    "Starred",
+  ]);
+  for (const label of propertyLabels) {
+    expect(label.fontSize, label.text).toBe(14);
+    expect(label.height, label.text).toBeLessThan(label.fontSize * 2);
+  }
+  await expect(dialog.locator(".description-header")).toHaveCSS(
+    "font-size",
+    "13px",
+  );
+  await expect(dialog.getByRole("heading", { name: "Sub-issues" })).toHaveCSS(
+    "font-size",
+    "13px",
+  );
+  await expect(dialog.locator(".issue-date dt")).toHaveCSS("font-size", "13px");
+  await expect(dialog.locator(".issue-date dd")).toHaveCSS("font-size", "12px");
   const status = dialog.getByRole("combobox", { name: "Status" });
   await expect(status).toHaveCSS("font-size", "16px");
   await expect(status).toHaveCSS("min-height", "44px");
