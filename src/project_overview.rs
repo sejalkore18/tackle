@@ -1,4 +1,4 @@
-use super::{design, design::Icon, icon, project_mark};
+use super::{design, design::Icon, icon, mix, project_mark};
 use eframe::egui::{
     self, Align, Align2, Color32, FontId, Frame, Id, Layout, Margin, RichText, Stroke, Vec2,
 };
@@ -30,66 +30,34 @@ pub fn show(ui: &mut egui::Ui, workspace: &Workspace, teamspace: u64) -> Option<
         .map(|count| count.done)
         .sum();
     let (heading, _) =
-        ui.allocate_exact_size(Vec2::new(ui.available_width(), 50.0), egui::Sense::hover());
+        ui.allocate_exact_size(Vec2::new(ui.available_width(), 56.0), egui::Sense::hover());
     ui.painter().text(
         heading.min,
         Align2::LEFT_TOP,
-        "WORKSPACE ROADMAP",
-        FontId::monospace(10.5),
-        colors.accent,
-    );
-    ui.painter().text(
-        heading.min + Vec2::new(0.0, 21.0),
-        Align2::LEFT_TOP,
         "Projects",
-        design::semibold(24.0),
+        design::semibold(26.0),
         colors.text,
     );
-    for (index, (label, value)) in [
-        ("Active Projects", projects.len().to_string()),
-        ("Total Issues", total.to_string()),
-        (
-            "Completion Velocity",
-            format!("{}%", (done * 100).checked_div(total).unwrap_or(0)),
-        ),
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        let position = egui::pos2(
-            heading.right() - 356.0 + index as f32 * 122.0,
-            heading.top() + 14.0,
-        );
-        ui.painter().text(
-            position,
-            Align2::LEFT_TOP,
-            label,
-            FontId::proportional(11.5),
-            colors.subtle,
-        );
-        ui.painter().text(
-            position + Vec2::new(0.0, 19.0),
-            Align2::LEFT_TOP,
-            value,
-            design::semibold(14.0),
-            if index == 2 {
-                colors.categories[1]
-            } else {
-                colors.text
-            },
-        );
-        if index > 0 {
-            let x = position.x - 24.0;
-            design::hairline(
-                ui.painter(),
-                egui::pos2(x, position.y + 5.0),
-                egui::pos2(x, position.y + 29.0),
-            );
-        }
-    }
-    ui.add_space(10.0);
-    ui.separator();
-    ui.add_space(24.0);
+    let percent = (done * 100).checked_div(total).unwrap_or(0);
+    let summary = format!(
+        "{} {} with {} {} in this workspace, {percent}% complete.",
+        projects.len(),
+        if projects.len() == 1 {
+            "project"
+        } else {
+            "projects"
+        },
+        total,
+        if total == 1 { "issue" } else { "issues" },
+    );
+    ui.painter().text(
+        heading.min + Vec2::new(0.0, 36.0),
+        Align2::LEFT_TOP,
+        summary,
+        FontId::proportional(13.0),
+        colors.muted,
+    );
+    ui.add_space(22.0);
     if projects.is_empty() {
         ui.label(
             RichText::new("Create a project to start organizing your issues.").color(colors.muted),
@@ -107,9 +75,9 @@ pub fn show(ui: &mut egui::Ui, workspace: &Workspace, teamspace: u64) -> Option<
                 |ui| {
                     Frame::new()
                         .fill(colors.well)
-                        .stroke(Stroke::new(1.0_f32, colors.border))
-                        .corner_radius(10)
-                        .inner_margin(Margin::symmetric(18, 16))
+                        .stroke(Stroke::new(1.0_f32, mix(colors.border, colors.text, 0.02)))
+                        .corner_radius(14)
+                        .inner_margin(Margin::symmetric(20, 18))
                         .shadow(egui::epaint::Shadow {
                             offset: [0, 2],
                             blur: 6,
@@ -131,7 +99,7 @@ pub fn show(ui: &mut egui::Ui, workspace: &Workspace, teamspace: u64) -> Option<
                                     )
                                     .size()
                                     .x
-                                    + 39.0;
+                                    + 56.0;
                                 let text_width =
                                     (ui.available_width() - key_width - 12.0).max(120.0);
                                 ui.allocate_ui_with_layout(
@@ -153,13 +121,14 @@ pub fn show(ui: &mut egui::Ui, workspace: &Workspace, teamspace: u64) -> Option<
                                                     .on_hover_text(&p.name);
                                                 },
                                             );
-                                            design::mono_pill(
-                                                ui,
-                                                &format!(
+                                            ui.label(
+                                                RichText::new(format!(
                                                     "{}%",
                                                     (done * 100).checked_div(all).unwrap_or(0)
-                                                ),
-                                                colors.muted,
+                                                ))
+                                                .monospace()
+                                                .size(11.5)
+                                                .color(color),
                                             );
                                         });
                                         ui.add_space(2.0);
@@ -176,20 +145,32 @@ pub fn show(ui: &mut egui::Ui, workspace: &Workspace, teamspace: u64) -> Option<
                                 );
                                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                     icon(ui, Icon::Arrow, colors.muted, 16.0);
-                                    ui.label(
-                                        RichText::new(&p.key)
-                                            .monospace()
-                                            .size(12.0)
-                                            .color(colors.muted),
+                                    ui.add_space(4.0);
+                                    let (slot, _) = ui.allocate_exact_size(
+                                        Vec2::new(key_width - 28.0, 20.0),
+                                        egui::Sense::hover(),
+                                    );
+                                    design::id_tag_at(
+                                        ui.painter(),
+                                        slot.left_center(),
+                                        &p.key,
+                                        color,
+                                        11.0,
                                     );
                                 });
                             });
                             ui.add_space(12.0);
                             let (bar, _) = ui.allocate_exact_size(
-                                Vec2::new(ui.available_width(), 4.0),
+                                Vec2::new(ui.available_width(), 5.0),
                                 egui::Sense::hover(),
                             );
                             ui.painter().rect_filled(bar, 3, colors.track);
+                            ui.painter().rect_stroke(
+                                bar,
+                                3,
+                                Stroke::new(0.6_f32, mix(colors.border, colors.track, 0.3)),
+                                egui::StrokeKind::Inside,
+                            );
                             let progress = if all == 0 {
                                 0.0
                             } else {

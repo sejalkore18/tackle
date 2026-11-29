@@ -194,28 +194,28 @@ pub fn help(ui: &mut egui::Ui) -> bool {
             ui.spacing_mut().item_spacing.y = 0.0;
             match tab {
                 0 => {
-                    shortcut_group(ui, "NAVIGATE", NAVIGATION);
-                    shortcut_group(ui, "CREATE", CREATE);
+                    shortcut_group(ui, "Navigate", NAVIGATION);
+                    shortcut_group(ui, "Create", CREATE);
                     note(ui, "Plain N works outside text fields. Global shortcuts pause while a dialog or menu is open.");
-                    shortcut_group(ui, "BOARD & LIST", MOVE);
+                    shortcut_group(ui, "Board & list", MOVE);
                     note(ui, "Move commands act on the focused issue. Search commands act in the search field.");
                 }
                 1 => {
-                    group(ui, "JUMP TO A FIELD", |ui| {
+                    group(ui, "Jump to a field", |ui| {
                         for (index, (_, _, label)) in ISSUE_FIELDS.iter().enumerate() {
                             shortcut_row(ui, label, &[&format!("⌘{}", index + 1)], index > 0);
                         }
                     });
                     note(ui, "Description opens in Write mode. Project can be chosen when creating an issue; dates are recorded automatically.");
-                    shortcut_group(ui, "SAVE & NAVIGATE", SAVE);
+                    shortcut_group(ui, "Save & navigate", SAVE);
                     note(ui, "Close property menus before saving. Previous / next saves the current draft before opening another issue.");
                 }
                 _ => {
-                    shortcut_group(ui, "FOCUS & MENUS", FOCUS);
+                    shortcut_group(ui, "Focus & menus", FOCUS);
                     note(ui, "Tab stays inside the active dialog. Menus return focus to their trigger when closed.");
-                    shortcut_group(ui, "TEXT & SUBTASKS", TEXT);
+                    shortcut_group(ui, "Text & subtasks", TEXT);
                     note(ui, "Tab moves out of multiline fields. Paste images in the description with ⌘V.");
-                    shortcut_group(ui, "THIS WINDOW", REFERENCE);
+                    shortcut_group(ui, "This window", REFERENCE);
                 }
             }
         });
@@ -261,13 +261,7 @@ fn note(ui: &mut egui::Ui, text: &str) {
 
 fn group(ui: &mut egui::Ui, heading: &str, contents: impl FnOnce(&mut egui::Ui)) {
     let colors = crate::theme::palette(ui.ctx());
-    ui.label(
-        RichText::new(heading)
-            .monospace()
-            .size(10.0)
-            .extra_letter_spacing(1.0)
-            .color(colors.subtle),
-    );
+    super::design::section_label(ui, heading);
     ui.add_space(8.0);
     egui::Frame::new()
         .fill(super::mix(colors.bg, colors.card, 0.55))

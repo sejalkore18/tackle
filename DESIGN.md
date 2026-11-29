@@ -11,13 +11,17 @@ omit that adjustment. Display scale and zoom affect the final rasterization.
 
 ## 1. Design direction
 
-Tackle is a focused desktop workspace for organizing issues. Its aesthetic is a
-dense, quiet interface with Dark and Light appearance options. Dark uses near-black
-blue-tinted surfaces; Light keeps that blue-black character with lifted blacks
-and brighter metadata. Both use
-fine borders, soft elevation, clear typography, and sparing violet accents. The
-layout is inspired by Linear, with native macOS window behavior and an offline-first
-workflow.
+Tackle is a focused desktop workspace for organizing issues. Its aesthetic,
+“ultraviolet ink”, is a dense, quiet interface with Dark and Light appearance
+options. Dark uses violet-tinted blacks and lilac-grey neutrals; Light keeps that
+character with lifted blacks and brighter metadata. Both use fine borders, raised
+surfaces lit along their top edge, IBM Plex typography, and one ultraviolet action
+color. Native macOS window behavior and the offline-first workflow are unchanged.
+
+Tackle's signature is the **identifier tag**: issue and project keys are drawn as
+small pointed tags with a punched hole in the project's color (`design::id_tag`).
+Use it wherever an issue reference or project key is shown as identity. Keep other
+decoration quiet so the tag stays recognizable.
 
 Use these principles when deciding how a new feature should look:
 
@@ -119,15 +123,15 @@ The historical uppercase token names below describe Dark's palette fields
 
 | Rust token | Hex | RGB | Existing role |
 | --- | --- | --- | --- |
-| `BG` | `#0A0C12` | 10, 12, 18 | Main canvas and recessed input areas |
-| `SIDEBAR` | `#08090E` | 8, 9, 14 | Sidebar; global window surface |
-| `CARD` | `#121520` | 18, 21, 32 | Cards, controls, dropdowns, subtle row hover |
-| `BORDER` | `#1B1D26` | 27, 29, 38 | Hairlines, outlines and low-emphasis separators |
-| `TEXT` | `#F1F5F9` | 241, 245, 249 | Primary content and selected labels |
-| `MUTED` | `#94A3B8` | 148, 163, 184 | Secondary text, metadata, inactive icons |
-| `SUBTLE` | `#64748B` | 100, 116, 139 | Tertiary metadata, quiet captions and hints |
-| `ACCENT` | `#818CF8` | 129, 140, 248 | Selection markers, review state, emphasis |
-| `PRIMARY` | `#6A66E8` | 106, 102, 232 | Filled primary action |
+| `BG` | `#0B0A10` | 11, 10, 16 | Main canvas and recessed input areas |
+| `SIDEBAR` | `#08070C` | 8, 7, 12 | Sidebar; global window surface |
+| `CARD` | `#14121C` | 20, 18, 28 | Cards, controls, dropdowns, subtle row hover |
+| `BORDER` | `#221F2D` | 34, 31, 45 | Hairlines, outlines and low-emphasis separators |
+| `TEXT` | `#EEEBF6` | 238, 235, 246 | Primary content and selected labels |
+| `MUTED` | `#A39FB7` | 163, 159, 183 | Secondary text, metadata, inactive icons |
+| `SUBTLE` | `#827D9A` | 130, 125, 154 | Tertiary metadata, quiet captions and hints |
+| `ACCENT` | `#A796FF` | 167, 150, 255 | Selection markers, review state, emphasis |
+| `PRIMARY` | `#6D4EF5` | 109, 78, 245 | Filled primary action (ultraviolet) |
 
 Use `TEXT` for information the user must read to complete a task. `SUBTLE` is not
 a substitute for primary labels or actionable error text. This palette documents
@@ -136,16 +140,15 @@ rating. Check contrast and legibility when adding new pairings.
 
 ### Light palette
 
-Light stays close to Dark's blue-black palette while lifting the darkest surfaces
-and increasing secondary/tertiary text contrast. Use `bg #11131A`,
-`sidebar #0F1117`, `card #1B1F2B`, `border #2E3443`, `text #F1F5F9`,
-`muted #BAC6D8`, `subtle #9EADC4`, and `accent #98A1FF`.
-Board wells use `#151822`, modals `#181B25`, headers `#141720`, recessed controls
-`#101219`, and progress tracks `#0F1118`. Hover and active fills are `#232837`
-and `#2B2F43`; card hover uses `#202534`. Text selection retains Dark's
-`#3B3658` fill. Primary actions use white text on `#635FD8`, with `#6C67E0`
-hover and `#5753C7` pressed fills. Filled accent checkboxes use `#11131A`
-checkmarks for contrast.
+Light stays close to Dark's violet-black palette while lifting the darkest surfaces
+and increasing secondary/tertiary text contrast. Use `bg #141219`,
+`sidebar #110F16`, `card #1F1C28`, `border #342F43`, `text #EEEBF6`,
+`muted #C4BFD8`, `subtle #A8A2C0`, and `accent #B5A7FF`.
+Board wells use `#18161F`, modals `#1C1A25`, recessed controls `#121017`, and
+progress tracks `#100E16`. Hover and active fills are `#272333` and `#2F2A3E`;
+card hover uses `#24212F`. Text selection retains Dark's `#3A2F66` fill. Primary
+actions use white text on `#6447E0`, with `#6D50E8` hover and `#5A3ED0` pressed
+fills. Filled accent checkboxes and the Done status check use `#141219` ink.
 
 Reuse Dark's typography, motion, geometry, shadows, errors, and categorical hues;
 category index 0 uses Light's accent. Saved project color indexes remain stable.
@@ -161,12 +164,12 @@ Preserve its ordering: existing saved projects store the color index.
 
 | Index | Hex | RGB | Existing association |
 | --- | --- | --- | --- |
-| 0 | `#818CF8` | 129, 140, 248 | Violet; accent, Feature label, review |
-| 1 | `#2DD49B` | 45, 212, 155 | Green; completed work and positive feedback |
-| 2 | `#FBBF24` | 251, 191, 36 | Amber; in-progress work, Docs, filled stars |
-| 3 | `#22D3EE` | 34, 211, 238 | Cyan; Improvement label |
-| 4 | `#FB7185` | 251, 113, 133 | Rose; Design and Bug labels |
-| 5 | `#C4C5CF` | 196, 197, 207 | Neutral project identity option |
+| 0 | `#A796FF` | 167, 150, 255 | Violet; accent, Feature label, review |
+| 1 | `#3DD9A0` | 61, 217, 160 | Green; completed work and positive feedback |
+| 2 | `#F5BD4A` | 245, 189, 74 | Amber; in-progress work, Docs, filled stars |
+| 3 | `#4BC8EE` | 75, 200, 238 | Cyan; Improvement label |
+| 4 | `#FF7097` | 255, 112, 151 | Rose; Design and Bug labels |
+| 5 | `#CAC6D8` | 202, 198, 216 | Neutral project identity option |
 
 A project's chosen color is its identity, not its issue status or priority. Do not
 reinterpret saved project color indexes when introducing a new feature.
@@ -175,12 +178,12 @@ reinterpret saved project color indexes when introducing a new feature.
 
 | Meaning | Color | Additional cue |
 | --- | --- | --- |
-| Backlog | `MUTED` | Segmented outline circle |
-| In progress | `#FBBF24` | Partially filled circular status symbol |
-| In review | `ACCENT` | Larger filled circular sector |
-| Done | `#2DD49B` | Outlined circle with a check |
-| Urgent priority | `#ED787D` / RGB 237, 120, 125 | Priority bars and priority label/tooltip |
-| High priority | `#F59E0B` / RGB 245, 158, 11 | Priority bars and priority label/tooltip |
+| Backlog | `MUTED` | Ring of ten beads (not yet started) |
+| In progress | Category 2 amber | Ring with a quarter sector |
+| In review | `ACCENT` | Ring with a three-quarter sector |
+| Done | Category 1 green | Solid disc with an ink check |
+| Urgent priority | `#F2737B` / RGB 242, 115, 123 | Priority bars and priority label/tooltip |
+| High priority | `#F5A33B` / RGB 245, 163, 59 | Priority bars and priority label/tooltip |
 | Medium / Low / None priority | `MUTED` | Two / one / zero active bars respectively |
 | Design / Bug labels | `#FB7185` | Visible label text |
 | Feature label | `ACCENT` | Visible label text |
@@ -198,16 +201,16 @@ These are existing component-specific values, not replacements for core tokens.
 
 | Surface/state | Value | Where it belongs |
 | --- | --- | --- |
-| Board well / roadmap project frame | `#0D0F17` | Recessed board columns and roadmap cards |
-| Modal body | `#0E1018` | Shared editor modal frame |
-| Board/List segmented-control housing | `#06070A` | Toolbar view switch |
-| Roadmap progress track | `#050608` | Behind project completion fill |
-| Global hovered widget | `#1A1E2C` | Default egui widget fill |
-| Global hover outline | `#56507A` | Default egui hovered-widget outline |
-| Global active widget | `#23263A` | Default egui active-widget fill |
-| Text selection background | `#3B3658` | Text selection with `ACCENT` outline |
-| Primary action hover/focus | `#7A77F2` | `primary()` button |
-| Primary action pressed | `#5753D2` | `primary()` button |
+| Board well / roadmap project frame | `#0E0D14` | Board lanes, list groups and roadmap cards |
+| Modal body | `#100F16` | Shared editor modal frame and welcome card |
+| Board/List segmented-control housing | `#07060A` | Toolbar view switch |
+| Roadmap progress track | `#060509` | Behind project completion fill |
+| Global hovered widget | `#1B1925` | Default egui widget fill |
+| Global hover outline | `#4D4472` | Hovered widgets and hovered issue cards |
+| Global active widget | `#241F33` | Default egui active-widget fill |
+| Text selection background | `#3A2F66` | Text selection with `ACCENT` outline |
+| Primary action hover/focus | `#7254F6` | `primary()` button |
+| Primary action pressed | `#5D3FE0` | `primary()` button |
 | Primary action text | `#FFFFFF` | Filled primary action only |
 | Modal scrim | RGBA 3, 4, 8, 180 | Shared modal backdrop; keeps the board faintly visible; alpha is on a 0–255 scale |
 | Error surface tint | `#44252A` | Mixed into `CARD` at 16% for error notices |
@@ -250,13 +253,13 @@ formula where the current UI uses a derived fill instead of approximating its he
 
 | Treatment | Existing formula |
 | --- | --- |
-| Selected sidebar row | `mix(SIDEBAR, TEXT, 0.07)` |
+| Selected sidebar row | `mix(SIDEBAR, ACCENT, 0.10)`, accent icon, medium label |
 | Selected filter / hovered filter | `mix(BG, TEXT, 0.09)` / `mix(BG, TEXT, 0.04)` |
 | Selected dropdown item | `mix(CARD, ACCENT, 0.18)` |
 | Hovered/active dropdown item | `mix(CARD, TEXT, 0.08)` |
-| Label-chip background | `mix(CARD, label_color, 0.10)` |
+| Label-chip background | `mix(CARD, label_color, 0.11)` |
 | Label-chip text | `mix(label_color, TEXT, 0.20)` |
-| Shortcut-pill background | `mix(BG, TEXT, 0.04)` |
+| Shortcut keycap face | `mix(CARD, TEXT, 0.05)` over a darker 1.5-point lip |
 
 Do not treat alpha glows, selection fills, category chips, and primary-action
 fills as interchangeable accent treatments.
@@ -270,10 +273,11 @@ All fonts are bundled and work offline. Keep their SIL Open Font License files i
 
 | Role | Family / bundled file | Rust entry point |
 | --- | --- | --- |
-| Interface text, regular | Plus Jakarta Sans / `PlusJakartaSans-Regular.ttf` | `FontId::proportional(size)` or `RichText::size` |
-| Emphasized content, medium | Plus Jakarta Sans / `PlusJakartaSans-Medium.ttf` | `design::medium(size)` |
-| Headings and stronger labels, semibold | Plus Jakarta Sans / `PlusJakartaSans-SemiBold.ttf` | `design::semibold(size)` |
-| Identifiers, dates, counts, shortcuts, code | JetBrains Mono / `JetBrainsMono-Regular.ttf` | `FontId::monospace(size)` or `RichText::monospace()` |
+| Interface text, regular | IBM Plex Sans / `IBMPlexSans-Regular.ttf` | `FontId::proportional(size)` or `RichText::size` |
+| Emphasized content, medium | IBM Plex Sans / `IBMPlexSans-Medium.ttf` | `design::medium(size)` |
+| Headings and stronger labels, semibold | IBM Plex Sans / `IBMPlexSans-SemiBold.ttf` | `design::semibold(size)` |
+| Identifiers, dates, counts, shortcuts, code | IBM Plex Mono / `IBMPlexMono-Regular.ttf` | `FontId::monospace(size)` or `RichText::monospace()` |
+| Symbol fallback (for example ⌥) | JetBrains Mono / `JetBrainsMono-Regular.ttf` | Second font in every family chain |
 
 `configure()` registers named `medium` and `semibold` families. Use those helpers
 for interface weights rather than assuming `.strong()` selects the bundled
@@ -287,15 +291,16 @@ These are representative component roles, not a universal scale to apply blindly
 
 | Role | Size | Family/weight |
 | --- | --- | --- |
-| Roadmap / settings page title | 24 | Semibold |
+| Roadmap page title | 26 | Semibold |
+| Settings page title / welcome heading | 24 | Semibold |
 | Issue editor title | 24 | Semibold, 30-point line height |
 | Project-creation heading | 18 | Semibold |
 | Roadmap project name | 15 | Semibold |
 | App identity / roadmap metric values | 14 | Semibold |
 | Grouped list issue title | 13.5 | Regular |
 | Default body / sidebar navigation | 13 | Regular |
-| Board issue title | 13 | Medium |
-| Grouped-list status heading | 13 | Semibold |
+| Board issue title | 13.5 | Medium |
+| Board lane / grouped-list status heading | 13.5 | Semibold |
 | Primary button / modal Cancel label | 12.5 | Regular |
 | Default button / dropdown body and rows | 12 | Regular |
 | Property captions / description heading | 11.5 | Regular |
@@ -310,10 +315,11 @@ Markdown headings use 21, 18, 16, 15, 14, and 13.5 points for levels 1–6. Keep
 preview's heading/list/code/table hierarchy in its renderer instead of styling
 Markdown blocks like application chrome.
 
-Use sentence case for actions and property names. Small uppercase monospace
-captions are reserved for structural labels such as `WORKSPACE ROADMAP` and
-project/property dropdown sections. Do not make all body text uppercase or use
-monospace for long prose. Truncate compact metadata deliberately; wrap issue titles
+Use sentence case for actions, property names, and section headings. Group
+headings use `design::section_label` (11.5-point semibold `MUTED`); dropdown
+sections use `design::dropdown_heading`. Do not add tracked all-caps eyebrows,
+monospace captions for prose metadata, or labels above content that already
+explains itself. Monospace is for identifiers, counts, dates, and code. Truncate compact metadata deliberately; wrap issue titles
 and description content where their existing components do.
 
 ## 5. Layout, spacing and density
@@ -365,25 +371,27 @@ the whole UI to a new spacing system.
 | Global item spacing | 7 horizontally, 5 vertically |
 | Global button padding | 10 horizontally, 6 vertically |
 | Default interaction height | 25 |
-| Default widget radius | 5 |
+| Default widget radius | 7 |
 | Icon-button hit rectangle | 25 × 25; glyph drawn inside a 5-point inset |
-| Toolbar tabs | 28 high; 6-point radius |
-| Secondary sidebar action | 32 high; 6-point radius |
-| Primary action | Text size plus 30 horizontal / 16 vertical padding; 8-point radius |
-| Chips / shortcut pills | 5-point radius; typically 7 extra vertical points |
-| Dropdown | 8-point radius; 6-point inner margin; 26-point interaction height |
-| Board well | 12-point radius; 12-point inner margin; 14-point column gap |
-| Board issue card | 11-point radius; 14-point inner margin |
-| Grouped list | 12-point outer radius; 40-point status heading; 44-point issue rows |
-| Roadmap project card | 10-point radius; 18 horizontal / 16 vertical padding |
+| Toolbar tabs | 28 high; 7-point radius; selected tab lit along its top edge |
+| Secondary sidebar action | 32 high; 8-point radius |
+| Primary action | Text size plus 30 horizontal / 16 vertical padding; 8-point radius, ultraviolet under-glow and light top lip |
+| Chips | Fully rounded (radius = half height); typically 7 extra vertical points |
+| Shortcut keycaps | 4-point radius with a darker lower lip (`design::keycap`) |
+| Identifier tag | Pointed left end, 3-point corners, project-colored hole (`design::id_tag`) |
+| Dropdown | 10-point radius; 6-point inner margin; 26-point interaction height |
+| Board lane | 14-point radius; 12-point inner margin; 14-point column gap |
+| Board issue card | 10-point radius; 14 horizontal / 12 vertical margin |
+| Grouped list | 14-point outer radius; 40-point status heading; 44-point issue rows |
+| Roadmap project card | 14-point radius; 20 horizontal / 18 vertical padding |
 | Shared editor modal | 14-point radius; 1-point inner margin |
 | Issue property row | 44 high with a 68-point caption and 32-point control |
 
 Hairlines are usually 1 point using `BORDER`. Chip outlines are typically 0.6
 points; some compact controls use 0.5–0.7. Keep those differences local. Borders
 should define surfaces quietly rather than making every item look selected.
-The centered 64 × 2 point board status accent sits about 6 points below the top
-border of its column.
+Each board lane is lit only by its status: a 28 × 2 point status-colored stroke
+on the lane's top edge, aligned with the status symbol. Lanes have no glow.
 
 ### Responsiveness
 
@@ -465,16 +473,22 @@ Unassigned. They also retain historical assignees on issues in that workspace.
 
 ### Cards, lists and roadmap
 
-A board card has a status/identifier row, title, supporting description or subtask
-progress, divider, and label/estimate/assignee footer. Keep identifier/priority
-metadata subordinate to the title. Hover gently changes the fill toward
-`#161A28`, strengthens its outline, and increases elevation.
+A board card has an identifier-tag/star/priority row, title, supporting description
+or subtask progress, and a label/estimate/assignee footer without a divider. The
+lane already shows status, so cards do not repeat the status symbol. Narrow cards
+drop the estimate before it can collide with the assignee. Keep identifier/priority
+metadata subordinate to the title. Hover moves the fill toward `CARD_HOVER`, tints
+the outline toward the hover outline, and increases elevation; every card keeps a
+one-point top-edge highlight.
 
 Grouped lists preserve the same issue identity and semantic colors in a denser
 row presentation. Keep priorities, identifiers, title, labels, dates, and avatars
 aligned; hide optional metadata when space is constrained.
 
-Roadmap cards show the project identity, short description, completion track,
+The roadmap opens with a 26-point title and a one-sentence workspace summary
+(projects, issues and completion) instead of a metric strip. Roadmap cards show
+the project identity, the project-colored completion percentage, the project key
+as an identifier tag, short description, completion track,
 completed/total count, and active/done metrics. Each card has an explicit Edit
 action for the name, description, issue prefix, and color. Clicking the rest of
 the card opens its issues. Long names and descriptions truncate with full-text
@@ -518,11 +532,18 @@ thumbnail's display dimensions must not affect saved or copied data.
 Launch opens the remembered account's validated local cache when a saved session
 exists. Otherwise, launch and Settings → Log out open the standalone welcome page
 without the sidebar.
-Use the bundled mark, 24-point semibold heading, and centered 456-point dark card
-with 28-point padding, fine border, and 14-point radius. Username and masked password
-fields are 40 points high. The violet Sign in action enables for nonblank fields.
-Create new user switches to the matching creation form; Back to sign in clears the
-fields. Focus Username on entry and support Tab, Shift-Tab, and Return. Workspace
+The page follows the web sign-in: a faint violet glow and masked 24-point dot
+grid behind the content, the mark in a 44-point accent-tinted tile beside a
+24-point “Tackle” wordmark, and a centered 420-point modal-colored card with a
+16-point radius, accent-tinted border, and a violet light along its top edge.
+Headings read “Welcome back” / “Create your account” with a one-line explanation.
+Username and password fields are 48 points high with leading person/lock icons,
+recessed fills, and an accent outline on focus; the password field has an inline
+Show/Hide toggle. Errors appear above the full-width gradient Sign in action, which
+carries an arrow and enables for nonblank fields. Create new user / Back to sign in
+is a full-width accent text link that switches forms and clears the fields. Below
+640 points of height, the wordmark moves inside the card and fields shrink to 44
+points so every control remains visible at the minimum window size. Focus Username on entry and support Tab, Shift-Tab, and Return. Workspace
 shortcuts are inactive here.
 
 Authentication runs on a worker thread. Disable submission and form switching while
@@ -776,8 +797,10 @@ there is an intentional visual update.
 
 The Next.js application in `web/` follows the same palette, bundled typography,
 branding, semantic colors, surface treatments, and draft/Save/Cancel hierarchy.
-Its CSS variables map to `Palette` roles; Dark and Light retain their existing
-blue-black appearance. Keep mobile adaptations within this visual language.
+Its CSS variables map to `Palette` roles. The web app has not yet adopted the
+native “ultraviolet ink” palette, IBM Plex typography, or identifier tags; it still
+uses the previous blue-black palette with Plus Jakarta Sans and JetBrains Mono
+until it is ported. Keep mobile adaptations within this visual language.
 Align the sidebar brand with its left-aligned workspace and navigation content.
 Global web errors, connectivity warnings, and update messages use the same
 bottom-corner toast treatment as native feedback. On phones, use 12-pixel

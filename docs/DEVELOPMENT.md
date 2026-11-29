@@ -14,7 +14,7 @@ See [DESIGN.md](../DESIGN.md) for the UI design system, exact palette, typograph
 Release builds use full LTO and a single codegen unit to reduce executable size;
 this trades some build time for cross-crate optimization while preserving panic unwinding.
 
-Typography uses the supplied Plus Jakarta Sans (regular, medium, and semibold) for the interface and JetBrains Mono for identifiers, dates, metrics, and shortcut badges. Both are bundled for offline use under the SIL Open Font License; their licenses are in `assets/fonts/` and the app resources. Icons are drawn as vectors.
+Typography uses IBM Plex Sans (regular, medium, and semibold) for the interface and IBM Plex Mono for identifiers, dates, metrics, and shortcut badges. JetBrains Mono stays bundled as a glyph fallback for keyboard symbols Plex lacks. All are bundled for offline use under the SIL Open Font License; their licenses are in `assets/fonts/` and the app resources. Icons are drawn as vectors.
 
 The Tackle app icon is embedded in the executable for the Dock and included as an `.icns` resource for Finder. The full desktop artwork is preserved in `assets/Tackle.svg`. The transparent lightweight mark in `assets/Tackle-mark.svg` is used by the sidebar and brief launch splash. Regenerate the PNG assets and all macOS icon sizes with:
 

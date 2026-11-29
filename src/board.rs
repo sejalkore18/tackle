@@ -3,7 +3,7 @@ use super::{
     design::Icon,
     icon_button, issue_card, issue_card_with_id, mix,
     motion::{self, PaintCapture, Pose, Transition, WellTransition},
-    pill, status_color, status_dot,
+    status_color, status_dot,
 };
 use eframe::egui::{self, Align, Frame, Id, Layout, Pos2, Rect, RichText, Stroke, Vec2};
 use std::collections::HashMap;
@@ -436,58 +436,50 @@ fn column(
     let mut viewport = Rect::NOTHING;
     let mut max_scroll = 0.0;
     let mut highlight = None;
+    let color = status_color(status, colors);
     let frame = Frame::new()
         .fill(colors.well)
-        .stroke(Stroke::new(1.0_f32, colors.border))
-        .corner_radius(12)
+        .stroke(Stroke::new(1.0_f32, mix(colors.border, colors.well, 0.35)))
+        .corner_radius(14)
         .inner_margin(12)
         .show(ui, |ui| {
             ui.set_width(content_width);
             ui.set_min_height(height);
             highlight = Some((ui.layer_id(), ui.painter().add(egui::Shape::Noop)));
-            let accent_offset = Vec2::new(0.0, -8.0);
-            let glow = Rect::from_min_size(
-                ui.cursor().min + accent_offset,
-                Vec2::new(content_width, 44.0),
+            // A lane is lit only by its status: a short stroke at the top edge.
+            let lane = ui.max_rect().expand(12.0);
+            ui.painter().line_segment(
+                [
+                    lane.left_top() + Vec2::new(18.0, 0.5),
+                    lane.left_top() + Vec2::new(46.0, 0.5),
+                ],
+                Stroke::new(2.0_f32, mix(colors.well, color, 0.85)),
             );
-            let color = status_color(status, colors);
-            design::radial_glow(
-                ui.painter(),
-                glow,
-                glow.center_top(),
-                Vec2::new(130.0, 50.0),
-                color,
-                16,
-            );
-            let (bar, _) =
-                ui.allocate_exact_size(Vec2::new(content_width, 5.0), egui::Sense::hover());
-            ui.painter().rect_filled(
-                Rect::from_center_size(bar.center() + accent_offset, Vec2::new(64.0, 2.0)),
-                1,
-                mix(colors.bg, color, 0.6),
-            );
-            ui.add_space(1.0);
+            ui.add_space(2.0);
             ui.allocate_ui_with_layout(
                 Vec2::new(content_width, 36.0),
                 Layout::left_to_right(Align::Center),
                 |ui| {
-                    ui.add_space(6.0);
+                    ui.add_space(4.0);
                     status_dot(ui, status);
+                    ui.add_space(1.0);
                     let heading =
-                        ui.label(RichText::new(status.label()).font(design::semibold(13.0)));
+                        ui.label(RichText::new(status.label()).font(design::semibold(13.5)));
                     if today && status == Status::Done {
                         heading
                             .on_hover_text("Issues completed today in your Mac's local timezone.");
                     }
-                    pill(
-                        ui,
-                        &issues
-                            .iter()
-                            .filter(|issue| issue.status == status)
-                            .count()
-                            .to_string(),
-                        colors.muted,
-                        mix(colors.bg, colors.text, 0.045),
+                    ui.label(
+                        RichText::new(
+                            issues
+                                .iter()
+                                .filter(|issue| issue.status == status)
+                                .count()
+                                .to_string(),
+                        )
+                        .monospace()
+                        .size(11.5)
+                        .color(colors.subtle),
                     );
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if icon_button(ui, Icon::Plus, "Add issue to this column").clicked() {
@@ -516,12 +508,11 @@ fn column(
                 .scroll_source(scroll_source)
                 .show(ui, |ui| {
                     for issue in issues.iter().filter(|issue| issue.status == status) {
-                        let key = projects
+                        let project = projects
                             .iter()
-                            .find(|project| project.id == issue.project_id)
-                            .map_or("", |project| project.key.as_str());
+                            .find(|project| project.id == issue.project_id);
                         let capture = PaintCapture::begin(ui);
-                        let response = issue_card(ui, issue, key, ui.available_width());
+                        let response = issue_card(ui, issue, project, ui.available_width());
                         if response.drag_started_by(egui::PointerButton::Primary)
                             && ctx.input(|input| input.focused)
                         {
@@ -588,10 +579,9 @@ fn floating(
     let Some(issue) = issues.iter().find(|issue| issue.id == id) else {
         return;
     };
-    let key = projects
+    let project = projects
         .iter()
-        .find(|project| project.id == issue.project_id)
-        .map_or("", |project| project.key.as_str());
+        .find(|project| project.id == issue.project_id);
     egui::Area::new(Id::new("drag_preview"))
         // A cancelled card can return to a slot outside the scrolled viewport.
         // Do not let Area clamp that flight back onto the screen.
@@ -605,7 +595,7 @@ fn floating(
             let response = issue_card_with_id(
                 ui,
                 issue,
-                key,
+                project,
                 rect.width(),
                 Id::new(("lifted_issue", id)),
                 Some(lift),
