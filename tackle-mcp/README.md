@@ -99,6 +99,13 @@ Open Codex in the project's code repository. Enter `$work TAC-42` to implement
 one issue or `$work "My Project"` to process its backlog. A standalone command
 such as `work sm-tracker` also works when it clearly identifies the target. If
 multiple workspaces match, add `--workspace "Personal"` or supply a workspace ID.
+Before claiming, the worker rewrites a ticket that does not meet the issue
+standard (title, template headings, acceptance criteria, size limits, and type
+label), splitting it if it holds independent outcomes. It keeps the original
+request, leaves tickets that need a decision in **Backlog** under
+`## Open questions`, and skips this step with `--no-format`. The skill ships its
+own copy of the issue standard; keep `skills/work/references/issue-standard.md`
+identical to the `tackle-pm` copy.
 The worker checks `Depends on: TAC-41` declarations before claiming an issue
 and defers it if the prerequisite deliverable is unavailable.
 Codex checks off verified subtasks and submits verified tickets to **In Review**.
