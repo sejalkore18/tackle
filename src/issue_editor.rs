@@ -1,6 +1,6 @@
 use super::{
     Issue, Priority, Status, Workspace,
-    design::{self, Icon, icon, icon_button, icon_button_with_id},
+    design::{self, Icon, icon, icon_button},
     issue_date, keyboard, mix, status_dot,
 };
 use eframe::egui::{
@@ -26,7 +26,6 @@ pub struct State {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum CopyTarget {
     Reference,
-    Markdown,
 }
 
 impl State {
@@ -666,7 +665,6 @@ impl IssueEditor<'_> {
     }
 
     fn footer(&mut self, ui: &mut egui::Ui, actions: &mut Actions) {
-        let colors = crate::theme::palette(ui.ctx());
         row(ui, FOOTER_HEIGHT, 24.0, 24.0, |ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
             if !self.is_new
@@ -681,20 +679,6 @@ impl IssueEditor<'_> {
                     self.state.focus_delete_reference = true;
                     ui.ctx().request_repaint();
                 }
-            }
-            if icon_button_with_id(
-                ui,
-                Id::new("issue_copy_markdown"),
-                Icon::Copy,
-                "Copy issue as Markdown",
-            )
-            .clicked()
-            {
-                self.state
-                    .copy(ui, CopyTarget::Markdown, as_markdown(self.draft));
-            }
-            if self.state.copied(CopyTarget::Markdown) {
-                ui.label(RichText::new("Copied").size(11.0).color(colors.muted));
             }
             super::issue_prompt::show(ui, self.draft, self.workspace, self.is_new);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -846,23 +830,6 @@ fn save_button(ui: &mut egui::Ui, is_new: bool, enabled: bool) -> egui::Response
     keyboard::focus(ui, &response);
     response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, label));
     response
-}
-
-fn as_markdown(issue: &Issue) -> String {
-    use std::fmt::Write as _;
-    let mut markdown = format!("# {}\n\n{}\n\n", issue.title, issue.description);
-    for (index, task) in issue.subtasks.iter().enumerate() {
-        if index > 0 {
-            markdown.push('\n');
-        }
-        let _ = write!(
-            markdown,
-            "- [{}] {}",
-            if task.done { "x" } else { " " },
-            task.text
-        );
-    }
-    markdown
 }
 
 fn row(

@@ -518,7 +518,7 @@ actions. Add inserts a blank row and focuses its title. Properties lists Project
 Status, Priority, Assignee, Label, Estimate, Cycle, and Starred in that order,
 with Created at the bottom for saved issues. Label supports custom text and
 suggestions. Cycle and Estimate are editable fields. The footer has Cancel,
-Save or Create issue, a Markdown copy icon, and labeled Delete issue and Copy
+Save or Create issue, and labeled Delete issue and Copy
 agent prompt actions. Delete issue opens a confirmation below the document and
 requires the exact issue reference.
 
