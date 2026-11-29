@@ -1416,6 +1416,13 @@ kbd {
 .access-row small {
   margin-left: auto;
 }
+.access-row {
+  flex-wrap: wrap;
+}
+.access-row .access-remove {
+  flex-basis: 100%;
+  margin: 4px 0 6px;
+}
 .settings-project-name {
   flex: 1;
 }

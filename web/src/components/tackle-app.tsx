@@ -1228,6 +1228,9 @@ export function TackleApp() {
             onAddMember={(name) =>
               commitConfirmed({ type: "addMember", username: name })
             }
+            onRemoveMember={(name) =>
+              commitConfirmed({ type: "removeMember", username: name })
+            }
             onEditProject={editProject}
             onCreateWorkspace={() => setWorkspaceEditor(true)}
             onRename={(name) => commit({ type: "renameWorkspace", name })}

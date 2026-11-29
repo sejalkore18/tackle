@@ -121,6 +121,7 @@ export function optimisticWorkspace(
     case "renameWorkspace":
       return { ...workspace, name: operation.name };
     case "addMember":
+    case "removeMember":
       return workspace;
   }
 }
