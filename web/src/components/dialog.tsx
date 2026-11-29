@@ -11,6 +11,7 @@ export function Dialog({
   busy = false,
   suspended = false,
   fullScreenOnMobile = false,
+  focusDialogOnOpen = false,
 }: {
   title: string;
   titleContext?: ReactNode;
@@ -21,6 +22,7 @@ export function Dialog({
   busy?: boolean;
   suspended?: boolean;
   fullScreenOnMobile?: boolean;
+  focusDialogOnOpen?: boolean;
 }) {
   const titleId = useId();
   const ref = useRef<HTMLDialogElement>(null);
@@ -58,7 +60,10 @@ export function Dialog({
       : dialog.querySelector<HTMLElement>(
           "[data-dialog-autofocus]:not(:disabled)",
         );
-    (firstField ?? heading.current)?.focus({ preventScroll: true });
+    const initialFocus = focusDialogOnOpen
+      ? dialog
+      : (firstField ?? heading.current);
+    initialFocus?.focus({ preventScroll: true });
     return () => {
       viewport?.removeEventListener("resize", updateViewport);
       viewport?.removeEventListener("scroll", updateViewport);
@@ -71,7 +76,7 @@ export function Dialog({
         opener.focus({ preventScroll: true });
       }
     };
-  }, [suspended]);
+  }, [focusDialogOnOpen, suspended]);
   const isBackdrop = (target: EventTarget, x: number, y: number) => {
     const dialog = ref.current;
     if (!dialog || target !== dialog) return false;
@@ -108,7 +113,11 @@ export function Dialog({
           <div
             className={fullScreenOnMobile ? "dialog-title-badge" : undefined}
           >
-            <h2 id={titleId} ref={heading} tabIndex={-1}>
+            <h2
+              id={titleId}
+              ref={heading}
+              tabIndex={focusDialogOnOpen ? undefined : -1}
+            >
               {title}
             </h2>
             {titleAction}

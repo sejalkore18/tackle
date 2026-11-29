@@ -144,7 +144,7 @@ export function IssueEditor({
     [storageError, setStorageError] = useState(""),
     [ready, setReady] = useState(false),
     [recovered, setRecovered] = useState(false),
-    [preview, setPreview] = useState(false),
+    [preview, setPreview] = useState(true),
     [deleting, setDeleting] = useState(false),
     [confirm, setConfirm] = useState("");
   const [copied, setCopied] = useState<"reference" | "markdown" | null>(null);
@@ -346,6 +346,7 @@ export function IssueEditor({
       busy={busy}
       suspended={busy}
       fullScreenOnMobile
+      focusDialogOnOpen
     >
       <form
         className="editor-form"

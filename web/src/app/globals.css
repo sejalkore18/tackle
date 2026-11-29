@@ -1662,13 +1662,6 @@ kbd {
   color: var(--muted);
   margin-right: 8px;
 }
-.dialog-title-badge:has(h2:focus-visible) {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-.dialog-title-badge h2:focus-visible {
-  outline: none;
-}
 .dialog-title-badge .icon-button {
   width: 28px;
   min-width: 28px;

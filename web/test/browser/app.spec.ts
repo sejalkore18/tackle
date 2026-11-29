@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { id, nativeRecords } from "../fixtures";
 import { restore } from "../../src/server/records";
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Locator, type Page } from "@playwright/test";
 async function signIn(
   page: Page,
   username = test.info().project.name === "iphone"
@@ -20,6 +20,10 @@ async function navigate(page: Page, name: string) {
   const toggle = page.getByRole("button", { name: "Open navigation" });
   if (await toggle.isVisible()) await toggle.click();
   await page.getByRole("button", { name, exact: true }).click();
+}
+async function openDescriptionWriter(dialog: Locator) {
+  await dialog.getByRole("button", { name: "Write", exact: true }).click();
+  return dialog.getByRole("textbox", { name: "Description" });
 }
 async function openFixtureWorkspace(page: Page, baseURL: string) {
   const response = await page.request.post("/api/auth", {
@@ -102,13 +106,12 @@ test("native-style views and themes fit desktop and mobile widths", async ({
     path: `test-results/${info.project.name}-list-light.png`,
   });
   await page.getByRole("button", { name: /Explore keyboard-first/ }).click();
-  await expect(
-    page.getByRole("dialog").getByRole("heading", { level: 2 }),
-  ).toBeFocused();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toBeFocused();
+  await expect(dialog.locator(".markdown p").first()).toBeVisible();
   await page.screenshot({
     path: `test-results/${info.project.name}-issue-light.png`,
   });
-  const dialog = page.getByRole("dialog");
   const caption = dialog.locator(".description-header > span");
   await expect(caption).toHaveCSS("font-family", /^Plex,/);
   await expect(caption).toHaveCSS("font-weight", "600");
@@ -116,7 +119,7 @@ test("native-style views and themes fit desktop and mobile widths", async ({
     "font-family",
     /^PlexMono,/,
   );
-  const description = dialog.getByRole("textbox", { name: "Description" });
+  const description = await openDescriptionWriter(dialog);
   const isPhone = info.project.name === "iphone";
   await expect(description).toHaveCSS("font-family", /^Plex,/);
   await expect(description).toHaveCSS("font-size", isPhone ? "16px" : "14px");
@@ -158,9 +161,8 @@ test("native-style views and themes fit desktop and mobile widths", async ({
     .getByRole("textbox", { name: "Search issues", exact: true })
     .fill("");
   await page.keyboard.press("Control+n");
-  await expect(
-    page.getByRole("dialog").getByRole("heading", { name: "New issue" }),
-  ).toBeFocused();
+  await expect(dialog).toHaveAccessibleName("New issue");
+  await expect(dialog).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).not.toBeVisible();
   await page.reload();
@@ -527,9 +529,10 @@ test("issue drafts cancel locally, persist across reload, and save the original 
   ).toBeVisible();
   await page.getByRole("button", { name: /Explore keyboard-first/ }).click();
   await expect(subtask).toHaveValue(savedSubtask);
-  await page
-    .getByLabel("Description", { exact: true })
-    .fill("# Mobile draft\n\n**Kept safely**");
+  const draftDescription = await openDescriptionWriter(
+    page.getByRole("dialog"),
+  );
+  await draftDescription.fill("# Mobile draft\n\n**Kept safely**");
   const editedSubtask = `Edited on ${info.project.name}`;
   await editSubtask.click();
   await expect(subtask).toBeFocused();
@@ -542,7 +545,11 @@ test("issue drafts cancel locally, persist across reload, and save the original 
   });
   await page.reload();
   await page.getByRole("button", { name: /Explore keyboard-first/ }).click();
-  await expect(page.getByLabel("Description", { exact: true })).toHaveValue(
+  await expect(
+    page.getByRole("dialog").getByRole("heading", { name: "Mobile draft" }),
+  ).toBeVisible();
+  await openDescriptionWriter(page.getByRole("dialog"));
+  await expect(draftDescription).toHaveValue(
     "# Mobile draft\n\n**Kept safely**",
   );
   await expect(subtask).toHaveValue(editedSubtask);
@@ -1069,10 +1076,25 @@ test("issue editor opens without a title caret and fits the title and footer", a
   const phone = info.project.name === "iphone";
   await openFixtureWorkspace(page, baseURL!);
   if (phone) await page.setViewportSize({ width: 320, height: 700 });
-  await page.getByRole("button", { name: /Explore keyboard-first/ }).click();
+  const issue = page.getByRole("button", { name: /Explore keyboard-first/ });
+  await issue.focus();
+  await page.keyboard.press("Enter");
   const dialog = page.getByRole("dialog");
   const title = dialog.getByLabel("Issue title", { exact: true });
-  await expect(dialog.getByRole("heading", { level: 2 })).toBeFocused();
+  const preview = dialog.getByRole("button", { name: "Preview", exact: true });
+  await expect(dialog).toBeFocused();
+  await expect(preview).toHaveAttribute("aria-pressed", "true");
+  await expect(dialog.locator(".dialog-title-badge")).toHaveCSS(
+    "outline-style",
+    "none",
+  );
+  await expect(dialog.locator(".markdown")).toBeVisible();
+  if (!phone) {
+    await page.keyboard.press("Tab");
+    await expect(
+      dialog.getByRole("button", { name: "Copy issue reference" }),
+    ).toBeFocused();
+  }
   await title.fill("Short title");
   await expect(title).toBeFocused();
   await expect(title).toHaveCSS("height", "31px");
@@ -1087,14 +1109,16 @@ test("issue editor opens without a title caret and fits the title and footer", a
   }
   await title.fill("Short title");
   await expect(title).toHaveCSS("height", "31px");
-  await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+  await page.keyboard.press("Escape");
+  await expect(issue).toBeFocused();
 
   await page
     .getByRole("button", { name: "New issue in Backlog", exact: true })
     .click();
-  await expect(
-    dialog.getByRole("heading", { name: "New issue" }),
-  ).toBeFocused();
+  await expect(dialog).toHaveAccessibleName("New issue");
+  await expect(dialog).toBeFocused();
+  await expect(preview).toHaveAttribute("aria-pressed", "true");
+  await expect(dialog.getByText("Nothing to preview yet.")).toBeVisible();
   await expect(title).toHaveCSS("height", "31px");
   await page.screenshot({
     path: `test-results/${info.project.name}-issue-layout.png`,
@@ -1121,7 +1145,7 @@ test("issue editor opens without a title caret and fits the title and footer", a
 
   const longTitle = "Allow an active racer to rejoin after a disconnect";
   await title.fill(longTitle);
-  const description = dialog.getByLabel("Description", { exact: true });
+  const description = await openDescriptionWriter(dialog);
   const step =
     "Reconnect to a race from the same browser and verify that progress, timing, and position are restored.\n";
   await description.fill(
@@ -1219,7 +1243,7 @@ test("issue modal copies the reference and updates Markdown and sub-issue progre
   await openFixtureWorkspace(page, baseURL!);
   await page.getByRole("button", { name: /Explore keyboard-first/ }).click();
   const dialog = page.getByRole("dialog", { name: "PLT-1" });
-  await expect(dialog.getByRole("heading", { name: "PLT-1" })).toBeFocused();
+  await expect(dialog).toBeFocused();
   await page.screenshot({
     path: `test-results/${info.project.name}-redesigned-issue.png`,
   });
@@ -1237,7 +1261,7 @@ test("issue modal copies the reference and updates Markdown and sub-issue progre
     "PLT-1",
   );
 
-  const description = dialog.getByLabel("Description", { exact: true });
+  const description = await openDescriptionWriter(dialog);
   await description.fill("Draft description");
   await dialog.getByRole("button", { name: "Task list" }).click();
   await expect(description).toHaveValue("Draft description\n- [ ] ");
@@ -1257,32 +1281,30 @@ test("issue modal copies the reference and updates Markdown and sub-issue progre
 
   await page.getByRole("button", { name: /Explore keyboard-first/ }).click();
   await expect(progress).toHaveJSProperty("value", 1);
-  await expect(description).not.toHaveValue(/Check layout/);
+  await expect(dialog.locator(".markdown")).not.toContainText("Check layout");
 });
 
 test("Markdown checklist boxes align with wrapped text and preserve ordinary list markers", async ({
   page,
-  baseURL,
 }, info) => {
-  await openFixtureWorkspace(page, baseURL!);
+  await signIn(page, "test-user-views");
   if (info.project.name === "iphone")
     await page.setViewportSize({ width: 320, height: 700 });
   await page.getByRole("button", { name: /Explore keyboard-first/ }).click();
   const dialog = page.getByRole("dialog");
-  await dialog
-    .getByRole("textbox", { name: "Description" })
-    .fill(
-      [
-        "- [x] This checklist item wraps across multiple lines so every continuation can be compared with the start of the text. The checkbox sits beside the first line.",
-        "  - [ ] Nested task",
-        "- Ordinary bullet",
-        "",
-        "1. [ ] Unchecked task with a second paragraph",
-        "",
-        "   The second paragraph belongs to this task.",
-        "2. Ordinary numbered item",
-      ].join("\n"),
-    );
+  const description = await openDescriptionWriter(dialog);
+  await description.fill(
+    [
+      "- [x] This checklist item wraps across multiple lines so every continuation can be compared with the start of the text. The checkbox sits beside the first line.",
+      "  - [ ] Nested task",
+      "- Ordinary bullet",
+      "",
+      "1. [ ] Unchecked task with a second paragraph",
+      "",
+      "   The second paragraph belongs to this task.",
+      "2. Ordinary numbered item",
+    ].join("\n"),
+  );
   await dialog.getByRole("button", { name: "Preview", exact: true }).click();
   const preview = dialog.locator(".markdown");
   const boxes = preview.getByRole("checkbox");
@@ -1342,7 +1364,8 @@ test("mobile landscape and short keyboard-like viewports keep save actions reach
   await page
     .getByRole("button", { name: "New issue in Backlog", exact: true })
     .click();
-  await page.getByLabel("Description", { exact: true }).focus();
+  const description = await openDescriptionWriter(page.getByRole("dialog"));
+  await description.focus();
   const save = page.getByRole("button", { name: "Create issue", exact: true });
   await expect(save).toBeInViewport();
   await expect(
@@ -1368,7 +1391,7 @@ test("narrow dialogs keep actions visible when the visual viewport shrinks", asy
   const dialog = page.getByRole("dialog");
   const body = dialog.locator(".editor-scroll");
   if (info.project.name === "iphone") {
-    await expect(dialog.getByRole("heading", { level: 2 })).toBeFocused();
+    await expect(dialog).toBeFocused();
     await page.screenshot({ path: "test-results/iphone-narrow-editor.png" });
   }
   await expect(
@@ -1376,6 +1399,7 @@ test("narrow dialogs keep actions visible when the visual viewport shrinks", asy
   ).toHaveCount(0);
   const write = dialog.getByRole("button", { name: "Write", exact: true });
   const preview = dialog.getByRole("button", { name: "Preview", exact: true });
+  await write.click();
   await expect(dialog.getByLabel("Description", { exact: true })).toHaveCSS(
     "font-size",
     "16px",
@@ -1551,6 +1575,7 @@ test("phone fields avoid focus zoom and controls keep 44-pixel hit areas", async
 
     await page.getByRole("button", { name: /Explore keyboard-first/ }).click();
     const dialog = page.getByRole("dialog");
+    await openDescriptionWriter(dialog);
     await expectNoZoom(
       ".dialog textarea, .dialog select, .dialog input:not([type='checkbox'])",
     );
@@ -1621,9 +1646,8 @@ test("revision conflicts keep the draft until the user reviews the current versi
 }) => {
   await signIn(page);
   await page.getByRole("button", { name: /Explore keyboard-first/ }).click();
-  await page
-    .getByLabel("Description", { exact: true })
-    .fill("Draft preserved through a conflict");
+  const description = await openDescriptionWriter(page.getByRole("dialog"));
+  await description.fill("Draft preserved through a conflict");
   const path = "/api/workspaces/0123456789abcdef01234567";
   const snapshot = await (await page.request.get(path)).json();
   const changed = await page.request.post(path, {
@@ -1651,7 +1675,7 @@ test("revision conflicts keep the draft until the user reviews the current versi
       exact: true,
     }),
   ).toBeVisible();
-  await expect(page.getByLabel("Description", { exact: true })).toHaveValue(
+  await expect(page.getByRole("dialog").locator(".markdown")).toHaveText(
     "Draft preserved through a conflict",
   );
   await expect(
@@ -1736,7 +1760,7 @@ test("PWA recovers after reconnecting and waits for drafts before updating", asy
   ).toBeVisible();
 
   await page.getByRole("button", { name: /Explore keyboard-first/ }).click();
-  const draft = page.getByLabel("Description", { exact: true });
+  const draft = await openDescriptionWriter(page.getByRole("dialog"));
   await draft.fill("Draft while the PWA update waits");
   // Registering a new script URL exercises the real waiting worker lifecycle.
   await page.evaluate(async () => {
@@ -1766,9 +1790,8 @@ test.describe("saved-data failure", () => {
     await signIn(page);
     const diagnostic = `Invalid saved data. Nothing was changed. ${"The saved issue could not be validated; repair the source record before retrying. ".repeat(3)}`;
     await page.getByRole("button", { name: /Explore keyboard-first/ }).click();
-    await page
-      .getByLabel("Description", { exact: true })
-      .fill("Preserved while read-only");
+    const description = await openDescriptionWriter(page.getByRole("dialog"));
+    await description.fill("Preserved while read-only");
     await page.route("**/api/workspaces/0123456789abcdef01234567", (route) =>
       route.request().method() === "POST"
         ? route.fulfill({
@@ -1792,7 +1815,7 @@ test.describe("saved-data failure", () => {
     await expect(
       page.getByRole("button", { name: "Delete issue", exact: true }),
     ).toBeDisabled();
-    await expect(page.getByLabel("Description", { exact: true })).toHaveValue(
+    await expect(page.getByRole("dialog").locator(".markdown")).toHaveText(
       "Preserved while read-only",
     );
     await page.getByRole("button", { name: "Cancel", exact: true }).click();
