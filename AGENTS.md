@@ -90,8 +90,19 @@ clarify ownership; avoid speculative frameworks and unrelated rewrites.
 
 ## Verification and delivery
 
-Work on a dedicated `codex/` branch unless the user requests another name. Never
-commit or push directly to `main`; push/merge only when the user asks for it.
+Work on a dedicated branch unless the user requests another name. Never commit or
+push directly to `main` (or another long-lived branch); push/merge only when the
+user asks for it.
+
+- Name branches `type/kebab-case-description`, using the Conventional Commit types
+  (`feat`, `fix`, `refactor`, `chore`, `docs`, `test`, `perf`, `ci`, `build`), e.g.
+  `feat/ultraviolet-ink-redesign` or `fix/mongo-lease-recovery`.
+- Use lowercase and hyphens only; keep names short and descriptive.
+- Name a branch by the kind of change, never by the tool that made it (no `codex/`
+  or `claude/` prefixes). Use `ci/` for CI/CD work.
+- Add an environment suffix (`-dev`, `-prod`) only for a hotfix to that environment.
+- Existing `codex/` branches keep their names; use the new format for new work.
+
 Before completing a code change, run:
 
 ```sh
