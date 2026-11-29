@@ -846,7 +846,8 @@ CSS pixels high and use 16-pixel form text on phones by default. Use safe-area
 padding and the visual viewport when the on-screen keyboard reduces the
 available space.
 Issue dialogs open in Description Preview with focus on the dialog itself.
-Tab moves to the first action. The title grows and shrinks with its wrapped
+The dialog container has no focus outline. Tab moves to the first action
+and shows its focus indicator. The title grows and shrinks with its wrapped
 text and uses a straight accent underline on focus.
 On touch, project and workspace dialogs focus their heading. On desktop,
 those forms focus their first field. Mobile page containers and dialog footers

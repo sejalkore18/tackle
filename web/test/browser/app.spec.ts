@@ -1083,6 +1083,7 @@ test("issue editor opens without a title caret and fits the title and footer", a
   const title = dialog.getByLabel("Issue title", { exact: true });
   const preview = dialog.getByRole("button", { name: "Preview", exact: true });
   await expect(dialog).toBeFocused();
+  await expect(dialog).toHaveCSS("outline-style", "none");
   await expect(preview).toHaveAttribute("aria-pressed", "true");
   await expect(dialog.locator(".dialog-title-badge")).toHaveCSS(
     "outline-style",
@@ -1091,9 +1092,11 @@ test("issue editor opens without a title caret and fits the title and footer", a
   await expect(dialog.locator(".markdown")).toBeVisible();
   if (!phone) {
     await page.keyboard.press("Tab");
-    await expect(
-      dialog.getByRole("button", { name: "Copy issue reference" }),
-    ).toBeFocused();
+    const copyReference = dialog.getByRole("button", {
+      name: "Copy issue reference",
+    });
+    await expect(copyReference).toBeFocused();
+    await expect(copyReference).toHaveCSS("outline-style", "solid");
   }
   await title.fill("Short title");
   await expect(title).toBeFocused();
@@ -1117,6 +1120,7 @@ test("issue editor opens without a title caret and fits the title and footer", a
     .click();
   await expect(dialog).toHaveAccessibleName("New issue");
   await expect(dialog).toBeFocused();
+  await expect(dialog).toHaveCSS("outline-style", "none");
   await expect(preview).toHaveAttribute("aria-pressed", "true");
   await expect(dialog.getByText("Nothing to preview yet.")).toBeVisible();
   await expect(title).toHaveCSS("height", "31px");

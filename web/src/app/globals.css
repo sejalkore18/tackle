@@ -1586,6 +1586,9 @@ kbd {
     0 24px 64px #0009,
     0 0 36px color-mix(in srgb, var(--accent) 7%, transparent);
 }
+.dialog-editor:focus {
+  outline: none;
+}
 .dialog-editor::backdrop {
   backdrop-filter: blur(5px);
 }
