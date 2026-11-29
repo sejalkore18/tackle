@@ -845,9 +845,10 @@ title and persistent actions. Keep the close and footer controls at least 44
 CSS pixels high and use 16-pixel form text on phones by default. Use safe-area
 padding and the visual viewport when the on-screen keyboard reduces the
 available space.
-Focus the issue dialog heading on entry on all devices. The title grows and
-shrinks with its wrapped text and uses a straight accent underline on focus.
-On touch, project and workspace dialogs also focus their heading. On desktop,
+Issue dialogs open in Description Preview with focus on the dialog itself.
+Tab moves to the first action. The title grows and shrinks with its wrapped
+text and uses a straight accent underline on focus.
+On touch, project and workspace dialogs focus their heading. On desktop,
 those forms focus their first field. Mobile page containers and dialog footers
 use a 6-pixel minimum bottom inset. Count space that browser chrome or the
 keyboard already excludes from the viewport toward the device safe area.
