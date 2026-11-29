@@ -1260,6 +1260,76 @@ test("issue modal copies the reference and updates Markdown and sub-issue progre
   await expect(description).not.toHaveValue(/Check layout/);
 });
 
+test("Markdown checklist boxes align with wrapped text and preserve ordinary list markers", async ({
+  page,
+  baseURL,
+}, info) => {
+  await openFixtureWorkspace(page, baseURL!);
+  if (info.project.name === "iphone")
+    await page.setViewportSize({ width: 320, height: 700 });
+  await page.getByRole("button", { name: /Explore keyboard-first/ }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog
+    .getByRole("textbox", { name: "Description" })
+    .fill(
+      [
+        "- [x] This checklist item wraps across multiple lines so every continuation can be compared with the start of the text. The checkbox sits beside the first line.",
+        "  - [ ] Nested task",
+        "- Ordinary bullet",
+        "",
+        "1. [ ] Unchecked task with a second paragraph",
+        "",
+        "   The second paragraph belongs to this task.",
+        "2. Ordinary numbered item",
+      ].join("\n"),
+    );
+  await dialog.getByRole("button", { name: "Preview", exact: true }).click();
+  const preview = dialog.locator(".markdown");
+  const boxes = preview.getByRole("checkbox");
+  await expect(boxes).toHaveCount(3);
+  await expect(boxes.first()).toBeChecked();
+  for (const box of await boxes.all()) {
+    await expect(box).toBeDisabled();
+    await expect(box).toHaveCSS("width", "16px");
+    await expect(box).toHaveCSS("height", "16px");
+  }
+  for (const item of await preview.locator(".task-list-item").all())
+    await expect(item).toHaveCSS("list-style-type", "none");
+  await expect(preview.getByText("Ordinary bullet", { exact: true })).toHaveCSS(
+    "list-style-type",
+    "disc",
+  );
+  await expect(
+    preview.getByRole("listitem").filter({ hasText: "Ordinary numbered item" }),
+  ).toHaveCSS("list-style-type", "decimal");
+
+  const layout = await boxes.first().evaluate((box) => {
+    const item = box.closest("li")!;
+    const text = Array.from(box.parentNode!.childNodes).find((node) =>
+      node.textContent?.includes("This checklist item"),
+    )!;
+    const range = document.createRange();
+    range.selectNodeContents(text);
+    const marker = box.getBoundingClientRect();
+    return {
+      markerRight: marker.right,
+      markerCenterY: marker.top + marker.height / 2,
+      firstLineCenterY:
+        item.getBoundingClientRect().top +
+        parseFloat(getComputedStyle(item).lineHeight) / 2,
+      lineStarts: Array.from(range.getClientRects(), (rect) => rect.left),
+    };
+  });
+  expect(layout.lineStarts.length).toBeGreaterThan(1);
+  expect(layout.markerRight).toBeLessThan(layout.lineStarts[0]);
+  expect(layout.markerCenterY).toBeCloseTo(layout.firstLineCenterY, 0);
+  for (const start of layout.lineStarts)
+    expect(start).toBeCloseTo(layout.lineStarts[0], 0);
+  await page.screenshot({
+    path: `test-results/${info.project.name}-markdown-checklist.png`,
+  });
+});
+
 test("mobile landscape and short keyboard-like viewports keep save actions reachable", async ({
   page,
   baseURL,

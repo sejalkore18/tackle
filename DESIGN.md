@@ -871,7 +871,9 @@ On desktop the web issue dialog is up to 1060 pixels wide. Its header shows the
 project, copyable issue reference, and issue title when the title field scrolls
 out of view. The editor and properties sidebar scroll independently. Focus
 expands the dialog while keeping the sidebar visible. The Markdown field grows
-with its content and the formatting toolbar stays within reach. Properties use
+with its content and the formatting toolbar stays within reach. In Preview,
+read-only checklist boxes serve as list markers beside the first line. Wrapped
+lines align with the item text. Properties use
 compact badges. Sub-issues wrap within one card with dividers and a progress
 badge. The Edit button selects a sub-issue title, and Enter finishes the edit
 in the draft. Keep the Save and Cancel footer visible as the body scrolls.
