@@ -11,7 +11,7 @@ This skill needs Claude Code in the Claude desktop app, because it starts worker
 
 ## Start and replies
 
-- `/loop /tackle-dispatch <project name or key>` runs in **manual** mode: each run proposes groups and waits for approval. Add `--auto` to start in **auto** mode. Accept `--workspace "Workspace Name"` or a workspace ID as in the `work` skill.
+- `/loop /tackle-dispatch <project name or key>` starts the watcher in **manual** mode: each run proposes groups and waits for approval. Add `--auto` to start in **auto** mode. See [Running under /loop](#running-under-loop). Accept `--workspace "Workspace Name"` or a workspace ID as in the `work` skill.
 - Run in the project's main checkout. Confirm that it is the project's code repository before the first dispatch.
 - Replies to a proposal:
   - `dispatch` dispatches every proposed group. `dispatch A and C` dispatches only those groups.
@@ -24,12 +24,13 @@ This skill needs Claude Code in the Claude desktop app, because it starts worker
 
 Do these steps in order. Use the task list for progress.
 
-1. **Read the briefs.** Read every file in `.tackle/batches/` except `done/`. The tickets listed there belong to active groups. Exclude them from preparation and grouping.
-2. **Shepherd open PRs** (see below).
-3. **Prepare the backlog.** Call `list_ai_backlog` and collect all pages. For each ticket not in an active group, fetch it with `get_issue` and apply the `work` skill's "Prepare the ticket before claiming" and "Check readiness before claiming" sections. Stop before claiming. Record which tickets are ready, which are dependency-deferred, and which have unanswered `## Open questions`.
-4. **Group** the ready tickets (see below).
-5. **Propose or dispatch**, depending on the mode.
-6. **Schedule the next run** (see Pacing).
+1. **Load the dispatcher state** and, on the first run, run the preflight (see Running under /loop).
+2. **Read the briefs.** Read every file in `.tackle/batches/` except `done/`. The tickets listed there belong to active groups. Exclude them from preparation and grouping.
+3. **Shepherd open PRs** (see below).
+4. **Prepare the backlog.** Call `list_ai_backlog` and collect all pages. For each ticket not in an active group, fetch it with `get_issue` and apply the `work` skill's "Prepare the ticket before claiming" and "Check readiness before claiming" sections. Stop before claiming. Record which tickets are ready, which are dependency-deferred, and which have unanswered `## Open questions`.
+5. **Group** the ready tickets (see below).
+6. **Propose or dispatch**, depending on the mode.
+7. **Save the dispatcher state and schedule the next run.**
 
 ## Shepherd open PRs
 
@@ -98,12 +99,49 @@ Stop auto-dispatching and post a proposal instead when:
 - A shared blocker appears, such as `main` failing its checks.
 - Two workers in a row finish with a blocked ticket.
 
-## Pacing
+## Running under /loop
 
-Schedule the next run with the self-paced `/loop`:
-- While worker sessions are running, schedule the longest delay. Finished workers wake the dispatcher earlier.
-- While a proposal is waiting or PRs are open, run again in about 30 minutes.
-- When the backlog, proposals, and PRs are all idle, run again in about 60 minutes.
+The watcher is this skill run by the self-paced `/loop`. The loop input is the user's command, such as `/tackle-dispatch Tackle --auto`. Pass that input back unchanged as the next wakeup's prompt on every run.
+
+### Dispatcher state
+
+Keep the watcher's state in `.tackle/dispatcher.md` in the main checkout, so it survives context compaction and restarts. The briefs remain the only record of groups. The state file holds only what the briefs don't:
+
+- Workspace and project, and the dispatcher's session ID
+- Mode (`manual` or `auto`) and whether an auto chain is active
+- The open proposal: its groups, tickets, and when it was posted
+- Held groups: tickets, when the hold started, and whether the user asked for it
+- The count of workers in a row that finished with a blocked ticket
+- The time of the last run and of the next scheduled run
+- `stopped` when the loop has ended
+
+Read it at the start of each run and rewrite it at the end. Use the mode from the state file once it exists. The `--auto` flag sets the mode only on a run the user typed. A later timed run with the same loop input keeps the saved mode, so `dispatch manual` stays in effect.
+
+### First run
+
+On a run the user typed, check these before anything else. If one fails, report what to fix, stop the loop, and change nothing in Tackle:
+
+- The current directory is the repository's main checkout, not a worktree (`git rev-parse --git-dir` equals `git rev-parse --git-common-dir`).
+- `git check-ignore .tackle/` confirms the folder is ignored.
+- The Tackle MCP backlog tools respond for the project, and the `work` skill is installed.
+- `gh auth status` succeeds for the repository's remote.
+- No other dispatcher owns the project. If the state file names a different session ID and its last run was less than two hours ago, say so and stop. The user can stop the other dispatcher or tell this one to take over.
+
+When the state file shows a stopped or older dispatcher, take it over. Post any open proposal again and continue from the briefs.
+
+### Pacing
+
+Schedule the next run with the self-paced `/loop`. Wakeup delays are between 60 and 3,600 seconds:
+
+- While worker sessions are running, use 3,600 seconds. Finished workers wake the dispatcher sooner.
+- While a proposal is waiting or PRs are open, use about 1,800 seconds.
+- When the backlog, proposals, and PRs are all idle, use 3,600 seconds.
+
+When a run changes nothing (no new tickets, PR events, or worker results), mark it a no-op and end with a one-line status instead of the full report.
+
+### Stop
+
+On `stop the loop`, stop the wakeups, write `stopped` to the state file, and report the active groups and open PRs. Running workers finish their groups. Running `/loop /tackle-dispatch <project>` again resumes from the state file and the briefs.
 
 ## Report
 
