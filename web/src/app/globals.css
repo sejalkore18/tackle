@@ -744,7 +744,7 @@ kbd {
   border: 1px solid var(--border);
   padding: 0 8px;
   border-radius: 6px;
-  width: clamp(144px, 100vw - 1140px, 230px);
+  width: clamp(144px, 100vw - 1178px, 230px);
   gap: 6px;
 }
 .search-field input {
@@ -759,6 +759,102 @@ kbd {
   min-width: 18px;
   width: 18px;
   height: 22px;
+}
+.advanced-filter {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 32px;
+  padding: 6px 9px;
+  background: var(--card);
+  font-size: 11px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.advanced-filter.active,
+.column-filter.active {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 30%, var(--border));
+}
+.column-filter-row {
+  display: flex;
+  padding: 0 4px 6px;
+  min-width: 0;
+}
+.column-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  min-height: 24px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border-color: transparent;
+  background: color-mix(in srgb, var(--well), var(--text) 4%);
+  color: var(--muted);
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.column-filter span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.column-filter-hidden {
+  color: var(--subtle);
+}
+.issue-group .column-filter-row {
+  padding: 0 14px 8px;
+}
+.dialog:has(.filter-form) {
+  width: min(520px, calc(100vw - 32px));
+}
+.filter-form .simple-form-body {
+  padding: 16px;
+  gap: 16px;
+}
+.filter-scope {
+  font-size: 11.5px;
+}
+.filter-section legend {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  font-weight: 600;
+  color: var(--text);
+}
+.filter-hint {
+  font-size: 10px;
+  font-weight: 400;
+  color: var(--subtle);
+}
+.filter-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.filter-field {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 11.5px;
+  color: var(--muted);
+  min-width: 0;
+}
+.filter-range {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+.filter-range input {
+  min-width: 0;
+  font-size: 13px;
+}
+@media (max-width: 520px) {
+  .filter-pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 .filter-summary {
   padding: 8px 20px;
@@ -2642,6 +2738,7 @@ kbd {
     flex: 1 0 auto;
   }
   .toolbar-filters select,
+  .toolbar-filters .advanced-filter,
   .toolbar-filters .search-field {
     height: 32px;
   }
@@ -2686,7 +2783,8 @@ kbd {
 }
 @media (max-width: 900px) {
   .toolbar:not(.filters-open) .label-filters,
-  .toolbar:not(.filters-open) .toolbar-filters > select {
+  .toolbar:not(.filters-open) .toolbar-filters > select,
+  .toolbar:not(.filters-open) .toolbar-filters > .advanced-filter {
     display: none;
   }
   .view-controls > .issue-count {

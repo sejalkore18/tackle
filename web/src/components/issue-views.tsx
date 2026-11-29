@@ -10,7 +10,13 @@ import {
   type Project,
   type Status,
 } from "../lib/model";
+import {
+  matchesFilter,
+  type ColumnFilters,
+  type IssueFilter,
+} from "../lib/filters";
 import { Icon, IdTag, PriorityIcon, StatusIcon } from "./icons";
+import { ColumnFilterButton } from "./issue-filters";
 export function Avatar({ name }: { name: string }) {
   return (
     <span
@@ -30,6 +36,9 @@ export function IssueViews({
   onOpen,
   onAdd,
   onMove,
+  columnFilters,
+  onColumnFilter,
+  now,
 }: {
   issues: Issue[];
   projects: Project[];
@@ -39,13 +48,20 @@ export function IssueViews({
   onOpen: (issue: Issue) => void;
   onAdd: (status: Status) => void;
   onMove: (id: string, status: Status, before: string | null) => void;
+  /** View-only filters per status; each changes only its own column. */
+  columnFilters: ColumnFilters;
+  onColumnFilter: (status: Status, filter: IssueFilter) => void;
+  now: Date;
 }) {
   const [drag, setDrag] = useState<string | null>(null),
     [over, setOver] = useState<string | null>(null);
   return (
     <div className={view === "board" ? "board" : "issue-groups"}>
       {statuses.map((status) => {
-        const group = issues.filter((i) => i.status === status);
+        const all = issues.filter((i) => i.status === status),
+          group = all.filter((i) =>
+            matchesFilter(columnFilters[status], i, now),
+          );
         return (
           <section
             key={status}
@@ -83,6 +99,14 @@ export function IssueViews({
                 <Icon name="plus" />
               </button>
             </header>
+            <div className="column-filter-row">
+              <ColumnFilterButton
+                status={status}
+                filter={columnFilters[status]}
+                hidden={all.length - group.length}
+                onChange={(filter) => onColumnFilter(status, filter)}
+              />
+            </div>
             <div className="group-issues">
               {group.map((issue) => {
                 const project = projects.find((p) => p.id === issue.projectId),
