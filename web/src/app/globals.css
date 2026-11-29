@@ -813,53 +813,369 @@ kbd {
 .issue-group .column-filter-row {
   padding: 0 14px 8px;
 }
-.dialog:has(.filter-form) {
-  width: min(520px, calc(100vw - 32px));
+/* Geometry mirrors the egui filter popup at the native app's 90% zoom. */
+.dialog.dialog-anchored {
+  --filter-frame: color-mix(in srgb, var(--border), var(--text) 5%);
+  inset: auto;
+  margin: 0;
+  width: min(470px, calc(100vw - 16px));
+  max-height: calc(var(--dialog-viewport-height, 100dvh) - 16px);
+  transform: none;
+  border: 1px solid var(--filter-frame);
+  border-radius: 11px;
+  background: var(--card);
+  box-shadow: 0 9px 25px rgb(0 0 0 / 0.47);
+  outline: none;
+  text-size-adjust: 100%;
+  -webkit-text-size-adjust: 100%;
 }
-.filter-form .simple-form-body {
-  padding: 16px;
-  gap: 16px;
+.dialog.dialog-anchored::backdrop {
+  background: transparent;
 }
-.filter-scope {
-  font-size: 11.5px;
+.dialog-anchored .dialog-header {
+  min-height: 64px;
+  padding: 14px 14.4px;
+  gap: 10.8px;
+  background: var(--card);
 }
-.filter-section legend {
+.dialog-anchored :is(.dialog-heading, .dialog-header-actions) {
+  gap: 10.8px;
+}
+.dialog-anchored .dialog-heading > div {
+  min-width: 0;
+}
+.dialog-anchored .dialog-header h2 {
+  font-size: 13.5px;
+  line-height: 17px;
+}
+.dialog-anchored .dialog-header p {
+  margin-top: 3px;
+  color: var(--muted);
+  font-size: 9.9px;
+  line-height: 13px;
+}
+.dialog-anchored .dialog-header .icon-button {
+  width: 22.5px;
+  min-width: 22.5px;
+  height: 22.5px;
+  min-height: 22.5px;
+  padding: 0;
+  border: 0;
+  border-radius: 5.4px;
+}
+.dialog-anchored .icon-button svg {
+  width: 13.5px;
+  height: 13.5px;
+}
+.filter-mark {
+  display: grid;
+  place-items: center;
+  flex: 0 0 30.6px;
+  height: 30.6px;
+  border-radius: 7.2px;
+  background: color-mix(in srgb, var(--card), var(--accent) 10%);
+  color: var(--accent);
+}
+.filter-mark .status-icon {
+  width: 14.4px;
+  height: 14.4px;
+}
+.filter-active {
+  border-radius: 3.6px;
+  padding: 1px 5px 2px;
+  color: var(--accent);
+  font-size: 9.45px;
+  line-height: 14px;
+}
+.filter-form,
+.filter-body {
   display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.filter-body {
+  padding: 12.6px 14.4px;
+}
+.filter-fields {
+  --filter-error-space: 0px;
+  max-height: clamp(
+    108px,
+    calc(
+      var(--dialog-viewport-height, 100dvh) - 252px - var(--filter-error-space)
+    ),
+    468px
+  );
+  overflow: auto;
+  padding-inline-end: 4.5px;
+  scrollbar-width: none;
+  overscroll-behavior: contain;
+}
+.filter-invalid .filter-fields {
+  --filter-error-space: 54px;
+}
+.filter-picker-menu::-webkit-scrollbar {
+  width: 4.5px;
+}
+.filter-picker-menu::-webkit-scrollbar-thumb {
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--muted) 24%, transparent);
+}
+.filter-section + .filter-section {
+  margin-top: 15.5px;
+}
+.filter-section-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   gap: 8px;
-  align-items: baseline;
+  min-height: 23.4px;
+  margin-bottom: 8.5px;
+}
+.filter-section-heading h3 {
+  color: var(--muted);
+  font-size: 10.35px;
   font-weight: 600;
-  color: var(--text);
+  line-height: 14px;
 }
 .filter-hint {
-  font-size: 10px;
-  font-weight: 400;
   color: var(--subtle);
+  font-size: 9px;
+  line-height: 12px;
+  text-align: right;
+}
+.filter-field,
+.filter-workflow-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.filter-workflow-field + .filter-workflow-field {
+  margin-top: 9px;
+}
+.filter-caption {
+  color: var(--muted);
+  font-size: 9.9px;
+  font-weight: 500;
+  line-height: 14px;
+}
+.filter-caption[data-active="true"] {
+  color: var(--text);
+}
+.filter-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5.4px;
+}
+.filter-choice,
+.filter-picker {
+  background: var(--bg);
+  color: var(--muted);
+  border: 1px solid var(--border);
+  border-radius: 5.4px;
+}
+.dialog-anchored .filter-choice {
+  --choice-color: var(--muted);
+  height: 25.2px;
+  min-height: 0;
+  padding: 0 7px 0 5px;
+  gap: 5px;
+  font-size: 9.9px;
+  font-weight: 500;
+}
+.filter-choice:is(:hover, :active):not(:disabled) {
+  background: color-mix(in srgb, var(--card), var(--text) 4%);
+  border-color: var(--border);
+}
+.filter-choice:has(.status-InProgress) {
+  --choice-color: var(--amber);
+}
+.filter-choice:has(.status-InReview) {
+  --choice-color: var(--accent);
+}
+.filter-choice:has(.status-Done) {
+  --choice-color: var(--green);
+}
+.filter-choice:has(.priority-Urgent) {
+  --choice-color: var(--urgent);
+}
+.filter-choice:has(.priority-High) {
+  --choice-color: var(--high);
+}
+.filter-choice[aria-pressed="true"]:not(:disabled) {
+  background: color-mix(in srgb, var(--card), var(--choice-color) 13%);
+  border-color: color-mix(in srgb, var(--border), var(--choice-color) 65%);
+  color: var(--text);
+}
+.filter-choice svg {
+  width: 11.7px;
+  height: 11.7px;
+  overflow: visible;
 }
 .filter-pair {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
+  gap: 10px 6px;
 }
-.filter-field {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  font-size: 11.5px;
-  color: var(--muted);
+.dialog-anchored .filter-picker {
+  justify-content: space-between;
+  min-height: 28px;
   min-width: 0;
+  width: 100%;
+  padding: 0 9px 0 8px;
+  font-size: 10.35px;
+  line-height: 14px;
+}
+.filter-picker > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.filter-picker svg {
+  flex-shrink: 0;
+  color: var(--muted);
+}
+.filter-picker[data-active="true"] {
+  color: var(--text);
+  border-color: color-mix(in srgb, var(--border), var(--accent) 35%);
+}
+.filter-picker:is(:hover, :active):not(:disabled) {
+  background: color-mix(in srgb, var(--card), var(--text) 7%);
+  border-color: color-mix(in srgb, var(--border), var(--accent) 50%);
+}
+.filter-picker[aria-expanded="true"]:not(:disabled) {
+  background: #2d2d2d;
+  border-color: transparent;
+}
+.filter-picker-menu {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 5.4px;
+  border: 1px solid var(--filter-frame);
+  border-radius: 9px;
+  background: var(--card);
+  color: var(--text);
+  box-shadow: 0 9px 25px rgb(0 0 0 / 0.47);
+  font-size: 10.8px;
+  visibility: hidden;
+}
+.filter-picker-menu [role="option"] {
+  display: block;
+  padding: 3px 8.1px;
+  border-radius: 5.4px;
+  line-height: 19.2px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+.filter-picker-menu [role="option"] + [role="option"] {
+  margin-top: 4.5px;
+}
+.filter-picker-menu [aria-selected="true"] {
+  background: color-mix(in srgb, var(--card), var(--accent) 18%);
+}
+.filter-picker-menu :is([data-highlighted="true"], [role="option"]:hover) {
+  background: color-mix(in srgb, var(--card), var(--text) 7%);
 }
 .filter-range {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 5.4px;
+  color: var(--subtle);
+  font-size: 10.8px;
 }
-.filter-range input {
-  min-width: 0;
-  font-size: 13px;
+.dialog.dialog-anchored input:not([type="checkbox"]) {
+  min-height: 28px;
+  padding: 0 8px;
+  border-radius: 5.4px;
+  border-color: transparent;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 10.35px;
 }
-@media (max-width: 520px) {
-  .filter-pair {
-    grid-template-columns: minmax(0, 1fr);
+.dialog-anchored input::placeholder {
+  color: var(--text);
+}
+.filter-footer {
+  flex-shrink: 0;
+  padding: 10.8px 14.4px 10px;
+  border-top: 1px solid var(--border);
+}
+.filter-footer .notice {
+  margin-bottom: 7.2px;
+}
+.filter-actions {
+  display: flex;
+  align-items: center;
+  gap: 6.3px;
+}
+.dialog-anchored .filter-actions > button {
+  min-height: 0;
+  height: 29px;
+  white-space: nowrap;
+}
+.filter-clear,
+.filter-cancel {
+  border: 0;
+  border-radius: 5.4px;
+  background: transparent;
+  font-size: 10.8px;
+}
+.filter-clear {
+  margin-right: auto;
+  padding: 0 0 4px;
+  color: var(--muted);
+  font-size: 10.35px;
+}
+.filter-cancel {
+  padding: 0 8px;
+}
+.filter-apply {
+  width: 57px;
+  padding: 0;
+  border-radius: 7.2px;
+  font-size: 11.25px;
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.28),
+    0 2px 0 -1px color-mix(in srgb, var(--primary) 35%, var(--bg));
+}
+@media (max-width: 900px) and (pointer: coarse) {
+  .dialog.dialog-anchored {
+    border-bottom-width: 1px;
+  }
+  .filter-fields {
+    padding-inline-end: 0;
+    scrollbar-width: thin;
+  }
+  .dialog-anchored .dialog-header .icon-button,
+  .dialog-anchored .filter-picker,
+  .dialog-anchored .filter-actions > button,
+  .filter-picker-menu [role="option"] {
+    min-height: 44px;
+  }
+  .dialog-anchored .dialog-header .icon-button {
+    min-width: 44px;
+  }
+  .dialog-anchored .filter-choice {
+    min-height: 32px;
+    font-size: 11px;
+  }
+  .dialog-anchored .filter-picker {
+    font-size: 12px;
+  }
+  .dialog.dialog-anchored input:not([type="checkbox"]) {
+    min-height: 44px;
+    font-size: 16px;
+  }
+  .filter-picker-menu [role="option"] {
+    display: flex;
+    align-items: center;
+    font-size: 12px;
   }
 }
 .filter-summary {

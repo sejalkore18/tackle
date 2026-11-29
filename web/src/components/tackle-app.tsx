@@ -100,7 +100,9 @@ export function TackleApp() {
     [priority, setPriority] = useState(""),
     [assignee, setAssignee] = useState(""),
     [advanced, setAdvanced] = useState(emptyFilter),
-    [advancedOpen, setAdvancedOpen] = useState(false),
+    [advancedAnchor, setAdvancedAnchor] = useState<HTMLButtonElement | null>(
+      null,
+    ),
     // Column filters are view-only and scoped to a workspace page.
     [columnFilters, setColumnFilters] = useState<Record<string, ColumnFilters>>(
       {},
@@ -211,6 +213,8 @@ export function TackleApp() {
     setLabel("");
     setPriority("");
     setAssignee("");
+    setAdvanced(emptyFilter());
+    setAdvancedAnchor(null);
   }, []);
   useEffect(() => {
     try {
@@ -1426,7 +1430,9 @@ export function TackleApp() {
                   className={`advanced-filter${activeCount(advanced) ? " active" : ""}`}
                   aria-label="Advanced filters"
                   title="Advanced filters"
-                  onClick={() => setAdvancedOpen(true)}
+                  aria-haspopup="dialog"
+                  aria-expanded={!!advancedAnchor}
+                  onClick={(event) => setAdvancedAnchor(event.currentTarget)}
                 >
                   <Icon name="filter" size={12} />
                   {activeCount(advanced) > 0 && (
@@ -1454,14 +1460,17 @@ export function TackleApp() {
                 </label>
               </div>
             </div>
-            {advancedOpen && (
+            {advancedAnchor && (
               <FilterDialog
+                anchor={advancedAnchor}
                 filter={advanced}
+                workspace={workspace}
+                username={username}
                 onApply={(next) => {
                   setAdvanced(next);
-                  setAdvancedOpen(false);
+                  setAdvancedAnchor(null);
                 }}
-                onClose={() => setAdvancedOpen(false)}
+                onClose={() => setAdvancedAnchor(null)}
               />
             )}
             {(label ||
@@ -1494,7 +1503,8 @@ export function TackleApp() {
             <IssueViews
               issues={shown}
               saving={busy}
-              projects={projects}
+              workspace={workspace}
+              username={username}
               view={view}
               busy={busy || readOnly}
               onOpen={(i) => {

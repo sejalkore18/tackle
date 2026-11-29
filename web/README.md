@@ -167,11 +167,11 @@ clears that workspace's drafts, queued changes, and cached state; an interrupted
 deletion finishes the next time the owner opens the app. The owner can **Remove** a
 collaborator in Settings → Workspace access: their membership is revoked, so
 their next request or refresh loses access; issues assigned to them are kept.
-**Filters** adds native's created/completed date windows (local timezone,
-Monday-based weeks, inclusive custom ranges, and Unknown date for legacy issues),
-estimate range, subtask, picture, and starred rules. Each board column and list
-group has its own filter for the current view. Filters are view-only and last for
-the tab session; unlike native, Done starts at All time and filters do not sync.
+**Filters** follows the native panel, with workflow, dates, people & organization,
+and details. Created and completed windows use the local timezone, Monday-based
+weeks, inclusive custom ranges, and Unknown date for legacy issues. Each board
+column and list group has its own filter for the current view. Filters are
+view-only and last for the tab session. Done starts at All time.
 Editing a project offers **Copy project**: choose another workspace you belong
 to and a project key that is free there. After queued changes sync, the server
 copies the project and its issues, in order and with their numbers, details,
