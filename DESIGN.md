@@ -835,8 +835,15 @@ keyboard already excludes from the viewport toward the device safe area.
 Keep the mobile board's outer bottom gap at 6 pixels. Reserve any additional
 home-indicator clearance inside each column's scrollable content so its final
 action can scroll above the indicator.
-The stacked issue editor places Properties below Sub-issues. On phones, Write,
-Preview, property fields, and sub-issue titles use 14-pixel text. Opening inline
+The stacked issue editor places Properties below Sub-issues. On phones, the
+description, property fields, and sub-issue titles use 16-pixel text so focus
+never zooms the page; the Markdown preview stays at 14 pixels. Issue toolbar
+controls, label chips, the drawer workspace picker, and sub-issue checkboxes
+keep 44-pixel hit areas, and the Markdown toolbar narrows its buttons to keep
+every action in view. In the scrolled editor header, the issue title shrinks
+before the project name. Settings section shortcuts stay on one row and scroll
+horizontally when they do not fit. Focusable dialog and section headings use
+the accent focus outline. Opening inline
 issue deletion brings the issue reference confirmation into view. Status selection
 provides a touch/keyboard alternative to dragging. Preserve
 content size and hide secondary metadata before shrinking issue titles.
