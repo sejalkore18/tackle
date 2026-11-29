@@ -82,11 +82,13 @@ impl ProjectEditor<'_> {
                     if ui
                         .add_sized(
                             [372.0, 38.0],
-                            egui::TextEdit::singleline(self.name)
-                                .id(Id::new("project_name"))
-                                .font(FontId::proportional(12.0))
-                                .hint_text(RichText::new("e.g. Platform").color(colors.muted))
-                                .margin(Vec2::new(11.0, 10.0)),
+                            crate::design::text_field(
+                                egui::TextEdit::singleline(self.name)
+                                    .id(Id::new("project_name"))
+                                    .font(FontId::proportional(12.0))
+                                    .hint_text(RichText::new("e.g. Platform").color(colors.muted))
+                                    .margin(Vec2::new(11.0, 10.0)),
+                            ),
                         )
                         .changed()
                         && auto_key
@@ -130,7 +132,7 @@ impl ProjectEditor<'_> {
                                 .id_salt("project_description_scroll")
                                 .max_height(84.0)
                                 .show(ui, |ui| {
-                                    ui.add(
+                                    ui.add(crate::design::text_field(
                                         egui::TextEdit::multiline(self.description)
                                             .lock_focus(false)
                                             .id(Id::new("project_description"))
@@ -145,7 +147,7 @@ impl ProjectEditor<'_> {
                                                 )
                                                 .color(colors.muted),
                                             ),
-                                    );
+                                    ));
                                 });
                         });
                 });
@@ -306,11 +308,13 @@ pub fn edit_details(
         heading(ui, "Project name");
         ui.add_sized(
             [512.0, 38.0],
-            egui::TextEdit::singleline(name)
-                .id(Id::new("project_name"))
-                .font(FontId::proportional(12.0))
-                .hint_text(RichText::new("Project name").color(colors.muted))
-                .margin(Vec2::new(11.0, 10.0)),
+            crate::design::text_field(
+                egui::TextEdit::singleline(name)
+                    .id(Id::new("project_name"))
+                    .font(FontId::proportional(12.0))
+                    .hint_text(RichText::new("Project name").color(colors.muted))
+                    .margin(Vec2::new(11.0, 10.0)),
+            ),
         );
         ui.add_space(9.0);
         ui.horizontal(|ui| {
@@ -330,7 +334,7 @@ pub fn edit_details(
                     .id_salt("project_details_description_scroll")
                     .max_height(if error.is_empty() { 132.0 } else { 80.0 })
                     .show(ui, |ui| {
-                        ui.add(
+                        ui.add(crate::design::text_field(
                             egui::TextEdit::multiline(description)
                                 .lock_focus(false)
                                 .id(Id::new("project_description"))
@@ -343,7 +347,7 @@ pub fn edit_details(
                                     RichText::new("What is this project working toward?")
                                         .color(colors.muted),
                                 ),
-                        );
+                        ));
                     });
             });
         ui.add_space(9.0);
@@ -463,12 +467,14 @@ fn prefix_input(ui: &mut egui::Ui, key: &mut String, id: &str) {
     if ui
         .add_sized(
             [108.0, 38.0],
-            egui::TextEdit::singleline(key)
-                .id(Id::new(id))
-                .font(FontId::monospace(12.0))
-                .char_limit(8)
-                .hint_text(RichText::new("PRJ").color(colors.muted))
-                .margin(Vec2::new(11.0, 10.0)),
+            crate::design::text_field(
+                egui::TextEdit::singleline(key)
+                    .id(Id::new(id))
+                    .font(FontId::monospace(12.0))
+                    .char_limit(8)
+                    .hint_text(RichText::new("PRJ").color(colors.muted))
+                    .margin(Vec2::new(11.0, 10.0)),
+            ),
         )
         .changed()
     {

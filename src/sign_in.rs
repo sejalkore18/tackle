@@ -364,15 +364,17 @@ fn field(ui: &mut egui::Ui, field: Field<'_>, text: &mut String, busy: bool) -> 
     let hidden = field.password.as_deref().is_some_and(|shown| !*shown);
     let response = ui.put(
         input,
-        egui::TextEdit::singleline(text)
-            .id(id)
-            .interactive(!busy)
-            .frame(false)
-            .font(FontId::proportional(14.0))
-            .hint_text(field.hint)
-            .password(hidden)
-            .vertical_align(Align::Center)
-            .margin(Vec2::new(0.0, 0.0)),
+        crate::design::text_field(
+            egui::TextEdit::singleline(text)
+                .id(id)
+                .interactive(!busy)
+                .frame(false)
+                .font(FontId::proportional(14.0))
+                .hint_text(field.hint)
+                .password(hidden)
+                .vertical_align(Align::Center)
+                .margin(Vec2::new(0.0, 0.0)),
+        ),
     );
     if let Some(shown) = field.password {
         let toggle = Rect::from_min_max(

@@ -737,11 +737,13 @@ fn bool_picker(ui: &mut egui::Ui, label: &str, value: &mut Option<bool>, yes: &s
 fn estimate(ui: &mut egui::Ui, text: &mut String, label: &str, width: f32) {
     let response = ui.add_sized(
         [width, 31.0],
-        egui::TextEdit::singleline(text)
-            .id_salt(label)
-            .hint_text(label)
-            .font(egui::FontId::proportional(11.5))
-            .margin(Vec2::new(9.0, 8.0)),
+        crate::design::text_field(
+            egui::TextEdit::singleline(text)
+                .id_salt(label)
+                .hint_text(label)
+                .font(egui::FontId::proportional(11.5))
+                .margin(Vec2::new(9.0, 8.0)),
+        ),
     );
     ui.interact(
         response.rect,
@@ -771,14 +773,14 @@ fn date_picker(ui: &mut egui::Ui, label: &str, value: &mut DateFilter) {
         );
         if value.window == DateWindow::Custom {
             for (endpoint, text) in [("From", &mut value.from), ("Through", &mut value.through)] {
-                ui.add(
+                ui.add(crate::design::text_field(
                     egui::TextEdit::singleline(text)
                         .id_salt(endpoint)
                         .hint_text(format!("{endpoint} YYYY-MM-DD"))
                         .desired_width(ui.available_width())
                         .font(egui::FontId::proportional(11.0))
                         .margin(Vec2::new(9.0, 8.0)),
-                );
+                ));
             }
         }
     });

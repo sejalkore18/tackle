@@ -69,11 +69,13 @@ pub fn show(
         );
         let response = ui.add_sized(
             [432.0, 40.0],
-            egui::TextEdit::singleline(name)
-                .id(Id::new("teamspace_name"))
-                .font(FontId::proportional(13.0))
-                .margin(Vec2::new(12.0, 11.0))
-                .hint_text(RichText::new("e.g. Acme Studio").color(colors.muted)),
+            crate::design::text_field(
+                egui::TextEdit::singleline(name)
+                    .id(Id::new("teamspace_name"))
+                    .font(FontId::proportional(13.0))
+                    .margin(Vec2::new(12.0, 11.0))
+                    .hint_text(RichText::new("e.g. Acme Studio").color(colors.muted)),
+            ),
         );
         if *focus_name {
             response.request_focus();

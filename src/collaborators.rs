@@ -193,13 +193,15 @@ impl Form {
                 let width = (ui.available_width() - 168.0).clamp(80.0, 320.0);
                 let input = ui.add_sized(
                     [width, 36.0],
-                    egui::TextEdit::singleline(&mut self.username)
-                        .id(Id::new("collaborator_username"))
-                        .interactive(enabled && !busy)
-                        .font(FontId::proportional(12.0))
-                        .horizontal_align(egui::Align::Min)
-                        .hint_text("Enter a Tackle username")
-                        .margin(Vec2::new(10.0, 9.0)),
+                    crate::design::text_field(
+                        egui::TextEdit::singleline(&mut self.username)
+                            .id(Id::new("collaborator_username"))
+                            .interactive(enabled && !busy)
+                            .font(FontId::proportional(12.0))
+                            .horizontal_align(egui::Align::Min)
+                            .hint_text("Enter a Tackle username")
+                            .margin(Vec2::new(10.0, 9.0)),
+                    ),
                 );
                 let button = ui
                     .add_enabled_ui(ready, |ui| {

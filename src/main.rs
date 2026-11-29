@@ -1571,7 +1571,7 @@ impl Tackle {
                             .layout(Layout::left_to_right(Align::Center)),
                         |ui| {
                             icon(ui, Icon::Search, colors.subtle, 14.0);
-                            let response = ui.add(
+                            let response = ui.add(crate::design::text_field(
                                 egui::TextEdit::singleline(&mut self.search)
                                     .id(Id::new("search"))
                                     .font(FontId::proportional(12.0))
@@ -1581,7 +1581,7 @@ impl Tackle {
                                     .desired_width(width - 40.0)
                                     .frame(false)
                                     .margin(Vec2::ZERO),
-                            );
+                            ));
                             if self.focus_search {
                                 response.request_focus();
                                 self.focus_search = false;
