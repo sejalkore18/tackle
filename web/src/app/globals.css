@@ -1,80 +1,99 @@
 @import "tailwindcss";
 @font-face {
-  font-family: Jakarta;
-  src: url("/fonts/PlusJakartaSans-Regular.ttf") format("truetype");
+  font-family: Plex;
+  src: url("/fonts/IBMPlexSans-Regular.ttf") format("truetype");
   font-weight: 400;
   font-display: swap;
 }
 @font-face {
-  font-family: Jakarta;
-  src: url("/fonts/PlusJakartaSans-Medium.ttf") format("truetype");
+  font-family: Plex;
+  src: url("/fonts/IBMPlexSans-Medium.ttf") format("truetype");
   font-weight: 500;
   font-display: swap;
 }
 @font-face {
-  font-family: Jakarta;
-  src: url("/fonts/PlusJakartaSans-SemiBold.ttf") format("truetype");
+  font-family: Plex;
+  src: url("/fonts/IBMPlexSans-SemiBold.ttf") format("truetype");
   font-weight: 600 900;
   font-display: swap;
 }
+@font-face {
+  font-family: PlexMono;
+  src: url("/fonts/IBMPlexMono-Regular.ttf") format("truetype");
+  font-display: swap;
+}
+/* Plex lacks some keyboard symbols (for example ⌥); JetBrains Mono covers them. */
 @font-face {
   font-family: JetBrains;
   src: url("/fonts/JetBrainsMono-Regular.ttf") format("truetype");
   font-display: swap;
 }
+/* Ultraviolet ink: violet-tinted blacks, lilac neutrals, one ultraviolet action. */
 :root {
   color-scheme: dark;
-  --bg: #0a0c12;
-  --sidebar: #08090e;
-  --card: #121520;
-  --border: #1b1d26;
-  --text: #f1f5f9;
-  --muted: #94a3b8;
-  --subtle: #64748b;
-  --accent: #818cf8;
-  --primary: #6a66e8;
-  --well: #0d0f17;
-  --modal: #0e1018;
-  --header: #0b0d14;
-  --recessed: #06070a;
-  --hover: #1a1e2c;
-  --card-hover: #161a28;
-  --active: #23263a;
-  --track: #050608;
-  --danger: #e17382;
+  --font-ui: Plex, JetBrains, system-ui, sans-serif;
+  --font-code: PlexMono, JetBrains, monospace;
+  --bg: #0b0a10;
+  --sidebar: #08070c;
+  --card: #14121c;
+  --border: #221f2d;
+  --text: #eeebf6;
+  --muted: #a39fb7;
+  --subtle: #827d9a;
+  --accent: #a796ff;
+  --ink: #0e0c16;
+  --primary: #6d4ef5;
+  --well: #0e0d14;
+  --modal: #100f16;
+  --header: #0c0b12;
+  --recessed: #07060a;
+  --hover: #1b1925;
+  --hover-border: #4d4472;
+  --card-hover: #181621;
+  --active: #241f33;
+  --selection: #3a2f66;
+  --track: #060509;
+  --danger: #e8707f;
   --error: #ffb4b4;
-  --green: #2dd49b;
-  --amber: #fbbf24;
-  --cyan: #22d3ee;
-  --primary-hover: #7a77f2;
-  --primary-pressed: #5753d2;
+  --green: #3dd9a0;
+  --amber: #f5bd4a;
+  --cyan: #4bc8ee;
+  --rose: #ff7097;
+  --urgent: #f2737b;
+  --high: #f5a33b;
+  --primary-hover: #7254f6;
+  --primary-pressed: #5d3fe0;
   --ease: cubic-bezier(0.16, 1, 0.3, 1);
 }
 :root[data-theme="light"] {
-  --bg: #11131a;
-  --sidebar: #0f1117;
-  --card: #1b1f2b;
-  --border: #2e3443;
-  --muted: #bac6d8;
-  --subtle: #9eadc4;
-  --accent: #98a1ff;
-  --primary: #635fd8;
-  --well: #151822;
-  --modal: #181b25;
-  --header: #141720;
-  --recessed: #101219;
-  --track: #0f1118;
-  --hover: #232837;
-  --active: #2b2f43;
-  --card-hover: #202534;
-  --primary-hover: #6c67e0;
-  --primary-pressed: #5753c7;
+  --bg: #141219;
+  --sidebar: #110f16;
+  --card: #1f1c28;
+  --border: #342f43;
+  --muted: #c4bfd8;
+  --subtle: #a8a2c0;
+  --accent: #b5a7ff;
+  --ink: #141219;
+  --primary: #6447e0;
+  --well: #18161f;
+  --modal: #1c1a25;
+  --header: #16141d;
+  --recessed: #121017;
+  --track: #100e16;
+  --hover: #272333;
+  --active: #2f2a3e;
+  --card-hover: #24212f;
+  --primary-hover: #6d50e8;
+  --primary-pressed: #5a3ed0;
 }
 @theme inline {
-  --font-sans: Jakarta, system-ui, sans-serif;
-  --font-mono: JetBrains, monospace;
+  --font-sans: var(--font-ui);
+  --font-mono: var(--font-code);
   --color-accent: var(--accent);
   --color-surface: var(--card);
+}
+::selection {
+  background: var(--selection);
 }
 * {
   box-sizing: border-box;
@@ -86,7 +105,7 @@ body {
   overflow: hidden;
   background: var(--bg);
   color: var(--text);
-  font-family: Jakarta, system-ui, sans-serif;
+  font-family: var(--font-ui);
   font-size: 13px;
   -webkit-font-smoothing: antialiased;
 }
@@ -103,7 +122,7 @@ button {
   justify-content: center;
   gap: 7px;
   border: 1px solid var(--border);
-  border-radius: 5px;
+  border-radius: 7px;
   padding: 6px 10px;
   background: var(--card);
   cursor: pointer;
@@ -114,7 +133,7 @@ button {
 }
 button:hover:not(:disabled) {
   background: var(--hover);
-  border-color: color-mix(in srgb, var(--accent) 35%, var(--border));
+  border-color: var(--hover-border);
 }
 button:active:not(:disabled) {
   background: var(--active);
@@ -137,7 +156,7 @@ textarea,
 select {
   background: var(--recessed);
   border: 1px solid var(--border);
-  border-radius: 5px;
+  border-radius: 7px;
   padding: 8px 10px;
   min-width: 0;
   max-width: 100%;
@@ -214,7 +233,7 @@ legend {
 kbd,
 code,
 pre {
-  font-family: JetBrains, monospace;
+  font-family: var(--font-code);
 }
 .icon {
   display: inline-block;
@@ -243,7 +262,12 @@ pre {
   border-radius: 8px;
   padding: 9px 15px;
   font-size: 12.5px;
+  font-weight: 500;
   white-space: nowrap;
+  /* Ultraviolet lights the button from beneath; the top lip stays crisp. */
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.24),
+    0 2px 0 -1px color-mix(in srgb, var(--primary) 35%, var(--bg));
 }
 .primary:hover:not(:disabled) {
   background: var(--primary-hover);
@@ -251,13 +275,14 @@ pre {
 }
 .primary:active:not(:disabled) {
   background: var(--primary-pressed);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.16);
 }
 .primary kbd {
-  background: transparent;
+  background: rgb(0 0 0 / 0.2);
   color: inherit;
-  border: 0;
-  font-size: 10px;
-  opacity: 0.65;
+  border-color: rgb(255 255 255 / 0.2);
+  box-shadow: none;
+  font-size: 10.5px;
   margin-left: 10px;
 }
 .danger-button {
@@ -267,19 +292,24 @@ pre {
 .danger-text {
   color: var(--danger);
 }
+/* Shortcut hints are small keycaps: a raised face with a darker lower lip. */
 kbd {
-  background: color-mix(in srgb, var(--bg), var(--text) 4%);
-  border: 1px solid var(--border);
-  border-radius: 5px;
-  padding: 2px 4px;
+  background: color-mix(in srgb, var(--card), var(--text) 5%);
+  border: 1px solid color-mix(in srgb, var(--border), var(--text) 7%);
+  border-radius: 4px;
+  box-shadow: inset 0 -1.5px 0
+    color-mix(in srgb, var(--recessed), var(--border) 90%);
+  padding: 1px 5px 2px;
   font-size: 10.5px;
+  line-height: 1.4;
   color: var(--muted);
+  white-space: nowrap;
 }
 .count,
 .platform-tag {
   background: color-mix(in srgb, var(--bg), var(--text) 3%);
   border: 1px solid var(--border);
-  border-radius: 5px;
+  border-radius: 999px;
   color: var(--muted);
   font-size: 10.5px;
   padding: 3px 5px;
@@ -349,7 +379,8 @@ kbd {
   border-bottom: 1px solid var(--border);
 }
 .brand strong {
-  font-size: 15px;
+  font-size: 14.5px;
+  font-weight: 600;
 }
 .brand .platform-tag {
   font-size: 9px;
@@ -365,7 +396,8 @@ kbd {
   gap: 10px;
   border: 1px solid var(--border);
   background: var(--header);
-  border-radius: 8px;
+  border-radius: 10px;
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--border), var(--text) 10%);
   padding: 10px 8px;
   min-height: 60px;
 }
@@ -413,6 +445,15 @@ kbd {
   justify-content: flex-start;
   height: 32px;
   font-size: 12px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--sidebar), var(--text) 3.5%);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--border), var(--text) 10%);
+}
+.sidebar-actions > button:first-child > .icon {
+  color: var(--accent);
+}
+.workspace-nav {
+  margin-top: 18px;
 }
 .sidebar-actions kbd {
   margin-left: auto;
@@ -421,14 +462,15 @@ kbd {
   width: 34px;
   height: 32px;
   border-color: var(--border);
-  background: var(--card);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--sidebar), var(--text) 3.5%);
 }
+/* Sentence-case group headings replace tracked all-caps eyebrows. */
 .nav-section {
-  font-size: 10.5px;
-  font-weight: 400;
-  text-transform: uppercase;
-  color: var(--subtle);
-  margin: 28px 4px 12px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--muted);
+  margin: 26px 8px 8px;
 }
 .nav-row {
   width: 100%;
@@ -436,7 +478,7 @@ kbd {
   justify-content: flex-start;
   background: transparent;
   border: 0;
-  border-radius: 5px;
+  border-radius: 7px;
   color: var(--muted);
   position: relative;
   padding: 0 10px;
@@ -453,17 +495,27 @@ kbd {
   font-size: 10px;
   color: var(--subtle);
 }
+.nav-row:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--sidebar), var(--text) 4%);
+}
 .nav-row.active {
   color: var(--text);
-  background: color-mix(in srgb, var(--sidebar), var(--text) 7%);
+  font-weight: 500;
+  background: color-mix(in srgb, var(--sidebar), var(--accent) 10%);
+}
+.nav-row.active > .icon {
+  color: var(--accent);
+}
+.nav-row.active small {
+  color: var(--muted);
 }
 .nav-row.active:before {
   content: "";
   position: absolute;
   left: 0;
-  top: 6px;
+  top: 9px;
   width: 3px;
-  height: 20px;
+  height: 14px;
   border-radius: 2px;
   background: var(--accent);
 }
@@ -474,8 +526,8 @@ kbd {
   margin-bottom: 8px;
 }
 .section-with-action h2 {
-  font-size: 10.5px;
-  font-weight: 400;
+  font-size: 11.5px;
+  font-weight: 600;
 }
 .section-with-action .icon-button {
   height: 22px;
@@ -508,7 +560,8 @@ kbd {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 9px;
+  font-size: 10px;
+  font-weight: 600;
   border-radius: 50%;
   color: var(--accent);
   background: color-mix(in srgb, var(--accent) 18%, var(--card));
@@ -523,8 +576,13 @@ kbd {
   width: 30px;
   height: 30px;
   font-size: 12px;
-  background: #354052;
-  color: #f1f5f9;
+  font-weight: 600;
+  border: 0;
+  background: linear-gradient(
+    color-mix(in srgb, var(--card), var(--accent) 42%),
+    color-mix(in srgb, var(--card), var(--primary) 30%)
+  );
+  color: var(--text);
 }
 .main-pane {
   flex: 1;
@@ -583,8 +641,7 @@ kbd {
   width: 6px;
   height: 6px;
   background: var(--green);
-  border-radius: 2px;
-  box-shadow: 0 0 7px #2dd49b30;
+  border-radius: 50%;
 }
 .connection-dot.pending {
   background: var(--amber);
@@ -610,22 +667,24 @@ kbd {
   background: var(--recessed);
   padding: 3px;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: 10px;
 }
 .segmented button {
   border-color: transparent;
   background: transparent;
   color: var(--muted);
-  border-radius: 6px;
+  border-radius: 7px;
   font-size: 12px;
   padding: 4px 9px;
   min-height: 28px;
 }
 .segmented button.selected {
-  background: var(--card);
-  border-color: var(--border);
+  background: color-mix(in srgb, var(--card), var(--text) 3.5%);
+  border-color: color-mix(in srgb, var(--border), var(--text) 8%);
   color: var(--text);
-  box-shadow: 0 1px 4px #0003;
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--border), var(--text) 14%),
+    0 1px 4px #0003;
 }
 .label-filters {
   display: flex;
@@ -635,25 +694,30 @@ kbd {
   scrollbar-width: none;
 }
 .label-filters button {
-  border: 0;
+  border: 1px solid transparent;
+  border-radius: 999px;
   background: transparent;
   color: var(--muted);
   font-size: 11px;
   white-space: nowrap;
-  padding: 5px 7px;
+  padding: 4px 6px;
+}
+.label-filters button:hover:not(:disabled) {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--bg), var(--text) 3.5%);
 }
 .label-filters button.selected {
-  background: color-mix(in srgb, var(--bg), var(--text) 9%);
+  background: color-mix(in srgb, var(--bg), var(--text) 8%);
+  border-color: color-mix(in srgb, var(--border), var(--text) 10%);
   color: var(--text);
 }
 .label-dot {
   display: inline-block;
-  width: 6px;
-  height: 6px;
-  min-width: 6px;
+  width: 5.5px;
+  height: 5.5px;
+  min-width: 5.5px;
   border-radius: 50%;
   background: currentColor;
-  box-shadow: 0 0 6px color-mix(in srgb, currentColor 30%, transparent);
 }
 .toolbar-filters {
   display: flex;
@@ -726,24 +790,25 @@ kbd {
 }
 .board-column {
   position: relative;
-  border: 1px solid var(--border);
+  border: 1px solid color-mix(in srgb, var(--border), var(--well) 35%);
   background: var(--well);
-  border-radius: 12px;
+  border-radius: 14px;
   padding: 12px;
   min-height: 180px;
   display: flex;
   flex-direction: column;
   overflow: hidden;
 }
+/* A lane is lit only by its status: a short stroke on its top edge. */
 .column-accent {
   height: 2px;
-  width: 64px;
+  width: 28px;
   border-radius: 2px;
   background: currentColor;
-  opacity: 0.6;
-  align-self: center;
+  opacity: 0.85;
   position: absolute;
-  top: 12px;
+  top: -1px;
+  left: 18px;
 }
 .group-heading {
   display: flex;
@@ -753,7 +818,7 @@ kbd {
   padding: 8px 4px 10px;
 }
 .group-heading h2 {
-  font-size: 13px;
+  font-size: 13.5px;
   white-space: nowrap;
   font-weight: 600;
 }
@@ -761,6 +826,7 @@ kbd {
   background: transparent;
   border: 0;
   padding: 0;
+  font-size: 11.5px;
   color: var(--subtle);
 }
 .group-heading .icon-button {
@@ -783,10 +849,13 @@ kbd {
   flex-direction: column;
   gap: 0;
   background: var(--card);
-  border: 1px solid color-mix(in srgb, var(--border), var(--text) 4%);
-  border-radius: 11px;
-  padding: 14px;
-  box-shadow: 0 4px 12px #0008;
+  border: 1px solid color-mix(in srgb, var(--border), var(--text) 3%);
+  border-radius: 10px;
+  padding: 12px 14px;
+  /* Every raised surface catches a one-point light along its top edge. */
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--border), var(--text) 12%),
+    0 3px 10px rgb(0 0 0 / 0.43);
   margin-bottom: 10px;
   text-align: left;
   transition:
@@ -796,9 +865,11 @@ kbd {
 }
 .issue-card:hover:not(:disabled) {
   background: var(--card-hover);
-  box-shadow: 0 10px 24px #0009;
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--border), var(--text) 12%),
+    0 12px 26px rgb(0 0 0 / 0.67);
   transform: translateY(-1px);
-  border-color: color-mix(in srgb, var(--border), var(--accent) 20%);
+  border-color: color-mix(in srgb, var(--border), var(--hover-border) 80%);
 }
 .card-top {
   display: flex;
@@ -810,10 +881,11 @@ kbd {
   width: 13px;
   height: 13px;
 }
-.issue-reference {
-  font-size: 10px;
-  color: var(--muted);
+.issue-count {
+  color: var(--subtle);
+  font-size: 11.5px;
   white-space: nowrap;
+  padding: 0 2px;
 }
 .starred {
   color: var(--amber);
@@ -824,10 +896,10 @@ kbd {
 }
 .card-title {
   display: block;
-  font-size: 13px;
-  line-height: 1.6;
+  font-size: 13.5px;
+  line-height: 1.5;
   font-weight: 500;
-  margin-top: 12px;
+  margin-top: 11px;
   overflow-wrap: anywhere;
 }
 .card-description {
@@ -842,20 +914,19 @@ kbd {
 .card-footer {
   display: flex;
   align-items: center;
-  gap: 6px;
-  border-top: 1px solid var(--border);
+  gap: 8px;
   margin-top: 14px;
-  padding-top: 8px;
   min-width: 0;
 }
+/* Chips are fully rounded tokens, distinct from square controls. */
 .label-chip {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   border: 1px solid var(--border);
-  border-radius: 5px;
-  padding: 2px 5px;
-  font-size: 10px;
+  border-radius: 999px;
+  padding: 2px 8px 2px 7px;
+  font-size: 11px;
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -863,7 +934,7 @@ kbd {
 }
 .estimate {
   color: var(--subtle);
-  font-size: 9px;
+  font-size: 10.5px;
   white-space: nowrap;
 }
 .card-footer .avatar {
@@ -885,31 +956,30 @@ kbd {
   color: var(--muted);
 }
 .priority-Urgent {
-  color: #ed787d;
+  color: var(--urgent);
 }
 .priority-High {
-  color: #f59e0b;
+  color: var(--high);
 }
 .subtask-progress {
   display: flex;
   align-items: center;
-  gap: 5px;
-  border-radius: 4px;
-  background: color-mix(in srgb, var(--card), var(--text) 3%);
-  padding: 3px 5px;
-  margin-top: 7px;
+  gap: 6px;
+  margin-top: 8px;
   width: fit-content;
   max-width: 100%;
-  font-size: 9px;
+  font-size: 10.5px;
   color: var(--muted);
 }
-.subtask-progress .status-icon {
-  width: 12px;
-  height: 12px;
+.subtask-progress .icon {
+  color: var(--muted);
+}
+.subtask-progress.complete .icon {
+  color: var(--green);
 }
 .mini-track {
-  width: 32px;
-  max-width: 32px;
+  width: 36px;
+  max-width: 36px;
   height: 3px;
   border-radius: 3px;
   background: var(--border);
@@ -944,10 +1014,10 @@ kbd {
   min-height: 0;
 }
 .issue-group {
-  border: 1px solid var(--border);
-  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--border), var(--well) 35%);
+  border-radius: 14px;
   background: var(--well);
-  margin-bottom: 16px;
+  margin-bottom: 20px;
 }
 .issue-group .column-accent {
   display: none;
@@ -955,8 +1025,7 @@ kbd {
 .issue-group .group-heading {
   min-height: 46px;
   padding: 4px 14px;
-  background: var(--header);
-  border-radius: 11px 11px 0 0;
+  border-radius: 13px 13px 0 0;
 }
 .issue-group .group-heading .count {
   color: var(--muted);
@@ -985,7 +1054,11 @@ kbd {
   padding: 6px 14px;
 }
 .issue-row:last-child {
-  border-radius: 0 0 11px 11px;
+  border-radius: 0 0 13px 13px;
+}
+.issue-row:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--well), var(--text) 3.5%);
+  border-color: var(--border);
 }
 .issue-row .card-top {
   min-width: 0;
@@ -993,8 +1066,8 @@ kbd {
 .issue-row .card-title {
   margin: 0;
   min-width: 0;
-  font-size: 13px;
-  font-weight: 500;
+  font-size: 13.5px;
+  font-weight: 400;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1038,11 +1111,9 @@ kbd {
   margin-top: 8px;
 }
 .eyebrow {
-  font-size: 10px;
-  text-transform: uppercase;
-  font-family: JetBrains, monospace;
-  color: var(--subtle);
-  letter-spacing: 1px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--muted);
   margin-bottom: 10px;
 }
 .project-grid {
@@ -1054,9 +1125,9 @@ kbd {
   display: flex;
   flex-direction: column;
   background: var(--well);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  box-shadow: 0 2px 6px #0002;
+  border: 1px solid color-mix(in srgb, var(--border), var(--text) 2%);
+  border-radius: 14px;
+  box-shadow: 0 2px 6px #0003;
   min-width: 0;
 }
 .project-card-main {
@@ -1067,9 +1138,9 @@ kbd {
   gap: 10px;
   border: 0;
   background: transparent;
-  border-radius: 11px 11px 0 0;
+  border-radius: 13px 13px 0 0;
   width: 100%;
-  padding: 16px;
+  padding: 18px 20px;
   text-align: left;
 }
 .project-card-main:focus-visible {
@@ -1118,9 +1189,11 @@ kbd {
   color: var(--text);
 }
 .project-progress {
-  height: 6px;
-  border-radius: 6px;
+  height: 5px;
+  border-radius: 5px;
   background: var(--track);
+  box-shadow: inset 0 0 0 0.6px
+    color-mix(in srgb, var(--border), var(--track) 30%);
   overflow: hidden;
 }
 .project-progress > span {
@@ -1438,14 +1511,15 @@ kbd {
   flex-shrink: 0;
   gap: 2px;
   padding-left: 8px;
-  border: 1px solid var(--border);
-  border-radius: 7px;
-  background: var(--well);
-  color: var(--accent);
+  border: 0.8px solid color-mix(in srgb, var(--border), var(--text) 12%);
+  border-radius: 3px 7px 7px 3px;
+  background: color-mix(in srgb, var(--card), var(--text) 3.5%);
+  color: var(--text);
 }
 .dialog-title-badge h2 {
   font:
-    11px JetBrains,
+    11px PlexMono,
+    JetBrains,
     monospace;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1497,12 +1571,8 @@ kbd {
   border-radius: 50%;
 }
 .dialog-close-hint {
-  border: 1px solid var(--border);
-  border-radius: 5px;
-  padding: 2px 6px;
-  color: var(--muted);
-  font-size: 10px;
-  white-space: nowrap;
+  font-family: var(--font-ui);
+  font-size: 10.5px;
 }
 .editor-form,
 .simple-form {
@@ -1606,10 +1676,8 @@ kbd {
   padding-bottom: 8px;
   border-bottom: 1px solid var(--border);
   color: var(--muted);
-  font-size: 11px;
+  font-size: 11.5px;
   font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
 }
 .description-header > span,
 .description-actions {
@@ -1730,9 +1798,10 @@ kbd {
   border-radius: 0 0 11px 11px;
   background: var(--well);
   color: var(--muted);
-  font:
-    11px JetBrains,
-    monospace;
+  font-size: 11.5px;
+}
+.markdown-counts {
+  color: var(--subtle);
 }
 .markdown-editor-footer > span:first-child {
   display: inline-flex;
@@ -1870,7 +1939,7 @@ kbd {
 .issue-property-value input[type="number"] {
   width: 95px;
   padding-right: 28px;
-  font-family: JetBrains, monospace;
+  font-family: var(--font-code);
 }
 .issue-estimate-unit {
   position: absolute;
@@ -1968,10 +2037,8 @@ kbd {
   margin-bottom: 10px;
 }
 .subtasks-header h3 {
-  font-size: 11px;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  font-family: JetBrains, monospace;
+  font-size: 11.5px;
+  font-weight: 600;
   color: var(--muted);
 }
 .subtasks-count {
@@ -2078,7 +2145,10 @@ kbd {
   margin-top: auto;
   padding: 12px 8px 0;
   border-top: 1px solid var(--border);
-  font-size: 10px;
+  font-size: 11.5px;
+}
+.issue-date dd {
+  font-size: 10.5px;
 }
 .dialog-footer {
   position: relative;
@@ -2525,6 +2595,7 @@ kbd {
 }
 .welcome-card .primary:active:not(:disabled) {
   background: var(--primary-pressed);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.16);
 }
 .auth-switch {
   width: 100%;
@@ -2592,7 +2663,7 @@ kbd {
   .toolbar:not(.filters-open) .toolbar-filters > select {
     display: none;
   }
-  .view-controls > .count {
+  .view-controls > .issue-count {
     margin-left: auto;
   }
   .filter-toggle[aria-expanded="true"] {
@@ -2690,6 +2761,9 @@ kbd {
   }
   .sidebar-actions > button:first-child {
     font-size: 14px;
+  }
+  .workspace-nav {
+    margin-top: 18px;
   }
   .sidebar-actions kbd {
     display: none;
@@ -2812,8 +2886,8 @@ kbd {
     font-size: 12px;
     padding: 6px 10px;
   }
-  .toolbar .count {
-    font-size: 10px;
+  .toolbar .issue-count {
+    font-size: 11px;
   }
   .board {
     display: flex;
@@ -3273,4 +3347,51 @@ kbd {
     transition: none !important;
     scroll-behavior: auto !important;
   }
+}
+
+/* Tackle's identifier tag: a pointed label with a hole punched in the project's
+   color. The point is an SVG; the body is a bordered box that continues it. */
+.id-tag {
+  --tag-height: 19px;
+  display: inline-flex;
+  align-items: stretch;
+  height: var(--tag-height);
+  flex-shrink: 0;
+  font-size: 10.5px;
+  line-height: 1;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.id-tag-point {
+  display: block;
+  width: 8px;
+  height: var(--tag-height);
+  flex-shrink: 0;
+}
+.id-tag-point path {
+  fill: color-mix(in srgb, var(--card), var(--text) 3.5%);
+  stroke: color-mix(in srgb, var(--border), var(--text) 12%);
+  stroke-width: 0.8;
+}
+.id-tag-body {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 7px 0 0;
+  border: 0.8px solid color-mix(in srgb, var(--border), var(--text) 12%);
+  border-left: 0;
+  border-radius: 0 3px 3px 0;
+  background: color-mix(in srgb, var(--card), var(--text) 3.5%);
+}
+.id-tag-body::before {
+  content: "";
+  width: 3.5px;
+  height: 3.5px;
+  border-radius: 50%;
+  border: 1.1px solid var(--tag-hole, var(--subtle));
+  background: color-mix(
+    in srgb,
+    var(--recessed),
+    var(--tag-hole, var(--subtle)) 25%
+  );
 }

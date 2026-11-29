@@ -2,6 +2,7 @@
 import { useState } from "react";
 import {
   assigneeLabel,
+  colors,
   labelColor,
   statusLabels,
   statuses,
@@ -9,7 +10,7 @@ import {
   type Project,
   type Status,
 } from "../lib/model";
-import { Icon, PriorityIcon, StatusIcon } from "./icons";
+import { Icon, IdTag, PriorityIcon, StatusIcon } from "./icons";
 export function Avatar({ name }: { name: string }) {
   return (
     <span
@@ -113,10 +114,11 @@ export function IssueViews({
                     onClick={() => onOpen(issue)}
                   >
                     <span className="card-top">
-                      <StatusIcon status={status} />
-                      <span className="issue-reference mono">
-                        {project?.key}-{issue.number}
-                      </span>
+                      <IdTag
+                        className="issue-reference"
+                        text={`${project?.key ?? ""}-${issue.number}`}
+                        color={project ? colors[project.color] : undefined}
+                      />
                       {issue.starred && (
                         <Icon name="star" size={12} className="starred" />
                       )}
@@ -127,8 +129,10 @@ export function IssueViews({
                     <span className="card-title">{issue.title}</span>
                     {view === "board" &&
                       (issue.subtasks.length ? (
-                        <span className="subtask-progress">
-                          <StatusIcon status="InReview" />
+                        <span
+                          className={`subtask-progress${done === issue.subtasks.length ? " complete" : ""}`}
+                        >
+                          <Icon name="check" size={12} />
                           <span className="mono">
                             {done}/{issue.subtasks.length} subtasks
                           </span>

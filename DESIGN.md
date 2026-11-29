@@ -797,10 +797,13 @@ there is an intentional visual update.
 
 The Next.js application in `web/` follows the same palette, bundled typography,
 branding, semantic colors, surface treatments, and draft/Save/Cancel hierarchy.
-Its CSS variables map to `Palette` roles. The web app has not yet adopted the
-native “ultraviolet ink” palette, IBM Plex typography, or identifier tags; it still
-uses the previous blue-black palette with Plus Jakarta Sans and JetBrains Mono
-until it is ported. Keep mobile adaptations within this visual language.
+Its CSS variables in `web/src/app/globals.css` map to `Palette` roles and use the
+same “ultraviolet ink” values, IBM Plex Sans/Mono (with JetBrains Mono as a symbol
+fallback), sentence-case section labels, fully rounded chips, keycap shortcuts, and
+status glyphs. `IdTag` in `web/src/components/icons.tsx` draws the identifier tag,
+and the web `Icon` paths mirror the native vector icons on the same 16-point grid.
+Project colors in `web/src/lib/model.ts` keep the native index order. Keep mobile
+adaptations within this visual language.
 Align the sidebar brand with its left-aligned workspace and navigation content.
 Global web errors, connectivity warnings, and update messages use the same
 bottom-corner toast treatment as native feedback. On phones, use 12-pixel
