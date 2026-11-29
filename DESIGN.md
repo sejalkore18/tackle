@@ -835,6 +835,12 @@ The desktop issue toolbar keeps the view switch, label tabs, dropdowns, and
 search on one row when they fit. When the dropdowns and search wrap, align
 their row with the view switch. The dropdowns and search share a control height.
 
+The page and column filter panels follow the Rust popup at the app’s 90% zoom.
+Use a 470-pixel outer width on desktop, anchor it to its trigger, and keep the
+surrounding workspace visible at full brightness. Keep the identity header and
+action footer in place while the paired fields scroll. On phones, fit the panel
+to the visual viewport and use larger controls for touch and text entry.
+
 On desktop, the main header has a sidebar toggle. Collapsing the sidebar gives
 its space to the active view. The browser remembers the desktop layout.
 On narrow screens, navigation uses a dismissible drawer, touch controls have

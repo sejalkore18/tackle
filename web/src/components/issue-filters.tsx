@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import {
   activeCount,
   dateLabel,
@@ -11,13 +11,34 @@ import {
   type IssueFilter,
   type SubtaskFilter,
 } from "../lib/filters";
-import { statusLabels, type Status } from "../lib/model";
+import {
+  assigneeLabel,
+  memberAssignee,
+  priorities,
+  statusLabels,
+  statuses,
+  type Status,
+  type Workspace,
+} from "../lib/model";
 import { Dialog } from "./dialog";
-import { Icon, StatusIcon } from "./icons";
+import { Icon, PriorityIcon, StatusIcon } from "./icons";
 import { Notice } from "./notice";
 
-/** A short summary for a filter trigger: its completed window or rule count. */
-export function filterSummary(filter: IssueFilter) {
+export type FilterWorkspace = Pick<
+  Workspace,
+  "members" | "cycles" | "projects" | "issues"
+>;
+
+type Choice<T> = readonly [value: T, text: string];
+const statusChoices = statuses.map(
+  (status) => [status, statusLabels[status]] as const,
+);
+const priorityChoices = priorities.map(
+  (priority) =>
+    [priority, priority === "None" ? "No priority" : priority] as const,
+);
+
+function filterSummary(filter: IssueFilter) {
   const count = activeCount(filter);
   return filter.completed.window !== "Any" && count === 1
     ? dateLabel(filter.completed.window)
@@ -26,19 +47,22 @@ export function filterSummary(filter: IssueFilter) {
       : "All time";
 }
 
-/** The column control: shows its window or rule count, and issues it hides. */
 export function ColumnFilterButton({
   status,
   filter,
+  workspace,
+  username,
   hidden,
   onChange,
 }: {
   status: Status;
   filter: IssueFilter;
+  workspace: FilterWorkspace;
+  username: string;
   hidden: number;
   onChange: (filter: IssueFilter) => void;
 }) {
-  const [open, setOpen] = useState(false);
+  const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
   const active = activeCount(filter) > 0;
   return (
     <>
@@ -46,7 +70,9 @@ export function ColumnFilterButton({
         type="button"
         className={`column-filter${active ? " active" : ""}`}
         aria-label={`${statusLabels[status]} filters: ${filterSummary(filter)}${hidden ? `, ${hidden} hidden` : ""}`}
-        onClick={() => setOpen(true)}
+        aria-haspopup="dialog"
+        aria-expanded={!!anchor}
+        onClick={(event) => setAnchor(event.currentTarget)}
       >
         <Icon name="filter" size={12} />
         <span>{filterSummary(filter)}</span>
@@ -54,179 +80,396 @@ export function ColumnFilterButton({
           <span className="column-filter-hidden">· {hidden} hidden</span>
         )}
       </button>
-      {open && (
+      {anchor && (
         <FilterDialog
+          anchor={anchor}
           status={status}
           filter={filter}
+          workspace={workspace}
+          username={username}
           onApply={(next) => {
             onChange(next);
-            setOpen(false);
+            setAnchor(null);
           }}
-          onClose={() => setOpen(false)}
+          onClose={() => setAnchor(null)}
         />
       )}
     </>
   );
 }
 
-/**
- * Fields form a draft until Apply; Cancel, Escape, or the close button discard it.
- * `status` identifies a column panel; without it the panel filters the page.
- */
+function estimateValue(text: string) {
+  const value = text.trim();
+  if (!value) return null;
+  return /^\+?\d+$/.test(value) && Number(value) <= 4294967295
+    ? Number(value)
+    : NaN;
+}
+
+/** Fields form a draft until Apply. A status identifies a column's filter. */
 export function FilterDialog({
+  anchor,
   status,
   filter,
+  workspace,
+  username,
   onApply,
   onClose,
 }: {
+  anchor: HTMLButtonElement;
   status?: Status;
   filter: IssueFilter;
+  workspace: FilterWorkspace;
+  username: string;
   onApply: (filter: IssueFilter) => void;
   onClose: () => void;
 }) {
   const [draft, setDraft] = useState(filter);
-  const [estimates, setEstimates] = useState(() =>
-    [filter.estimateMin, filter.estimateMax].map((n) =>
-      n === null ? "" : String(n),
-    ),
+  const [min, setMin] = useState(filter.estimateMin?.toString() ?? "");
+  const [max, setMax] = useState(filter.estimateMax?.toString() ?? "");
+  const estimateMin = estimateValue(min);
+  const estimateMax = estimateValue(max);
+  const next = {
+    ...draft,
+    estimateMin: Number.isNaN(estimateMin) ? null : estimateMin,
+    estimateMax: Number.isNaN(estimateMax) ? null : estimateMax,
+  };
+  const error =
+    Number.isNaN(estimateMin) || Number.isNaN(estimateMax)
+      ? "Estimate bounds must be positive whole numbers or zero."
+      : validateFilter(next);
+  const active = activeCount(next);
+  const set = (change: Partial<IssueFilter>) =>
+    setDraft((previous) => ({ ...previous, ...change }));
+  const changed = <T,>(values: T[], value: T) =>
+    values.includes(value)
+      ? values.filter((item) => item !== value)
+      : [...values, value];
+
+  const projectChoices: Choice<string | null>[] = [
+    [null, "Any project"],
+    ...workspace.projects.map(({ id, name }) => [id, name] as const),
+  ];
+  if (
+    draft.project &&
+    !workspace.projects.some((p) => p.id === draft.project)
+  ) {
+    projectChoices.push([draft.project, `Missing project #${draft.project}`]);
+  }
+  const cycles = [...workspace.cycles].sort(
+    (a, b) =>
+      a.start.localeCompare(b.start) ||
+      (a.name < b.name ? -1 : Number(a.name > b.name)),
   );
-  const [error, setError] = useState("");
-  const set = (change: Partial<IssueFilter>) => {
-    setDraft({ ...draft, ...change });
-    setError("");
-  };
-  const apply = () => {
-    const bounds: (number | null)[] = [];
-    for (const text of estimates) {
-      const value = text.trim();
-      if (!value) bounds.push(null);
-      else if (/^\d+$/.test(value) && Number(value) <= 4294967295)
-        bounds.push(Number(value));
-      else {
-        setError("Estimate bounds must be positive whole numbers or zero.");
-        return;
-      }
-    }
-    const next = { ...draft, estimateMin: bounds[0], estimateMax: bounds[1] };
-    const invalid = validateFilter(next);
-    if (invalid) setError(invalid);
-    else onApply(next);
-  };
+
   return (
     <Dialog
+      anchor={anchor}
       title={status ? `${statusLabels[status]} filters` : "Advanced filters"}
-      titleContext={status && <StatusIcon status={status} />}
+      description={
+        status
+          ? "Saved for this column in the current view"
+          : "A focused view of your issues"
+      }
+      titleContext={
+        <span className="filter-mark">
+          {status ? (
+            <StatusIcon status={status} />
+          ) : (
+            <Icon name="filter" size={14.4} />
+          )}
+        </span>
+      }
+      headerActions={
+        active > 0 && <kbd className="filter-active">{active} active</kbd>
+      }
+      closeLabel="Discard filter changes"
       onClose={onClose}
+      focusDialogOnOpen
     >
       <form
-        className="simple-form filter-form"
-        onSubmit={(e) => {
-          e.preventDefault();
-          apply();
+        className={`filter-form${error ? " filter-invalid" : ""}`}
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!error) onApply(next);
         }}
       >
-        <div className="simple-form-body">
-          <p className="muted filter-scope">
-            {status
-              ? "Applies to this column in the current view"
-              : "A focused view of your issues"}
-          </p>
-          <fieldset className="filter-section">
-            <legend>
-              Dates <span className="filter-hint">Local timezone</span>
-            </legend>
-            <div className="filter-pair">
-              <DateField
-                label="Created"
-                value={draft.created}
-                onChange={(created) => set({ created })}
-              />
-              <DateField
-                label="Completed"
-                value={draft.completed}
-                onChange={(completed) => set({ completed })}
-              />
-            </div>
-          </fieldset>
-          <fieldset className="filter-section">
-            <legend>Details</legend>
-            <div className="filter-pair">
-              <BoolField
-                label="Starred"
-                value={draft.starred}
-                yes="Starred"
-                no="Not starred"
-                onChange={(starred) => set({ starred })}
-              />
-              <BoolField
-                label="Pictures"
-                value={draft.pictures}
-                yes="Has pictures"
-                no="No pictures"
-                onChange={(pictures) => set({ pictures })}
-              />
-              <label>
-                Subtasks
-                <select
-                  value={draft.subtasks}
-                  onChange={(e) =>
-                    set({ subtasks: e.target.value as SubtaskFilter })
+        <div className="filter-body">
+          <div
+            className="filter-fields"
+            onScroll={(event) => {
+              if (event.target === event.currentTarget)
+                event.currentTarget
+                  .querySelector<HTMLElement>(":popover-open")
+                  ?.hidePopover();
+            }}
+          >
+            <FilterSection label="Workflow" hint="Match any selected option">
+              {!status && (
+                <WorkflowChoices
+                  label="Status"
+                  choices={statusChoices}
+                  selected={draft.statuses}
+                  mark={(value) => <StatusIcon status={value} />}
+                  onChange={(value) =>
+                    set({ statuses: changed(draft.statuses, value) })
                   }
-                >
-                  {subtaskFilters.map(([value, text]) => (
-                    <option key={value} value={value}>
-                      {text}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <div className="filter-field">
-                <span>Estimate</span>
-                <div className="filter-range">
-                  {["Min", "Max"].map((bound, i) => (
+                />
+              )}
+              <WorkflowChoices
+                label="Priority"
+                choices={priorityChoices}
+                selected={draft.priorities}
+                mark={(value) => (
+                  <PriorityIcon priority={value} decorative compact />
+                )}
+                onChange={(value) =>
+                  set({ priorities: changed(draft.priorities, value) })
+                }
+              />
+            </FilterSection>
+            <FilterSection label="Dates" hint="Local timezone">
+              <div className="filter-pair">
+                <DateField
+                  label="Created"
+                  value={draft.created}
+                  onChange={(created) => set({ created })}
+                />
+                <DateField
+                  label="Completed"
+                  value={draft.completed}
+                  onChange={(completed) => set({ completed })}
+                />
+              </div>
+            </FilterSection>
+            <FilterSection label="People & organization">
+              <div className="filter-pair">
+                <FilterPicker
+                  label="Assignee"
+                  value={draft.assignee}
+                  unsetLabel="Any assignee"
+                  choices={stringChoices(
+                    "Unassigned",
+                    draft.assignee,
+                    workspace.issues.map((issue) => issue.assignee),
+                    [
+                      ...[username, ...workspace.members].map(memberAssignee),
+                      "AI",
+                    ],
+                    assigneeLabel,
+                  )}
+                  onChange={(assignee) => set({ assignee })}
+                />
+                <FilterPicker
+                  label="Label"
+                  value={draft.label}
+                  unsetLabel="Any label"
+                  choices={stringChoices(
+                    "No label",
+                    draft.label,
+                    workspace.issues.map((issue) => issue.label),
+                  )}
+                  onChange={(label) => set({ label })}
+                />
+                <FilterPicker
+                  label="Cycle"
+                  value={draft.cycle}
+                  unsetLabel="Any cycle"
+                  choices={stringChoices(
+                    "No cycle",
+                    draft.cycle,
+                    workspace.issues.map((issue) => issue.cycle),
+                    cycles.map((cycle) => cycle.name),
+                  )}
+                  onChange={(cycle) => set({ cycle })}
+                />
+                <FilterPicker
+                  label="Project"
+                  value={draft.project}
+                  choices={projectChoices}
+                  onChange={(project) => set({ project })}
+                />
+              </div>
+            </FilterSection>
+            <FilterSection label="Details">
+              <div className="filter-pair">
+                <FilterPicker
+                  label="Starred"
+                  value={draft.starred}
+                  choices={[
+                    [null, "Any"],
+                    [true, "Starred"],
+                    [false, "Not starred"],
+                  ]}
+                  onChange={(starred) => set({ starred })}
+                />
+                <FilterPicker
+                  label="Pictures"
+                  value={draft.pictures}
+                  choices={[
+                    [null, "Any"],
+                    [true, "Has pictures"],
+                    [false, "No pictures"],
+                  ]}
+                  onChange={(pictures) => set({ pictures })}
+                />
+                <FilterPicker<SubtaskFilter>
+                  label="Subtasks"
+                  value={draft.subtasks}
+                  inactiveValue="Any"
+                  choices={subtaskFilters}
+                  onChange={(subtasks) => set({ subtasks })}
+                />
+                <div className="filter-field">
+                  <span
+                    className="filter-caption"
+                    data-active={
+                      next.estimateMin !== null || next.estimateMax !== null
+                    }
+                  >
+                    Estimate
+                  </span>
+                  <div className="filter-range">
                     <input
-                      key={bound}
-                      aria-label={`${bound} estimate`}
-                      placeholder={bound}
+                      aria-label="Min estimate"
+                      placeholder="Min"
                       inputMode="numeric"
-                      value={estimates[i]}
-                      onChange={(e) => {
-                        const next = [...estimates];
-                        next[i] = e.target.value;
-                        setEstimates(next);
-                        setError("");
-                      }}
+                      value={min}
+                      onChange={(event) => setMin(event.target.value)}
                     />
-                  ))}
+                    <span aria-hidden="true">–</span>
+                    <input
+                      aria-label="Max estimate"
+                      placeholder="Max"
+                      inputMode="numeric"
+                      value={max}
+                      onChange={(event) => setMax(event.target.value)}
+                    />
+                  </div>
                 </div>
               </div>
-            </div>
-          </fieldset>
-          {error && <Notice tone="error" message={error} />}
+            </FilterSection>
+          </div>
         </div>
-        <footer className="dialog-footer">
-          <div className="editor-utilities">
+        <footer className="filter-footer">
+          {error && (
+            <Notice tone="error" title="Check your filters" message={error} />
+          )}
+          <div className="filter-actions">
             <button
               type="button"
-              className="text-button"
+              className="filter-clear"
               onClick={() => {
                 setDraft(emptyFilter());
-                setEstimates(["", ""]);
-                setError("");
+                setMin("");
+                setMax("");
               }}
             >
               {status ? "Show all" : "Clear"}
             </button>
-          </div>
-          <div className="dialog-actions">
-            <button type="button" onClick={onClose}>
+            <button type="button" className="filter-cancel" onClick={onClose}>
               Cancel
             </button>
-            <button className="primary">Apply</button>
+            <button className="primary filter-apply" disabled={!!error}>
+              Apply
+            </button>
           </div>
         </footer>
       </form>
     </Dialog>
+  );
+}
+
+function stringChoices(
+  empty: string,
+  selected: string | null,
+  values: string[],
+  leading: string[] = [],
+  display = (value: string) => value,
+): Choice<string | null>[] {
+  const sorted = [
+    ...new Set([...values, selected ?? ""].filter(Boolean)),
+  ].sort();
+  return [
+    [null, "Any"],
+    ["", empty],
+    ...[...new Set([...leading.filter(Boolean), ...sorted])].map(
+      (value) => [value, display(value)] as const,
+    ),
+  ];
+}
+
+function FilterSection({
+  label,
+  hint,
+  children,
+}: {
+  label: string;
+  hint?: string;
+  children: ReactNode;
+}) {
+  const heading = useId();
+  const hintDetail =
+    label === "Dates"
+      ? "Weeks begin Monday. Dated windows exclude unknown dates. Date ranges include both endpoints."
+      : "Select multiple statuses or priorities to match any of them. All other conditions must match.";
+  return (
+    <section className="filter-section" aria-labelledby={heading}>
+      <div className="filter-section-heading">
+        <h3 id={heading}>{label}</h3>
+        {hint && (
+          <span className="filter-hint" title={hintDetail}>
+            {hint}
+          </span>
+        )}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+function WorkflowChoices<T extends string>({
+  label,
+  choices,
+  selected,
+  mark,
+  onChange,
+}: {
+  label: string;
+  choices: readonly Choice<T>[];
+  selected: T[];
+  mark: (value: T) => ReactNode;
+  onChange: (value: T) => void;
+}) {
+  const caption = useId();
+  return (
+    <div
+      className="filter-workflow-field"
+      role="group"
+      aria-labelledby={caption}
+    >
+      <div
+        id={caption}
+        className="filter-caption"
+        data-active={selected.length > 0}
+      >
+        {label}
+      </div>
+      <div className="filter-choices">
+        {choices.map(([value, name]) => (
+          <button
+            key={value}
+            type="button"
+            className="filter-choice"
+            aria-pressed={selected.includes(value)}
+            onClick={() => onChange(value)}
+          >
+            {mark(value)}
+            {name}
+          </button>
+        ))}
+      </div>
+    </div>
   );
 }
 
@@ -240,68 +483,204 @@ function DateField({
   onChange: (value: DateFilter) => void;
 }) {
   return (
-    <div className="filter-field">
-      <label>
-        {label}
-        <select
-          value={value.window}
-          onChange={(e) =>
-            onChange({
-              ...value,
-              window: e.target.value as DateFilter["window"],
-            })
-          }
-        >
-          {dateWindows.map(([window, text]) => (
-            <option key={window} value={window}>
-              {text}
-            </option>
-          ))}
-        </select>
-      </label>
-      {value.window === "Custom" && (
-        <div className="filter-range">
-          {(["from", "through"] as const).map((end) => (
-            <input
-              key={end}
-              type="date"
-              aria-label={`${label} ${end}`}
-              value={value[end]}
-              onChange={(e) => onChange({ ...value, [end]: e.target.value })}
-            />
-          ))}
-        </div>
-      )}
-    </div>
+    <FilterPicker<DateFilter["window"]>
+      label={label}
+      value={value.window}
+      inactiveValue="Any"
+      choices={dateWindows}
+      onChange={(window) => onChange({ ...value, window })}
+    >
+      {value.window === "Custom" &&
+        (["from", "through"] as const).map((end) => (
+          <input
+            key={end}
+            autoComplete="off"
+            aria-label={`${label} ${end}`}
+            placeholder={
+              end === "from" ? "From YYYY-MM-DD" : "Through YYYY-MM-DD"
+            }
+            value={value[end]}
+            onChange={(event) =>
+              onChange({ ...value, [end]: event.target.value })
+            }
+          />
+        ))}
+    </FilterPicker>
   );
 }
 
-function BoolField({
+function FilterPicker<T>({
   label,
   value,
-  yes,
-  no,
+  unsetLabel,
+  inactiveValue = null,
+  choices,
   onChange,
+  children,
 }: {
   label: string;
-  value: boolean | null;
-  yes: string;
-  no: string;
-  onChange: (value: boolean | null) => void;
+  value: T;
+  unsetLabel?: string;
+  inactiveValue?: T | null;
+  choices: readonly Choice<T>[];
+  onChange: (value: T) => void;
+  children?: ReactNode;
 }) {
+  const caption = useId();
+  const menuId = useId();
+  const trigger = useRef<HTMLButtonElement>(null);
+  const popup = useRef<HTMLDivElement>(null);
+  const selected = choices.findIndex(([option]) => option === value);
+  const [open, setOpen] = useState(false);
+  const [highlighted, setHighlighted] = useState(-1);
+  const active = value !== inactiveValue;
+  const optionId = (index: number) => `${menuId}-${index}`;
+  const choose = (index: number) => {
+    onChange(choices[index][0]);
+    popup.current?.hidePopover();
+    trigger.current?.focus({ preventScroll: true });
+  };
+
+  useEffect(() => {
+    if (!open) return;
+    const place = () => {
+      const menu = popup.current;
+      const button = trigger.current;
+      if (!menu || !button) return;
+      const rect = button.getBoundingClientRect();
+      const viewport = window.visualViewport;
+      const top = (viewport?.offsetTop ?? 0) + 8;
+      const bottom =
+        (viewport?.offsetTop ?? 0) +
+        (viewport?.height ?? window.innerHeight) -
+        8;
+      const right = document.documentElement.clientWidth - 8;
+      const width = Math.min(Math.max(269, rect.width), right - 8);
+      const left = rect.left + width <= right ? rect.left : rect.right - width;
+      const below = bottom - rect.bottom;
+      const above = rect.top - top;
+      const upward = Math.min(228, menu.scrollHeight) > below && above > below;
+      menu.style.left = `${Math.max(8, left)}px`;
+      menu.style.width = `${width}px`;
+      menu.style.maxHeight = `min(228px, ${Math.max(0, upward ? above : below)}px)`;
+      menu.style.top = `${upward ? rect.top - menu.offsetHeight : rect.bottom}px`;
+      menu.style.visibility = "visible";
+    };
+    place();
+    window.addEventListener("resize", place);
+    window.visualViewport?.addEventListener("resize", place);
+    return () => {
+      window.removeEventListener("resize", place);
+      window.visualViewport?.removeEventListener("resize", place);
+    };
+  }, [open]);
+
+  useEffect(() => {
+    if (!open || highlighted < 0) return;
+    const menu = popup.current;
+    const option = menu?.children[highlighted] as HTMLElement | undefined;
+    if (!menu || !option) return;
+    if (option.offsetTop < menu.scrollTop) menu.scrollTop = option.offsetTop;
+    const end = option.offsetTop + option.offsetHeight;
+    if (end > menu.scrollTop + menu.clientHeight)
+      menu.scrollTop = end - menu.clientHeight;
+  }, [highlighted, open]);
+
   return (
-    <label>
-      {label}
-      <select
-        value={value === null ? "" : String(value)}
-        onChange={(e) =>
-          onChange(e.target.value === "" ? null : e.target.value === "true")
+    <div className="filter-field">
+      <span id={caption} className="filter-caption" data-active={active}>
+        {label}
+      </span>
+      <button
+        ref={trigger}
+        type="button"
+        className="filter-picker"
+        role="combobox"
+        aria-labelledby={caption}
+        aria-controls={menuId}
+        aria-expanded={open}
+        aria-activedescendant={
+          open && highlighted >= 0 ? optionId(highlighted) : undefined
         }
+        data-active={active}
+        popoverTarget={menuId}
+        onKeyDown={(event) => {
+          const menu = popup.current;
+          if (!menu) return;
+          const shown = menu.matches(":popover-open");
+          if (event.key === "Escape" && shown) {
+            event.preventDefault();
+            menu.hidePopover();
+          } else if (event.key === "Tab" && shown) {
+            menu.hidePopover();
+          } else if (
+            ["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)
+          ) {
+            event.preventDefault();
+            if (!shown) {
+              menu.showPopover();
+              setHighlighted(
+                event.key === "Home"
+                  ? 0
+                  : event.key === "End"
+                    ? choices.length - 1
+                    : Math.max(0, selected),
+              );
+            } else {
+              setHighlighted((previous) => {
+                if (event.key === "Home") return 0;
+                if (event.key === "End") return choices.length - 1;
+                const delta = event.key === "ArrowDown" ? 1 : -1;
+                return Math.max(
+                  0,
+                  Math.min(choices.length - 1, previous + delta),
+                );
+              });
+            }
+          } else if (
+            (event.key === "Enter" || event.key === " ") &&
+            shown &&
+            highlighted >= 0
+          ) {
+            event.preventDefault();
+            choose(highlighted);
+          }
+        }}
       >
-        <option value="">Any</option>
-        <option value="true">{yes}</option>
-        <option value="false">{no}</option>
-      </select>
-    </label>
+        <span>{(!active && unsetLabel) || choices[selected]?.[1]}</span>
+        <Icon name="chevron" size={10} />
+      </button>
+      <div
+        id={menuId}
+        ref={popup}
+        className="filter-picker-menu"
+        role="listbox"
+        aria-labelledby={caption}
+        popover="auto"
+        onBeforeToggle={(event) => {
+          if (event.newState === "open") {
+            event.currentTarget.style.visibility = "";
+            setHighlighted(-1);
+          }
+        }}
+        onToggle={(event) => setOpen(event.newState === "open")}
+      >
+        {choices.map(([, text], index) => (
+          <div
+            key={index}
+            id={optionId(index)}
+            role="option"
+            aria-selected={selected === index}
+            data-highlighted={highlighted === index}
+            title={text}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => choose(index)}
+          >
+            {text}
+          </div>
+        ))}
+      </div>
+      {children}
+    </div>
   );
 }

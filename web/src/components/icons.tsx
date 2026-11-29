@@ -249,9 +249,11 @@ export function IdTag({
 export function PriorityIcon({
   priority,
   decorative = false,
+  compact = false,
 }: {
   priority: string;
   decorative?: boolean;
+  compact?: boolean;
 }) {
   const count =
     { Urgent: 3, High: 3, Medium: 2, Low: 1, None: 0 }[priority] ?? 0;
@@ -263,18 +265,18 @@ export function PriorityIcon({
       className={`priority priority-${priority}`}
       width="16"
       height="16"
-      viewBox="0 0 16 16"
+      viewBox={compact ? "0 0 13 13" : "0 0 16 16"}
     >
-      {[0, 1, 2].map((i) => (
+      {(compact ? [0, 1, 2, 3] : [0, 1, 2]).map((i) => (
         <rect
           key={i}
-          x={2 + i * 5}
-          y={10 - i * 3}
-          width="2"
-          height={4 + i * 3}
-          rx=".7"
-          fill="currentColor"
-          opacity={i < count ? 1 : 0.15}
+          x={compact ? i * 3.7 : 2 + i * 5}
+          y={compact ? 8 - i * 2 : 10 - i * 3}
+          width={compact ? 2.2 : 2}
+          height={compact ? 3 + i * 2 : 4 + i * 3}
+          rx={compact ? 1 : 0.7}
+          fill={compact && i >= count ? "var(--filter-frame)" : "currentColor"}
+          opacity={compact || i < count ? 1 : 0.15}
         />
       ))}
     </svg>

@@ -7,7 +7,6 @@ import {
   statusLabels,
   statuses,
   type Issue,
-  type Project,
   type Status,
 } from "../lib/model";
 import {
@@ -16,7 +15,7 @@ import {
   type IssueFilter,
 } from "../lib/filters";
 import { Icon, IdTag, PriorityIcon, StatusIcon } from "./icons";
-import { ColumnFilterButton } from "./issue-filters";
+import { ColumnFilterButton, type FilterWorkspace } from "./issue-filters";
 export function Avatar({ name }: { name: string }) {
   return (
     <span
@@ -29,7 +28,8 @@ export function Avatar({ name }: { name: string }) {
 }
 export function IssueViews({
   issues,
-  projects,
+  workspace,
+  username,
   view,
   busy,
   saving,
@@ -41,7 +41,8 @@ export function IssueViews({
   now,
 }: {
   issues: Issue[];
-  projects: Project[];
+  workspace: FilterWorkspace;
+  username: string;
   view: "board" | "list";
   busy: boolean;
   saving: boolean;
@@ -103,13 +104,17 @@ export function IssueViews({
               <ColumnFilterButton
                 status={status}
                 filter={columnFilters[status]}
+                workspace={workspace}
+                username={username}
                 hidden={all.length - group.length}
                 onChange={(filter) => onColumnFilter(status, filter)}
               />
             </div>
             <div className="group-issues">
               {group.map((issue) => {
-                const project = projects.find((p) => p.id === issue.projectId),
+                const project = workspace.projects.find(
+                    (p) => p.id === issue.projectId,
+                  ),
                   done = issue.subtasks.filter((t) => t.done).length;
                 return (
                   <button

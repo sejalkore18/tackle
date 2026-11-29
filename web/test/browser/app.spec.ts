@@ -171,6 +171,132 @@ test("native-style views and themes fit desktop and mobile widths", async ({
 test.describe("issue filters", () => {
   // Fixture issues were created at 2026-11-07 02:50 in this timezone.
   test.use({ timezoneId: "Asia/Kolkata" });
+  const chooseFilter = async (
+    dialog: Locator,
+    label: string,
+    option: string,
+  ) => {
+    await dialog.getByRole("combobox", { name: label, exact: true }).click();
+    await dialog.getByRole("option", { name: option, exact: true }).click();
+  };
+  const openAdvanced = async (page: Page) => {
+    const toggle = page.getByRole("button", { name: "Show filters" });
+    if (
+      (await toggle.isVisible()) &&
+      (await toggle.getAttribute("aria-expanded")) === "false"
+    )
+      await toggle.click();
+    await page
+      .getByRole("button", { name: "Advanced filters", exact: true })
+      .click();
+    return page.getByRole("dialog", { name: "Advanced filters" });
+  };
+  test("native-style filter controls combine rules and keep unapplied changes local", async ({
+    page,
+  }, info) => {
+    const phone = info.project.name === "iphone";
+    if (!phone) await page.setViewportSize({ width: 1280, height: 770 });
+    await signIn(page, "test-user-views");
+    let dialog = await openAdvanced(page);
+    await expect(dialog).toBeFocused();
+    await expect(dialog.getByRole("heading", { level: 3 })).toHaveText([
+      "Workflow",
+      "Dates",
+      "People & organization",
+      "Details",
+    ]);
+    if (!phone) {
+      const bounds = await dialog.boundingBox();
+      expect(bounds?.width).toBe(470);
+      expect(Math.round(bounds?.height ?? 0)).toBe(610);
+    }
+    expect(
+      await dialog.evaluate(
+        (element) => getComputedStyle(element, "::backdrop").backgroundColor,
+      ),
+    ).toBe("rgba(0, 0, 0, 0)");
+    await page.mouse.move(0, 0);
+    await dialog.screenshot({
+      path: `test-results/${info.project.name}-advanced-filters.png`,
+    });
+
+    const date = dialog.getByRole("combobox", { name: "Created", exact: true });
+    await date.focus();
+    await page.keyboard.press("ArrowDown");
+    await expect(date).toHaveAttribute("aria-expanded", "true");
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("Enter");
+    await expect(date).toHaveText("Today");
+    await date.click();
+    await page.keyboard.press("Escape");
+    await expect(date).toHaveAttribute("aria-expanded", "false");
+    await expect(dialog).toBeVisible();
+    await date.click();
+    await expect(date).toHaveAttribute("aria-expanded", "true");
+    await page.mouse.click(2, 2);
+    await expect(date).toHaveAttribute("aria-expanded", "false");
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole("button", { name: "Clear", exact: true }).click();
+
+    for (const name of ["Backlog", "In progress", "High", "Medium"]) {
+      const button = dialog.getByRole("button", { name, exact: true });
+      await button.click();
+      await expect(button).toHaveAttribute("aria-pressed", "true");
+    }
+    const assignee = dialog.getByRole("combobox", {
+      name: "Assignee",
+      exact: true,
+    });
+    await assignee.click();
+    await expect(
+      dialog.getByRole("option", { name: "AI", exact: true }),
+    ).toBeVisible();
+    await expect(
+      dialog.getByRole("option", { name: "test-user-views", exact: true }),
+    ).toBeVisible();
+    await page.screenshot({
+      path: `test-results/${info.project.name}-advanced-filter-picker.png`,
+    });
+    await dialog
+      .getByRole("option", { name: "Unassigned", exact: true })
+      .click();
+    await chooseFilter(dialog, "Label", "Design");
+    await chooseFilter(dialog, "Cycle", "Cycle 14 · Active");
+    await chooseFilter(dialog, "Project", "Platform");
+    await expect(dialog.locator(".filter-active")).toHaveText("6 active");
+    if (!phone) {
+      await page.setViewportSize({ width: 1000, height: 600 });
+      await page.mouse.move(0, 0);
+      await dialog.screenshot({
+        path: "test-results/desktop-advanced-filters-selected-small.png",
+      });
+    }
+    await dialog.getByRole("button", { name: "Apply", exact: true }).click();
+    await expect(page.locator(".issue-card .card-title")).toHaveText([
+      "Explore keyboard-first navigation",
+    ]);
+
+    dialog = await openAdvanced(page);
+    await dialog.getByRole("button", { name: "Clear", exact: true }).click();
+    await expect(dialog.locator(".filter-active")).toHaveCount(0);
+    await dialog
+      .getByRole("button", { name: "Discard filter changes" })
+      .click();
+    await expect(page.locator(".issue-card .card-title")).toHaveCount(1);
+    await expect(
+      page.getByRole("button", { name: "Advanced filters", exact: true }),
+    ).toBeFocused();
+    dialog = await openAdvanced(page);
+    await dialog.getByRole("button", { name: "Clear", exact: true }).click();
+    await page.mouse.click(2, 2);
+    await expect(dialog).toHaveCount(0);
+    await expect(page.locator(".issue-card .card-title")).toHaveCount(1);
+    await page
+      .getByRole("button", { name: "Clear filters", exact: true })
+      .click();
+    await expect(page.locator(".issue-card .card-title")).toHaveCount(10);
+  });
+
   // test-user-views has a private copy of the fixture that no test edits.
   test("date windows, custom ranges, and column filters stay view-only", async ({
     page,
@@ -183,22 +309,10 @@ test.describe("issue filters", () => {
     const original = await titles(),
       total = `${original.length} issues`;
     await expect(count).toHaveText(total);
-    const openAdvanced = async () => {
-      const toggle = page.getByRole("button", { name: "Show filters" });
-      if (
-        (await toggle.isVisible()) &&
-        (await toggle.getAttribute("aria-expanded")) === "false"
-      )
-        await toggle.click();
-      await page.getByRole("button", { name: "Advanced filters" }).click();
-      return page.getByRole("dialog");
-    };
     const created = async (window: string, from = "", through = "") => {
-      const dialog = await openAdvanced();
-      await dialog
-        .getByRole("combobox", { name: "Created", exact: true })
-        .selectOption(window);
-      if (window === "Custom") {
+      const dialog = await openAdvanced(page);
+      await chooseFilter(dialog, "Created", window);
+      if (window === "Date range…") {
         await dialog.getByLabel("Created from").fill(from);
         await dialog.getByLabel("Created through").fill(through);
       }
@@ -207,21 +321,21 @@ test.describe("issue filters", () => {
     };
 
     // The seventh local calendar date (Nov 7) is still inside Last 7 days.
-    await created("Last7Days");
+    await created("Last 7 days");
     await expect(count).toHaveText("10 issues");
-    await created("Unknown");
+    await created("Unknown date");
     await expect(count).toHaveText("0 issues");
-    await created("Custom", "2026-11-07", "2026-11-07");
+    await created("Date range…", "2026-11-07", "2026-11-07");
     await expect(count).toHaveText("10 issues");
-    await created("Custom", "2026-11-08", "2026-11-13");
+    await created("Date range…", "2026-11-08", "2026-11-13");
     await expect(count).toHaveText("0 issues");
-    let dialog = await openAdvanced();
+    let dialog = await openAdvanced(page);
     await dialog.getByLabel("Created from").fill("2026-11-14");
-    await dialog.getByRole("button", { name: "Apply" }).click();
     await expect(dialog.getByRole("alert")).toContainText("on or before");
+    await expect(dialog.getByRole("button", { name: "Apply" })).toBeDisabled();
     await dialog.getByRole("button", { name: "Cancel" }).click();
     await expect(count).toHaveText("0 issues");
-    dialog = await openAdvanced();
+    dialog = await openAdvanced(page);
     await dialog.getByRole("button", { name: "Clear" }).click();
     await dialog.getByRole("button", { name: "Apply" }).click();
     await expect(count).toHaveText(total);
@@ -248,13 +362,14 @@ test.describe("issue filters", () => {
       .getByRole("button", { name: /^Backlog filters/ })
       .click();
     dialog = page.getByRole("dialog");
-    await expect(dialog.getByRole("heading")).toHaveText("Backlog filters");
+    await expect(dialog).toHaveAccessibleName("Backlog filters");
+    await expect(
+      dialog.getByRole("group", { name: "Status", exact: true }),
+    ).toHaveCount(0);
     await page.screenshot({
       path: `test-results/${test.info().project.name}-column-filter.png`,
     });
-    await dialog
-      .getByRole("combobox", { name: "Subtasks", exact: true })
-      .selectOption("None");
+    await chooseFilter(dialog, "Subtasks", "No subtasks");
     await dialog.getByRole("button", { name: "Apply" }).click();
     await expect(column("Backlog").locator(".count")).toHaveText(String(kept));
     await expect(

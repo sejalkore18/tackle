@@ -26,6 +26,12 @@ export const subtaskFilters = [
 export type SubtaskFilter = (typeof subtaskFilters)[number][0];
 /** View-only predicates; they never change saved issues or their order. */
 export interface IssueFilter {
+  statuses: Status[];
+  priorities: Issue["priority"][];
+  assignee: string | null;
+  label: string | null;
+  cycle: string | null;
+  project: string | null;
   starred: boolean | null;
   pictures: boolean | null;
   estimateMin: number | null;
@@ -38,6 +44,12 @@ export type ColumnFilters = Record<Status, IssueFilter>;
 
 const anyDate = (): DateFilter => ({ window: "Any", from: "", through: "" });
 export const emptyFilter = (): IssueFilter => ({
+  statuses: [],
+  priorities: [],
+  assignee: null,
+  label: null,
+  cycle: null,
+  project: null,
   starred: null,
   pictures: null,
   estimateMin: null,
@@ -121,6 +133,12 @@ export function matchesFilter(
   now: Date,
 ): boolean {
   return (
+    (!filter.statuses.length || filter.statuses.includes(issue.status)) &&
+    (!filter.priorities.length || filter.priorities.includes(issue.priority)) &&
+    (filter.assignee === null || filter.assignee === issue.assignee) &&
+    (filter.label === null || filter.label === issue.label) &&
+    (filter.cycle === null || filter.cycle === issue.cycle) &&
+    (filter.project === null || filter.project === issue.projectId) &&
     (filter.starred === null || filter.starred === issue.starred) &&
     (filter.pictures === null ||
       filter.pictures === issue.pictures.length > 0) &&
@@ -140,6 +158,12 @@ export function matchesFilter(
 
 export function activeCount(filter: IssueFilter): number {
   return [
+    filter.statuses.length > 0,
+    filter.priorities.length > 0,
+    filter.assignee !== null,
+    filter.label !== null,
+    filter.cycle !== null,
+    filter.project !== null,
     filter.starred !== null,
     filter.pictures !== null,
     filter.estimateMin !== null || filter.estimateMax !== null,

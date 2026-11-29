@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  activeCount,
   emptyColumnFilters,
   emptyFilter,
   matchesDate,
   matchesFilter,
   validateFilter,
   type DateFilter,
+  type IssueFilter,
 } from "../src/lib/filters";
 import { blankIssue, type Issue } from "../src/lib/model";
 
@@ -107,4 +109,41 @@ test("detail filters combine and never change the issue", () => {
 test("each column starts without rules", () => {
   for (const filter of Object.values(emptyColumnFilters()))
     assert.deepEqual(filter, emptyFilter());
+});
+
+test("workflow choices match any selected option and combine with organization rules", () => {
+  const filter: IssueFilter = {
+    ...emptyFilter(),
+    statuses: ["Backlog", "InReview"],
+    priorities: ["Urgent", "High"],
+    assignee: "",
+    label: "Design",
+    cycle: "Sprint 12",
+    project: "2",
+  };
+  const subject = issue({
+    status: "InReview",
+    priority: "High",
+    assignee: "",
+    label: "Design",
+    cycle: "Sprint 12",
+  });
+  assert.equal(activeCount(filter), 6);
+  assert.ok(matchesFilter(filter, subject, now));
+  assert.ok(
+    matchesFilter(
+      filter,
+      { ...subject, status: "Backlog", priority: "Urgent" },
+      now,
+    ),
+  );
+  for (const change of [
+    { status: "Done" },
+    { priority: "Medium" },
+    { assignee: "AI" },
+    { label: "" },
+    { cycle: "Sprint 13" },
+    { projectId: "3" },
+  ] as const)
+    assert.ok(!matchesFilter(filter, { ...subject, ...change }, now));
 });
