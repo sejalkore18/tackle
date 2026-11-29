@@ -526,6 +526,79 @@ test.describe("project deletion", () => {
     await other.close();
   });
 });
+test("only the owner can permanently delete a workspace, and every tab lets go", async ({
+  page,
+  context,
+  baseURL,
+}, info) => {
+  await signIn(page, "test-user-sync");
+  await navigate(page, "Settings");
+  // The fixture workspace belongs to test-user: no action, and the API refuses.
+  await expect(
+    page.getByRole("heading", { name: "Workspace", exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Delete workspace…" }),
+  ).toHaveCount(0);
+  const refused = await page.request.delete(`/api/workspaces/${id}`, {
+    headers: { origin: new URL(baseURL!).origin },
+    data: { confirmation: "Studio" },
+  });
+  expect(refused.status()).toBe(403);
+
+  const name = `Doomed ${info.project.name}`;
+  await page
+    .getByRole("main")
+    .getByRole("button", { name: "Create workspace", exact: true })
+    .click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Name", { exact: true }).fill(name);
+  await dialog
+    .getByRole("button", { name: "Create workspace", exact: true })
+    .click();
+  await expect(dialog).not.toBeVisible();
+  const option = (tab: Page) =>
+    tab.getByLabel("Workspace", { exact: true }).locator("option", {
+      hasText: name,
+    });
+  await expect(option(page)).toHaveCount(1);
+
+  const other = await context.newPage();
+  await other.goto("/");
+  await expect(
+    other.getByLabel("Workspace", { exact: true }).locator("option:checked"),
+  ).toHaveText(name);
+
+  await navigate(page, "Settings");
+  await page.getByRole("button", { name: "Delete workspace…" }).click();
+  const confirmation = page.getByLabel("Confirm workspace name");
+  const remove = page.getByRole("button", {
+    name: "Delete workspace",
+    exact: true,
+  });
+  await expect(page.getByText(/creates no backup/)).toBeVisible();
+  await confirmation.fill(name.toUpperCase());
+  await expect(remove).toBeDisabled();
+  await confirmation.fill(name);
+  await remove.click();
+
+  for (const tab of [page, other]) {
+    await expect(option(tab)).toHaveCount(0);
+    await expect(
+      tab.getByLabel("Workspace", { exact: true }).locator("option:checked"),
+    ).toHaveText(/^Studio/);
+  }
+  const listed = await page.request.get("/api/workspaces");
+  expect(
+    ((await listed.json()) as { name: string }[]).map((w) => w.name),
+  ).not.toContain(name);
+  await other.reload();
+  await expect(
+    other.getByRole("button", { name: /Explore keyboard-first/ }),
+  ).toBeVisible();
+  await expect(option(other)).toHaveCount(0);
+  await other.close();
+});
 test("account creation stays usable in short viewports and preserves auth feedback", async ({
   page,
 }, info) => {

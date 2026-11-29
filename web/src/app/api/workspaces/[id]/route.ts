@@ -2,7 +2,12 @@ import type { NextRequest } from "next/server";
 import { AppError } from "../../../../lib/errors";
 import { mutationRequest, workspaceId } from "../../../../lib/model";
 import { sessionUser } from "../../../../server/auth";
-import { commitWorkspace, loadWorkspace } from "../../../../server/database";
+import { z } from "zod";
+import {
+  commitWorkspace,
+  deleteWorkspace,
+  loadWorkspace,
+} from "../../../../server/database";
 import {
   body,
   checkOrigin,
@@ -45,5 +50,18 @@ export async function POST(request: NextRequest, context: Context) {
     return json(
       await commitWorkspace(username, id, revision, operation, requestId),
     );
+  });
+}
+export async function DELETE(request: NextRequest, context: Context) {
+  return handle(async () => {
+    checkOrigin(request);
+    const username = await sessionUser(request),
+      id = workspaceId.parse((await context.params).id);
+    const { confirmation } = z
+      .object({ confirmation: z.string().max(4000) })
+      .strict()
+      .parse(await body(request));
+    await deleteWorkspace(username, id, confirmation);
+    return json({ deleted: id });
   });
 }

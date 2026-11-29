@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { MongoMemoryReplSet } from "mongodb-memory-server";
 import { NextRequest } from "next/server";
@@ -10,7 +10,9 @@ import {
   commitWorkspace,
   createWorkspace,
   database,
+  deleteWorkspace,
   listWorkspaces,
+  resumeWorkspaceDeletions,
   loadPicture,
   loadWorkspace,
   type MongoRecord,
@@ -403,6 +405,110 @@ test("project deletion is atomic and leaves other projects and numbers intact", 
     ],
   );
   assert.equal(after.projects[0].nextIssue, "3");
+});
+test("workspace deletion is owner-only, permanent, fenced, and resumable", async () => {
+  const client = await database();
+  const accounts = client.db("tackle_users");
+  await accounts
+    .collection("user_auth")
+    .insertOne({ username: "deletion-member" });
+  const requestId = randomUUID();
+  const created = await createWorkspace("test-user", "Doomed", requestId);
+  const member = await commitWorkspace(
+    "test-user",
+    created.id,
+    created.revision,
+    { type: "addMember", username: "deletion-member" },
+    randomUUID(),
+  );
+  await assert.rejects(
+    deleteWorkspace("deletion-member", created.id, "Doomed"),
+    (e: { status?: number; message: string }) =>
+      e.status === 403 && /owner/.test(e.message),
+  );
+  await assert.rejects(
+    deleteWorkspace("test-user", created.id, "doomed"),
+    /exactly/,
+  );
+  assert.deepEqual(
+    (await loadWorkspace("deletion-member", created.id)).members,
+    ["test-user", "deletion-member"],
+  );
+
+  await deleteWorkspace("test-user", created.id, " Doomed ");
+  const names = (await client.db().admin().listDatabases()).databases.map(
+    (d) => d.name,
+  );
+  assert.ok(!names.includes(created.id));
+  for (const user of ["test-user", "deletion-member"])
+    assert.ok(!(await listWorkspaces(user)).some((w) => w.id === created.id));
+  const receipt = await accounts
+    .collection<MongoRecord>("workspace_lifecycle")
+    .findOne({ _id: created.id });
+  assert.equal(receipt?.deleted, true);
+  assert.equal(receipt?.pending, false);
+  assert.deepEqual(Object.keys(receipt ?? {}).sort(), [
+    "_id",
+    "deleted",
+    "generation",
+    "owner_hash",
+    "pending",
+  ]);
+  // A stale client with the old revision or request ID cannot recreate it.
+  await assert.rejects(
+    commitWorkspace(
+      "test-user",
+      created.id,
+      member.revision,
+      { type: "renameWorkspace", name: "Back" },
+      randomUUID(),
+    ),
+    /access|deleted/,
+  );
+  await assert.rejects(
+    createWorkspace("test-user", "Doomed", requestId),
+    /permanently deleted/,
+  );
+  assert.ok(
+    !(await client.db().admin().listDatabases()).databases.some(
+      (d) => d.name === created.id,
+    ),
+  );
+
+  // An interrupted deletion (receipt written, database not yet dropped)
+  // finishes when the owner opens the app again; others cannot finish it.
+  const interrupted = await createWorkspace("test-user", "Interrupted");
+  await accounts.collection<MongoRecord>("workspace_lifecycle").updateOne(
+    { _id: interrupted.id },
+    {
+      $set: {
+        deleted: true,
+        pending: true,
+        owner_hash: createHash("sha256").update("test-user").digest("hex"),
+      },
+    },
+  );
+  await assert.rejects(
+    deleteWorkspace("deletion-member", interrupted.id, ""),
+    /owner/,
+  );
+  await resumeWorkspaceDeletions("test-user");
+  assert.ok(
+    !(await client.db().admin().listDatabases()).databases.some(
+      (d) => d.name === interrupted.id,
+    ),
+  );
+  assert.equal(
+    (
+      await accounts
+        .collection<MongoRecord>("workspace_lifecycle")
+        .findOne({ _id: interrupted.id })
+    )?.pending,
+    false,
+  );
+  assert.ok(
+    !(await listWorkspaces("test-user")).some((w) => w.id === interrupted.id),
+  );
 });
 test("cross-origin writes and missing origin headers fail closed", () => {
   process.env.TACKLE_APP_ORIGIN = "https://tackle.example";

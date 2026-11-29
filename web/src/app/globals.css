@@ -2390,6 +2390,9 @@ kbd {
 .delete-confirmation strong {
   color: var(--text);
 }
+.settings-card .settings-delete {
+  margin: 12px 0 0;
+}
 .attachments {
   margin-top: 20px;
 }
