@@ -26,30 +26,18 @@ Work these in order:
 
 ## Worker instructions
 
-You are the only worker for this group. Work in the worktree above and follow the repository's AGENTS.md.
-
-1. For each ticket in order, use the `work` skill in single-issue mode with this workspace and project. It confirms readiness, claims the ticket, and implements and verifies it. If a ticket isn't ready or was claimed elsewhere, log why and continue with the next ticket.
-2. Branches: create `<type>/<key>-<short-description>` from the label (`feature` → `feat`, `bug` → `fix`, `refactor`, `chore`, `research` → `docs`). Base the first ticket's branch on `origin/main` and each later ticket's branch on the previous ticket's branch, so the PRs form a stack.
-3. After the ticket's checks pass and before `submit_ai_issue_for_review`:
-   - Commit with a Conventional Commit message from the ticket title, and push the branch.
-   - Open a draft PR with `gh pr create --draft`, based on `main` for the first ticket and on the previous ticket's branch after that. Use the ticket title in commit format as the PR title. Reference the ticket, and put `Depends on: #<previous PR>` in the body for stacked PRs.
-   - Fetch the ticket, then call `update_issue` with its `revision` unchanged to append `PR: <url>` to the description.
-4. Then submit the ticket for review or record a blocker as the `work` skill describes. A blocked ticket doesn't stop the group. Base the next ticket on the last branch that passed.
-5. Never merge a PR, enable auto-merge, or push to `main`. The user merges.
-6. Append to the progress log after every claim, PR, submission, and blocker. When the dispatcher sends CI failures or review comments, fix them on that ticket's branch, push, rebase the branches stacked on it, and log the fix.
-7. When all tickets are handled, append `Worker finished` with a one-line summary.
+Run the `work` skill in group mode with this brief: `work --brief <absolute path of this file>`. Work only in the worktree above. Never merge a PR, enable auto-merge, or push to `main`; the user merges.
 
 ## Progress log
 
 - <YYYY-MM-DD HH:MM> Dispatched to <agent>
 ```
 
-Use one log line per event in the form `- <YYYY-MM-DD HH:MM> <KEY-N> <event>`, for example:
+Workers append to the progress log in the format the `work` skill's group mode defines, for example:
 
 ```markdown
-- 2026-11-29 14:02 TAC-51 claimed
-- 2026-11-29 14:40 TAC-51 PR #45 opened (fix/tac-51-drag-ghost-flicker)
-- 2026-11-29 14:41 TAC-51 submitted for review
-- 2026-11-29 15:30 TAC-72 blocked: needs a drag-cancel snapshot scene
-- 2026-11-29 15:31 Worker finished: 4 in review, 1 blocked
+- 2026-11-29 14:02 TAC-51 claimed (fix/tac-51-drag-ghost-flicker)
+- 2026-11-29 14:40 TAC-51 PR #45 opened, submitted for review
+- 2026-11-29 15:30 TAC-72 blocked: needs a drag-cancel snapshot scene (local branch fix/tac-72-cancel-feedback)
+- 2026-11-29 15:31 Worker finished: 4 in review, 1 blocked, 0 skipped
 ```

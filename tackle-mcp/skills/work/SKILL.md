@@ -11,6 +11,7 @@ Use `$work <issue reference>` for one issue or `$work <project name or key>` for
 
 - **Single issue**, for example `$work TAC-42`. Resolve the exact project key with `search_projects`, passing any workspace selector as `workspace`. Read the issue with `get_issue`, passing the resolved `workspaceId`, `projectKey`, and number as a decimal string. Prepare the ticket and apply the readiness checks below. Report why the issue cannot be claimed if it is missing, ineligible, or waiting on a dependency. End after this issue's outcome. Leave other tickets in the queue, including any prerequisites.
 - **Project backlog**, for example `$work Tackle`. Call `list_ai_backlog` with `projectName` or `projectKey` and any `workspace` selector. If a lookup by name finds no project and the argument could be a key, try it as `projectKey`. Keep the returned `workspace.id` and `project.key` for this queue. Collect all pages via `nextAfterNumber` and `afterNumber`. Consider candidates in priority order (Urgent, High, Medium, Low, None), breaking ties by lowest issue number. Fetch each candidate with `get_issue` and prepare it before attempting to claim it. Track issues already handled in this run so they are not claimed again.
+- **Group brief**, for example `$work --brief /path/to/.tackle/batches/board-drag.md`. Work the tickets listed in a brief written by the `tackle-dispatch` skill, in the listed order, as one stack of PRs. Follow [Group mode](#group-mode) as well as the sections below.
 
 ## Prepare the ticket before claiming
 
@@ -31,7 +32,7 @@ Leave a ticket that meets the standard unchanged. Otherwise, rewrite it before t
 ## Check readiness before claiming
 
 1. Confirm the current issue is still assigned to built-in `AI` and in **Backlog**. Read explicit `Depends on:` declarations in its description. A declaration can name one or more issue references, such as `Depends on: TAC-42, TAC-43`.
-2. Fetch each prerequisite with `get_issue` using the prerequisite's project key and number in the same workspace. For code prerequisites, verify that the required change is present in the checkout you will use. A status such as **Done** or **In Review** is insufficient by itself for code. For other prerequisites, verify the required deliverable or decision is available. If a reference cannot be resolved, points to the same issue, or its prerequisite cannot be verified, leave the candidate in Backlog and report the dependency and specific reason. In backlog mode, continue with other candidates.
+2. Fetch each prerequisite with `get_issue` using the prerequisite's project key and number in the same workspace. For code prerequisites, verify that the required change is present in the checkout you will use. In group mode, a prerequisite from the same group counts as present when it is **In Review** and its branch is in the current stack. A status such as **Done** or **In Review** is insufficient by itself for code. For other prerequisites, verify the required deliverable or decision is available. If a reference cannot be resolved, points to the same issue, or its prerequisite cannot be verified, leave the candidate in Backlog and report the dependency and specific reason. In backlog mode, continue with other candidates.
 3. Claim only a ready issue with `claim_ai_issue`, passing `workspaceId`, `projectKey`, and the internal `issueId`. Start work only after the tool confirms **In Progress**. If the issue has left Backlog, report or skip it according to the selected mode. If the claim outcome is uncertain, report the uncertainty and stop. If the claim response shows that the dependency declarations changed since the pre-claim read, recheck them before implementation. If they now block the issue, use the blocker path below.
 
 ## Complete the claimed issue
@@ -41,8 +42,48 @@ Leave a ticket that meets the standard unchanged. Otherwise, rewrite it before t
 3. Mark any completed and verified subtasks before updating the issue's workflow state. Use `get_issue` with its public number and the same `workspaceId` and `projectKey`. Confirm the returned issue ID and **In Progress** status. If there are checkboxes to update, call `update_issue` with the fetched internal `issueId`, its opaque `revision` unchanged, and only `changes.subtasks`. This field replaces the entire list. Preserve the fetched order, text, and existing completion flags, changing only the verified items to `done: true`. Leave unfinished or unverified items as saved. Skip the write if the list needs no changes.
    - If the update returns `409 Conflict` or its outcome is uncertain, refetch the issue to confirm what was saved. Retry once with the fresh revision only if it is still the same **In Progress** issue and the remaining verified items can be matched unambiguously. Rebuild the replacement from the fresh list. If the checkbox update remains unconfirmed, report it as a blocker and leave the ticket out of review.
 4. Finish one of these paths before claiming the next issue.
-   - When work is verified, call `submit_ai_issue_for_review` and confirm the ticket is **In Review**.
+   - When work is verified, call `submit_ai_issue_for_review` and confirm the ticket is **In Review**. In group mode, open the ticket's PR first (see Group mode).
    - When work or verification is blocked, call `record_ai_issue_blocker` with a concise `blocker` describing the problem, checks or attempts, and what's needed to resume. Confirm the note was saved and the issue is **In Progress**. In backlog mode, continue with independent issues. Keep unfinished changes separate from the next issue's work and preserve the user's edits.
    - If the ticket update cannot be confirmed or a shared blocker prevents further work, report the issue and the remaining queue before stopping.
 
 In backlog mode, refresh the queue after each pass and reconsider deferred issues alongside newly eligible ones. Stop when a pass claims no issues and the refresh finds no new candidates. Report changes and checks for issues in **In Review**, blockers for issues in **In Progress**, and dependency-deferred or open-question issues still in **Backlog**. List tickets reformatted or split in this run with any created references. In single-issue mode, report only the requested issue's outcome and any issues created by splitting it.
+
+## Group mode
+
+Use group mode for `--brief <path>`. A dispatcher wrote the brief, and the brief is the group's only record. Change only its progress log and leave its other sections as written.
+
+### Start
+
+1. Read the brief. Take the workspace ID, project key, ticket order, and worktree path from it. Pass `--workspace` only if it matches the brief.
+2. Confirm that the current directory is the brief's worktree and that it has no uncommitted changes. If either check fails, append the problem to the log and stop.
+3. Run `git fetch origin`. Append `Worker started` to the log.
+
+### For each ticket, in order
+
+1. Apply the single-issue flow above: prepare, check readiness, and claim. If the ticket isn't ready, has left Backlog, or the claim fails, log the reason and continue with the next ticket.
+2. **Branch.** Name it `<type>/<key>-<short-description>` in lowercase kebab-case. Take the type from the label: `feature` → `feat`, `bug` → `fix`, `refactor` → `refactor`, `chore` → `chore`, `research` → `docs`, and `chore` when there is no label. Base the first ticket on `origin/main`, and each later ticket on the branch of the last ticket that was submitted for review. Append `<KEY-N> claimed (<branch>)` to the log.
+3. Implement and verify it as described in "Complete the claimed issue", including every check the repository's AGENTS.md requires.
+4. **Ship**, after the checks pass and before `submit_ai_issue_for_review`:
+   - Commit with a Conventional Commit message based on the ticket title, following the repository's commit rules. Push the branch.
+   - Open a draft PR with `gh pr create --draft`. Base it on `main` for the first ticket in the stack, or on the previous ticket's branch after that. Use the commit subject as the PR title. In the body, reference the ticket and, for a stacked PR, add `Depends on: #<previous PR>`. Follow the repository's PR template and rules when it has them.
+   - Fetch the ticket with `get_issue`, and call `update_issue` with its `revision` unchanged to append `PR: <url>` on its own line in the description. If that update stays unconfirmed after one refetch and retry, record a blocker as described above.
+   - Submit the ticket for review, then append `<KEY-N> PR #<number> opened, submitted for review` to the log.
+5. **Blocked ticket.** Record the blocker as described above. Commit any partial work on the ticket's branch without pushing it or opening a PR, so the work stays separate. Append `<KEY-N> blocked: <reason> (local branch <branch>)` to the log. Base the next ticket on the last branch that was submitted for review. Later tickets that depend on the blocked ticket will fail the readiness check.
+6. **Shared blocker.** If something blocks every remaining ticket, such as `main` failing to build, record blockers on any claimed tickets, append `Worker stopped: <reason>` to the log, and stop.
+
+### Finish and follow-ups
+
+- When every ticket has been handled, append `Worker finished: <N> in review, <N> blocked, <N> skipped` and end with the same summary.
+- When the dispatcher sends CI failures or review comments for a PR, check out that ticket's branch, fix the problem, run the relevant checks, commit, and push. Then rebase each later branch in the stack onto the updated branch in order, push them with `git push --force-with-lease`, and log the fix. If the rebase conflicts, append the conflict to the log and report it instead of resolving it by guessing.
+- Never merge a PR, enable auto-merge, push to `main`, or force-push a branch outside this group.
+
+### Log format
+
+Use one line per event, in the form `- <YYYY-MM-DD HH:MM> <event>`, using local time:
+
+```markdown
+- 2026-11-29 14:02 TAC-51 claimed (fix/tac-51-drag-ghost-flicker)
+- 2026-11-29 14:40 TAC-51 PR #45 opened, submitted for review
+- 2026-11-29 15:30 TAC-72 blocked: needs a drag-cancel snapshot scene (local branch fix/tac-72-cancel-feedback)
+- 2026-11-29 15:31 Worker finished: 4 in review, 1 blocked, 0 skipped
+```
