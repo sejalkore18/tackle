@@ -1,0 +1,116 @@
+---
+name: tackle-dispatch
+description: Group a Tackle project's ready AI backlog into batches of similar tickets and dispatch each batch to its own worker session, with manual approval by default or reasoned auto-dispatch. Also shepherds the resulting stacked PRs. Use for /tackle-dispatch followed by a project name or key, usually under /loop, and for replies such as dispatch, dispatch auto, or dispatch manual.
+---
+
+# Tackle Dispatch
+
+The dispatcher prepares tickets, groups them, and hands each group to one worker session. It never implements tickets, claims them, merges PRs, enables auto-merge, or pushes to `main`. Workers claim, implement, and open PRs. The user merges.
+
+This skill needs Claude Code in the Claude desktop app, because it starts worker sessions and is driven by `/loop`. Workers can be Claude Code, Codex, or Antigravity.
+
+## Start and replies
+
+- `/loop /tackle-dispatch <project name or key>` runs in **manual** mode: each run proposes groups and waits for approval. Add `--auto` to start in **auto** mode. Accept `--workspace "Workspace Name"` or a workspace ID as in the `work` skill.
+- Run in the project's main checkout. Confirm that it is the project's code repository before the first dispatch.
+- Replies to a proposal:
+  - `dispatch` dispatches every proposed group. `dispatch A and C` dispatches only those groups.
+  - `dispatch, B to codex` (or `to antigravity`) routes a group to another agent. Claude Code is the default agent.
+  - `dispatch auto` dispatches the clear-cut groups now and switches to auto mode. `dispatch manual` switches back to proposals. Running workers continue in both cases.
+  - `hold B` keeps a group out of dispatch until the user asks for it.
+  - `stop the loop` ends the loop. Running workers finish their groups, and the briefs keep the state.
+
+## Each run
+
+Do these steps in order. Use the task list for progress.
+
+1. **Read the briefs.** Read every file in `.tackle/batches/` except `done/`. The tickets listed there belong to active groups. Exclude them from preparation and grouping.
+2. **Shepherd open PRs** (see below).
+3. **Prepare the backlog.** Call `list_ai_backlog` and collect all pages. For each ticket not in an active group, fetch it with `get_issue` and apply the `work` skill's "Prepare the ticket before claiming" and "Check readiness before claiming" sections. Stop before claiming. Record which tickets are ready, which are dependency-deferred, and which have unanswered `## Open questions`.
+4. **Group** the ready tickets (see below).
+5. **Propose or dispatch**, depending on the mode.
+6. **Schedule the next run** (see Pacing).
+
+## Shepherd open PRs
+
+For each ticket in an active brief that has a PR in its progress log, read the PR state with `gh pr view` and its checks with `gh pr checks`.
+
+- **Failed checks or new review comments:** send the details to the worker session recorded in the brief with `SendMessage` if the session is still available. Otherwise list them under "Needs attention" in the next report. The dispatcher does not fix code itself.
+- **A failure unrelated to the change:** treat a check as unrelated only when it also fails on PRs that don't touch its area and its message names an access or configuration problem (for example, a Vercel deployment blocked because the author lacks project access). Report it once per group and don't send it to the worker.
+- **Merged by the user:** fetch the ticket with `get_issue`. If it is still **In Review**, call `update_issue` with its `issueId`, its `revision` unchanged, and `status: Done`. Then check the next PR in that group's stack. If GitHub has not retargeted it, retarget it with `gh pr edit <number> --base main`. If the stack then needs a rebase or has conflicts, send that to the worker session. Don't force-push from the dispatcher.
+- **Closed without merging:** leave the ticket's status unchanged and report it under "Needs attention".
+- **Group complete:** once every ticket in a brief is **In Review**, **Done**, or blocked, append `Group complete` to the brief's log. Once every ticket is **Done**, move the brief to `.tackle/batches/done/` and remove its worktree with `git worktree remove` if the worktree is clean.
+
+## Group tickets
+
+Group only ready tickets. Apply these rules in order:
+
+1. **Dependency chains share a group.** A ticket whose `Depends on:` names another ready ticket joins that ticket's group. A ticket that depends on an unmerged ticket in another active group waits for that PR to merge.
+2. **Overlapping files share a group.** Estimate each ticket's files from its Scope, Suspected area, and Constraints sections and a quick repository search. Two tickets that would edit the same file go together, so that running groups never edit the same files.
+3. **Same theme or module.** Group tickets with the same `Part of:` line or the same area, such as `web/`, `tackle-mcp/`, or the native board.
+4. **Same label** breaks remaining ties.
+
+Keep groups to three to five tickets. Split a larger theme into groups that run one after another. Within a group, order tickets by dependencies, then priority, then lowest number.
+
+Hold a group of one or two tickets for one run in case similar tickets arrive. Offer it at the next run, or immediately if it contains an **Urgent** ticket.
+
+Name each group in kebab-case after its area, such as `board-drag`. Label groups A, B, C in the order shown so the user can refer to them in replies.
+
+## Propose
+
+In manual mode, and for anything auto mode can't dispatch, post a proposal:
+
+> **2 groups ready, 1 held, 1 needs you**
+> **A · board-drag** (5): TAC-51 → 52 → 53 → 71 → 72. Shared `board.rs`/`motion.rs`; 71 and 72 depend on 53. Agent: Claude.
+> **B · web-mobile** (3): TAC-60, TAC-61, TAC-64. All in `web/`. Agent: Claude.
+> **Held:** C · mcp-export (1 ticket, waiting one run)
+> **Needs you:** TAC-70: export format (see its Open questions)
+> Dispatch?
+
+Send a push notification for a new proposal. If the previous proposal is still unanswered, update it in place and don't notify again.
+
+## Dispatch a group
+
+Run at most three active groups at a time. Keep any extra groups in the next proposal.
+
+1. Run `git fetch origin`. Create a worktree for the group at `../<repository name>-worktrees/<group>` with `git worktree add --detach <path> origin/main`. Workers create their own branches.
+2. Write the brief to `.tackle/batches/<group>.md` from [the brief template](references/brief-template.md). Use absolute paths for the brief and the worktree. Fill in the dispatch reasoning: why these tickets are grouped and, in auto mode, why each auto-dispatch check passed.
+3. Start the worker:
+   - **Claude Code** (default): start a new session in the worktree, titled after the group, with this prompt: `Work the Tackle group in <absolute brief path>. Follow its worker instructions.` If the app refuses to start it, keep the brief and worktree and put the group in a proposal.
+   - **Codex or Antigravity:** don't start anything. Report the worktree path and give the user this prompt to paste into that agent: `Work the Tackle group in <absolute brief path>. Follow its worker instructions.`
+4. Record the worker session ID in the brief, and append `Dispatched to <agent>` to its log. The worker writes to the brief outside its worktree, so it may ask once for permission to edit that path.
+
+## Auto mode
+
+In auto mode, dispatch a group without asking only if every check passes:
+
+- Every ticket is formatted and has no unanswered `## Open questions`.
+- Every dependency is verified, and none points to an unmerged ticket outside the group.
+- The group shares no estimated files with a running group.
+- The grouping rests on shared files or a dependency chain, not on a label alone.
+- Dispatching it stays within the three-active-group limit.
+
+Put any group that fails a check in a proposal. Agent overrides come only from the user, so auto mode always dispatches to Claude Code.
+
+Auto dispatch can start sessions only on turns that follow from the user's own turn: the turn where the user typed the command or `dispatch auto`, and the turns started when a worker session from that chain finishes. On those turns, after reading the finished worker's brief, dispatch the next eligible group. A timed `/loop` run can only propose, so new tickets that arrive later go into a proposal until the user says `dispatch auto` again.
+
+Stop auto-dispatching and post a proposal instead when:
+- A shared blocker appears, such as `main` failing its checks.
+- Two workers in a row finish with a blocked ticket.
+
+## Pacing
+
+Schedule the next run with the self-paced `/loop`:
+- While worker sessions are running, schedule the longest delay. Finished workers wake the dispatcher earlier.
+- While a proposal is waiting or PRs are open, run again in about 30 minutes.
+- When the backlog, proposals, and PRs are all idle, run again in about 60 minutes.
+
+## Report
+
+End each run with a short report:
+- Groups dispatched, with agent and worker session
+- Tickets reformatted or split, with any created references
+- PRs opened, merged, or needing attention
+- Blocked tickets and their workers
+- Tickets that are dependency-deferred or waiting on open questions
+- The mode and when the next run is scheduled
