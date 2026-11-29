@@ -18,6 +18,17 @@ export const workspaceSnapshot = z.object({
   members: z.array(z.string()),
   revision: z.string().nullable(),
   loadVersion: z.string().nullable(),
+  // Snapshots cached before cycle records existed have none.
+  cycles: z
+    .array(
+      z.object({
+        id: recordId,
+        name: z.string(),
+        start: z.string(),
+        end: z.string(),
+      }),
+    )
+    .default([]),
   projects: z.array(
     projectInput.extend({
       id: recordId,

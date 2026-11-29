@@ -10,7 +10,13 @@ pub(super) fn ids(state: &Workspace, team: u64) -> Vec<u64> {
         .filter(|p| p.teamspace_id == team)
         .map(|p| p.id)
         .collect();
+    let cycles = state
+        .teamspaces
+        .iter()
+        .filter(|t| t.id == team)
+        .flat_map(|t| t.cycles.iter().map(|c| c.id));
     std::iter::once(team)
+        .chain(cycles)
         .chain(
             state
                 .projects
@@ -144,6 +150,9 @@ pub(super) fn translate(state: &mut Workspace, map: &BTreeMap<u64, u64>) -> Resu
     };
     for team in &mut state.teamspaces {
         team.id = id(team.id)?;
+        for cycle in &mut team.cycles {
+            cycle.id = id(cycle.id)?;
+        }
     }
     for project in &mut state.projects {
         project.id = id(project.id)?;

@@ -373,3 +373,53 @@ test("PM tools search legacy records and atomically create and edit issues", {
   assert.equal(unassigned.structuredContent.issue.assignee, "");
   assert.equal((await issues.findOne({ _id: unassigned.structuredContent.issue.issueId })).assignee, "");
 });
+
+test("version 6 workspaces keep their cycle records through MCP writes", {
+  skip: !testUri && "Set TACKLE_TEST_MONGODB_URI to a disposable replica set.",
+  timeout: 30_000,
+}, async (t) => {
+  const mongo = new MongoClient(testUri, { useBigInt64: true, serverSelectionTimeoutMS: 5_000 });
+  const workspaceId = new ObjectId().toHexString();
+  const db = mongo.db(workspaceId);
+  t.after(async () => {
+    try {
+      await db.dropDatabase();
+    } finally {
+      await mongo.close();
+    }
+  });
+  const metadata = db.collection("workspace_metadata");
+  // The highest record ID belongs to a cycle, so a missing counter must skip past it.
+  const cycles = [
+    { id: 9n, name: "Cycle 14", start: "2026-11-23", end: "2026-12-06" },
+    { id: 10n, name: "Cycle 15", start: "2026-12-07", end: "2026-12-20" },
+  ];
+  await metadata.insertOne({
+    _id: workspaceId, workspace_id: workspaceId, name: "Planned", local_id: "1",
+    username: "owner", collaborators: [], format_version: 6n,
+    project_order: ["2"], issue_order: ["3"], cycles,
+  });
+  await db.collection("projects").insertOne({
+    _id: "2", id: 2n, key: "WEB", name: "Website", next_issue: 2n, teamspace_id: 1n, description: "", color: 0,
+  });
+  await db.collection("issues").insertOne({
+    _id: "3", id: 3n, project_id: 2n, number: 1n, status: "Backlog", title: "Plan", description: "",
+    assignee: "", label: "", priority: "Medium", cycle: "Retired cycle", picture_ids: [],
+  });
+  const client = await connect(t, testUri, workspaceId);
+  const call = (name, args) => client.callTool({ name, arguments: args });
+  const target = { workspaceId, projectKey: "WEB" };
+  const read = (await call("get_issue", { ...target, number: "1" })).structuredContent;
+  assert.equal(read.issue.cycle, "Retired cycle");
+  const updated = await call("update_issue", {
+    ...target, issueId: "3", revision: read.revision, changes: { cycle: "Cycle 15", starred: true },
+  });
+  assert.equal(updated.isError, undefined, JSON.stringify(updated));
+  const created = await call("create_issue", { ...target, fields: { title: "Next", cycle: "Cycle 14" } });
+  assert.equal(created.isError, undefined, JSON.stringify(created));
+  assert.equal(created.structuredContent.issue.issueId, "11");
+  const saved = await metadata.findOne({ _id: workspaceId });
+  assert.deepEqual(saved.cycles, cycles);
+  assert.equal(saved.format_version, 6n);
+  assert.equal(saved.next_id, "12");
+});

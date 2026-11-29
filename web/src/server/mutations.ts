@@ -92,7 +92,8 @@ export function applyMutation(
         cycle: input.cycle,
         subtasks: input.subtasks,
       });
-      m.format_version = 5;
+      // Never downgrade a newer format, such as version 6 with cycles.
+      m.format_version = Math.max(Number(integer(m.format_version)), 5);
       break;
     }
     case "deleteIssue": {

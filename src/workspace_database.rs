@@ -6,12 +6,13 @@ use mongodb::{
     bson::{self, Document, doc},
     sync::{Client, ClientSession, Database},
 };
-use tackle::model::{Issue, Project, Workspace};
+use tackle::model::{Cycle, Issue, Project, Workspace};
 
 #[derive(Clone)]
 pub(super) struct Snapshot {
     local_id: u64,
     name: String,
+    cycles: Vec<Cycle>,
     version: u32,
     next_id: u64,
     projects: Vec<Project>,
@@ -32,6 +33,7 @@ impl Snapshot {
         Some(Self {
             local_id,
             name: team.name.clone(),
+            cycles: team.cycles.clone(),
             version: state.version,
             next_id: state.next_id,
             projects,
@@ -64,6 +66,7 @@ impl Snapshot {
                 teamspaces: vec![tackle::model::Teamspace {
                     id: snapshot.local_id,
                     name: snapshot.name,
+                    cycles: snapshot.cycles,
                 }],
                 projects: snapshot.projects,
                 issues: snapshot.issues,
@@ -95,6 +98,7 @@ impl Snapshot {
             teamspaces: vec![tackle::model::Teamspace {
                 id: self.local_id,
                 name: self.name.clone(),
+                cycles: self.cycles.clone(),
             }],
             projects: self.projects.clone(),
             issues: self.issues.clone(),
@@ -132,10 +136,16 @@ impl Snapshot {
             document.insert("picture_ids", references);
             issues.push(document);
         }
-        let metadata = doc! {"_id": workspace_id, "workspace_id": workspace_id, "username": username,
+        let mut metadata = doc! {"_id": workspace_id, "workspace_id": workspace_id, "username": username,
         "name": self.name, "local_id": self.local_id.to_string(), "format_version": self.version, "next_id": self.next_id.to_string(),
         "project_order": projects.iter().filter_map(|p| p.get_str("_id").ok()).collect::<Vec<_>>(),
         "issue_order": issues.iter().filter_map(|i| i.get_str("_id").ok()).collect::<Vec<_>>()};
+        if !self.cycles.is_empty() {
+            // Cycles are small teamspace settings, so they live in the metadata document.
+            let cycles = bson::to_bson(&self.cycles)
+                .map_err(|_| "Could not encode workspace cycles for MongoDB.".to_string())?;
+            metadata.insert("cycles", cycles);
+        }
         for document in projects
             .iter()
             .chain(&issues)
@@ -352,11 +362,14 @@ fn upload(
         // Access fields are owned by invitations/removals, never by a saved content snapshot.
         documents.metadata.remove("_id");
         documents.metadata.remove("username");
+        // A snapshot without cycles removes any saved list instead of leaving it stale.
+        let update = if documents.metadata.contains_key("cycles") {
+            doc! {"$set": documents.metadata}
+        } else {
+            doc! {"$set": documents.metadata, "$unset": {"cycles": ""}}
+        };
         db.collection::<Document>("workspace_metadata")
-            .update_one(
-                doc! {"_id": workspace_id},
-                doc! {"$set": documents.metadata},
-            )
+            .update_one(doc! {"_id": workspace_id}, update)
             .session(&mut session)
             .run()?;
         session.commit_transaction().run()
@@ -414,6 +427,59 @@ fn replace_collection(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn cycle_records_roundtrip_through_workspace_metadata() {
+        let day = |text| chrono::NaiveDate::parse_from_str(text, "%Y-%m-%d").unwrap();
+        let mut state = Workspace::demo();
+        let id = state.teamspaces[0].id;
+        state
+            .add_cycle(id, "Cycle 14", day("2026-11-23"), day("2026-12-06"))
+            .unwrap();
+        state
+            .add_cycle(id, "Cycle 15", day("2026-12-07"), day("2026-12-20"))
+            .unwrap();
+        let documents = Snapshot::capture(&state, id)
+            .unwrap()
+            .documents("alice", "012345678901234567890123")
+            .unwrap();
+        let saved = documents.metadata.get_array("cycles").unwrap();
+        assert_eq!(saved.len(), 2);
+        assert_eq!(documents.metadata.get_i32("format_version").unwrap(), 6);
+        let restored = documents
+            .restore("alice", "012345678901234567890123")
+            .unwrap();
+        assert_eq!(restored, state);
+
+        let mut legacy = Workspace::demo();
+        let id = legacy.teamspaces[0].id;
+        let documents = Snapshot::capture(&legacy, id)
+            .unwrap()
+            .documents("alice", "012345678901234567890123")
+            .unwrap();
+        assert!(!documents.metadata.contains_key("cycles"));
+        let restored = documents
+            .restore("alice", "012345678901234567890123")
+            .unwrap();
+        assert_eq!(restored.version, 5);
+        assert_eq!(restored, legacy);
+
+        legacy.version = 6;
+        let mut documents = Snapshot::capture(&legacy, id)
+            .unwrap()
+            .documents("alice", "012345678901234567890123")
+            .unwrap();
+        // A spare identifier keeps the reversed dates as the only defect.
+        documents.metadata.insert("next_id", "10000");
+        documents.metadata.insert(
+            "cycles",
+            vec![doc! {"id": 9999_i64, "name": "Bad", "start": "2026-12-07", "end": "2026-12-01"}],
+        );
+        assert!(
+            documents
+                .restore("alice", "012345678901234567890123")
+                .is_err()
+        );
+    }
     #[test]
     fn workspace_snapshot_scopes_records_and_separates_lossless_pictures() {
         let mut state = Workspace::demo();
@@ -923,9 +989,14 @@ impl Documents {
         if !pictures.is_empty() {
             return Err(invalid());
         }
+        let cycles: Vec<Cycle> = match self.metadata.get("cycles") {
+            Some(value) => bson::from_bson(value.clone()).map_err(|_| invalid())?,
+            None => vec![],
+        };
         let max_id = projects
             .iter()
             .map(|p| p.id)
+            .chain(cycles.iter().map(|c| c.id))
             .chain(issues.iter().map(|i| i.id))
             .chain(std::iter::once(local_id))
             .max()
@@ -949,6 +1020,7 @@ impl Documents {
                     .get_str("name")
                     .map_err(|_| invalid())?
                     .to_owned(),
+                cycles,
             }],
             projects,
             issues,
@@ -965,6 +1037,11 @@ mod identity_tests {
     #[test]
     fn colliding_workspace_records_roundtrip_through_a_stable_local_mapping() {
         let mut original = Workspace::demo();
+        let day = |text| chrono::NaiveDate::parse_from_str(text, "%Y-%m-%d").unwrap();
+        let first = original.teamspaces[0].id;
+        original
+            .add_cycle(first, "Cycle 14", day("2026-11-23"), day("2026-12-06"))
+            .unwrap();
         let mut imported = original.clone();
         let team = original.teamspaces[0].id;
         let mut reserved = workspace_identity::ids(&original, team)
@@ -975,6 +1052,16 @@ mod identity_tests {
             workspace_identity::import(&mut imported, None, None, &mut reserved, &mut next)
                 .unwrap();
         assert_ne!(imported.teamspaces[0].id, team);
+        let cycle = &imported.teamspaces[0].cycles[0];
+        assert_ne!(cycle.id, original.teamspaces[0].cycles[0].id);
+        assert!(
+            !imported
+                .projects
+                .iter()
+                .map(|p| p.id)
+                .chain(imported.issues.iter().map(|i| i.id))
+                .any(|id| id == cycle.id)
+        );
         let mut link = Link {
             storage: crate::workspace_accounts::Storage::Mongo,
             local_id: imported.teamspaces[0].id,

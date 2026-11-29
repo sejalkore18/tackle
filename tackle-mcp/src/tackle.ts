@@ -68,6 +68,7 @@ interface WorkspaceMetadata {
   local_id?: string;
   issue_order?: string[];
   project_order?: string[];
+  cycles?: { id: Integer; name: string; start: string; end: string }[];
 }
 
 interface WorkspaceScope {
@@ -130,6 +131,10 @@ function counter(value: unknown) {
   }
   throw new WorkflowError("The workspace has invalid or exhausted record counters.");
 }
+
+// Version 6 adds teamspace cycle records to workspace metadata. Issues still
+// store the cycle name, and partial metadata updates leave the cycle list intact.
+const LATEST_FORMAT = 6;
 
 function issueFormat(issue: IssueChanges) {
   return issue.starred || issue.estimate || issue.cycle || issue.subtasks?.length ? 5 : 4;
@@ -236,7 +241,7 @@ export class Tackle {
     const format = workspaceMetadata.format_version;
     const version = Number(format);
     if ((typeof format !== "bigint" && typeof format !== "number") ||
-        !Number.isInteger(version) || version < 1 || version > 5 ||
+        !Number.isInteger(version) || version < 1 || version > LATEST_FORMAT ||
         (workspaceMetadata.revision !== undefined && typeof workspaceMetadata.revision !== "string")) {
       throw new WorkflowError("The Tackle workspace has unsupported format or revision metadata.");
     }
@@ -391,7 +396,7 @@ export class Tackle {
       const { project, collections, workspace, metadata } = await this.issueProject(projectKey, session, workspaceId);
       this.checkAssignee(metadata, changes.assignee);
       const order = await collections.metadata.findOne(collections.filter, {
-        session, collation, projection: { issue_order: 1, project_order: 1, local_id: 1 },
+        session, collation, projection: { issue_order: 1, project_order: 1, local_id: 1, cycles: 1 },
       });
       if (!Array.isArray(order?.issue_order) || !Array.isArray(order.project_order) ||
           typeof order.local_id !== "string" || !order.project_order.includes(project._id) ||
@@ -400,6 +405,13 @@ export class Tackle {
       }
       let largestId = counter(order.local_id);
       const seen = new Set([String(largestId)]);
+      if (order.cycles !== undefined && !Array.isArray(order.cycles)) {
+        throw new WorkflowError("The workspace has invalid saved record order.");
+      }
+      for (const cycle of order.cycles ?? []) {
+        const value = counter(cycle?.id);
+        if (value > largestId) largestId = value;
+      }
       for (const id of [...order.project_order, ...order.issue_order]) {
         if (typeof id !== "string" || seen.has(id)) {
           throw new WorkflowError("The workspace has invalid saved record order.");
