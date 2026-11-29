@@ -426,11 +426,20 @@ fn fields(
     });
     ui.add_space(8.0);
     ui.columns(2, |columns| {
-        string_picker(
+        let cycles = options
+            .workspace
+            .teamspaces
+            .iter()
+            .find(|team| team.id == options.teamspace)
+            .map_or(&[][..], |team| team.cycles.as_slice());
+        string_picker_with(
             &mut columns[0],
             "Cycle",
             &mut filter.cycle,
             "No cycle",
+            super::cycle_editor::ordered(cycles)
+                .into_iter()
+                .map(|cycle| cycle.name.as_str()),
             issues.iter().map(|i| i.cycle.as_str()),
         );
         field(&mut columns[1], "Project", filter.project.is_some(), |ui| {
@@ -687,16 +696,38 @@ fn string_picker<'a>(
     empty: &str,
     values: impl Iterator<Item = &'a str>,
 ) {
-    let mut values: std::collections::BTreeSet<_> = values.filter(|s| !s.is_empty()).collect();
+    string_picker_with(ui, label, value, empty, std::iter::empty(), values);
+}
+
+/// `leading` choices keep their order ahead of the remaining sorted values.
+fn string_picker_with<'a>(
+    ui: &mut egui::Ui,
+    label: &str,
+    value: &mut Option<String>,
+    empty: &str,
+    leading: impl Iterator<Item = &'a str>,
+    values: impl Iterator<Item = &'a str>,
+) {
+    let leading: Vec<&str> = leading.collect();
+    let mut values: std::collections::BTreeSet<_> = values
+        .filter(|s| !s.is_empty() && !leading.contains(s))
+        .collect();
     let option_label: fn(&str) -> &str = if label == "Assignee" {
         tackle::model::assignee_label
     } else {
         |s| s
     };
-    if let Some(current) = value.as_deref().filter(|s| !s.is_empty()) {
+    if let Some(current) = value
+        .as_deref()
+        .filter(|s| !s.is_empty() && !leading.contains(s))
+    {
         values.insert(current);
     }
-    let values: Vec<String> = values.into_iter().map(str::to_owned).collect();
+    let values: Vec<String> = leading
+        .into_iter()
+        .chain(values)
+        .map(str::to_owned)
+        .collect();
     field(ui, label, value.is_some(), |ui| {
         let text = value.as_deref().map_or_else(
             || format!("Any {}", label.to_lowercase()),

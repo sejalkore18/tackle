@@ -517,7 +517,10 @@ progress bar. Each row has a checkbox, a wrapping title, and edit and remove
 actions. Add inserts a blank row and focuses its title. Properties lists Project,
 Status, Priority, Assignee, Label, Estimate, Cycle, and Starred in that order,
 with Created at the bottom for saved issues. Label supports custom text and
-suggestions. Cycle and Estimate are editable fields. The footer has Cancel,
+suggestions. Estimate is an editable field. Cycle is a property menu listing
+No cycle, then the workspace's cycles by start date with an Upcoming (muted),
+Active (amber) or Completed (green) caption. A saved value that matches no
+cycle stays selected and unchanged until another choice is made. The footer has Cancel,
 Save or Create issue, and labeled Delete issue and Copy
 agent prompt actions. Delete issue opens a confirmation below the document and
 requires the exact issue reference.
@@ -610,7 +613,13 @@ success feedback. Align these messages and wrapped lines to the field's left edg
 Add Collaborators, Manage Projects, and Workspace data each have a full-width 1-point
 `BORDER` divider above their heading, with 44 points of space above the divider
 and 24 points below it.
-Manage Projects has no subtitle.
+Manage Projects has no subtitle. A Cycles section below it opens the cycle
+editor: a 560-point dialog with one row per cycle (name, `YYYY-MM-DD` start and
+end, state caption, trash action) and an Add cycle button that proposes the next
+two-week cycle. Each invalid row shows its error inline; Save rejects the draft
+until every row is valid. Renaming a used cycle notes how many issues follow the
+new name. Deleting a used cycle asks inline first; Save then clears it from
+those issues.
 Return submits a nonblank username; plain N keeps
 typing in this field. While adding, disable the input/action and show Adding….
 Show missing-user and connection errors inline in the existing error color, and
@@ -776,7 +785,7 @@ feature. Test new controls with keyboard input as well as the mouse.
 Existing reference images live in [assets/previews](assets/previews). Useful scenes
 include [board](assets/previews/board.png), [list](assets/previews/list.png),
 [projects](assets/previews/projects.png), [issue](assets/previews/issue.png),
-[Markdown](assets/previews/markdown.png), [settings](assets/previews/settings.png),
+[Markdown](assets/previews/markdown.png), [settings](assets/previews/settings.png), [cycles](assets/previews/cycles.png),
 and [long modal content](assets/previews/modal-long.png). Stored previews can lag
 behind newer intentional changes; current source and fresh captures resolve drift.
 

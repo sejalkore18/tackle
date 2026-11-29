@@ -34,7 +34,6 @@ impl State {
             "issue_title",
             "issue_description",
             "issue_label_picker",
-            "issue_cycle",
             "issue_estimate",
             "issue_delete_reference",
         ];
@@ -553,8 +552,20 @@ impl IssueEditor<'_> {
                                 &mut self.state.estimate_input,
                             )
                         });
+                        let cycles = self
+                            .workspace
+                            .projects
+                            .iter()
+                            .find(|project| project.id == self.draft.project_id)
+                            .and_then(|project| {
+                                self.workspace
+                                    .teamspaces
+                                    .iter()
+                                    .find(|team| team.id == project.teamspace_id)
+                            })
+                            .map_or(&[][..], |team| team.cycles.as_slice());
                         property(ui, "Cycle", |ui| {
-                            text_property(ui, TextProperty::Cycle, &mut self.draft.cycle);
+                            cycle_picker(ui, &mut self.draft.cycle, cycles);
                         });
                         ui.add_space(8.0);
                         star_switch(ui, &mut self.draft.starred);
@@ -1108,7 +1119,88 @@ fn property_picker(
 enum TextProperty {
     Label,
     Estimate,
-    Cycle,
+}
+
+/// Choose one of the teamspace's cycles. A saved value that matches no cycle
+/// record stays selected and unchanged until the user picks another choice.
+fn cycle_picker(ui: &mut egui::Ui, current: &mut String, cycles: &[tackle::model::Cycle]) {
+    let colors = crate::theme::palette(ui.ctx());
+    let today = chrono::Local::now().date_naive();
+    let ordered = super::cycle_editor::ordered(cycles);
+    let defined = ordered.iter().find(|cycle| cycle.name == *current);
+    let value = if current.is_empty() {
+        "No cycle".to_owned()
+    } else {
+        current.clone()
+    };
+    let state = defined.map(|cycle| cycle.state(today));
+    property_picker(
+        ui,
+        "issue_cycle",
+        "Cycle",
+        &value,
+        None,
+        |ui| {
+            icon(
+                ui,
+                Icon::Calendar,
+                state.map_or(colors.muted, |state| {
+                    super::cycle_editor::state_color(state, colors)
+                }),
+                14.0,
+            )
+        },
+        Some(|ui: &mut egui::Ui| {
+            let unmatched = (!current.is_empty() && defined.is_none()).then(|| current.clone());
+            let choices = std::iter::once((String::new(), None))
+                .chain(
+                    ordered
+                        .iter()
+                        .map(|cycle| (cycle.name.clone(), Some(cycle.state(today)))),
+                )
+                .chain(unmatched.map(|name| (name, None)));
+            ui.scope(|ui| {
+                ui.set_max_height(260.0);
+                egui::ScrollArea::vertical().show(ui, |ui| {
+                    for (name, state) in choices {
+                        let mut label = egui::text::LayoutJob::default();
+                        let font = FontId::proportional(12.0);
+                        let text = if name.is_empty() {
+                            "No cycle"
+                        } else {
+                            name.as_str()
+                        };
+                        label.append(
+                            text,
+                            0.0,
+                            egui::TextFormat::simple(font.clone(), colors.text),
+                        );
+                        if let Some(state) = state {
+                            label.append(
+                                state.label(),
+                                8.0,
+                                egui::TextFormat::simple(
+                                    FontId::proportional(10.5),
+                                    super::cycle_editor::state_color(state, colors),
+                                ),
+                            );
+                        }
+                        ui.push_id(&name, |ui| {
+                            let response = ui
+                                .add(egui::Button::selectable(*current == name, label).truncate());
+                            if keyboard::menu_choice(ui, response)
+                                .on_hover_text(text)
+                                .clicked()
+                            {
+                                *current = name.clone();
+                                ui.close();
+                            }
+                        });
+                    }
+                });
+            });
+        }),
+    );
 }
 
 fn text_property(ui: &mut egui::Ui, field: TextProperty, value: &mut String) -> egui::Response {
@@ -1116,7 +1208,6 @@ fn text_property(ui: &mut egui::Ui, field: TextProperty, value: &mut String) -> 
     let (id, hint, width, right) = match field {
         TextProperty::Label => ("issue_label_picker", "Add label…", 150.0_f32, 25),
         TextProperty::Estimate => ("issue_estimate", "0", 95.0, 28),
-        TextProperty::Cycle => ("issue_cycle", "Add cycle…", 130.0, 9),
     };
     let tint = (matches!(field, TextProperty::Label) && !value.is_empty())
         .then(|| super::label_color(value, colors));

@@ -10,6 +10,7 @@ mod account_refresh;
 mod auth;
 mod board;
 mod collaborators;
+mod cycle_editor;
 mod description_images;
 mod description_toolbar;
 mod design;
@@ -126,6 +127,7 @@ enum Dialog {
         is_new: bool,
         confirm_delete: bool,
     },
+    Cycles(cycle_editor::Draft),
 }
 
 struct Tackle {
@@ -458,10 +460,21 @@ impl Tackle {
                         app.picture_editor.preview_error();
                     }
                 }
-                Ok("new-issue")
-                | Ok("project-dropdown")
-                | Ok("cycle-field")
-                | Ok("estimate-field") => app.new_issue(Status::Backlog),
+                Ok("new-issue") | Ok("project-dropdown") | Ok("estimate-field") => {
+                    app.new_issue(Status::Backlog)
+                }
+                Ok("cycle-field") => {
+                    preview_cycles(&mut app);
+                    app.new_issue(Status::Backlog);
+                }
+                Ok("cycles") => {
+                    preview_cycles(&mut app);
+                    let mut draft = cycle_editor::Draft::new(&app.state, app.teamspace);
+                    draft.rows[1].name = "Cycle 15 · Launch".into();
+                    draft.add(chrono::Local::now().date_naive());
+                    draft.rows[3].end = "2026-01-01".into();
+                    app.show_dialog(Dialog::Cycles(draft));
+                }
                 Ok("teamspace") => app.show_dialog(Dialog::Teamspace {
                     storage: Storage::Local,
                     name: String::new(),
@@ -1077,6 +1090,9 @@ impl Tackle {
                 focus_name: true,
             }),
             Some(settings::Action::Shortcuts) => self.show_dialog(Dialog::Shortcuts),
+            Some(settings::Action::Cycles) => self.show_dialog(Dialog::Cycles(
+                cycle_editor::Draft::new(&self.state, self.teamspace),
+            )),
             Some(settings::Action::Create) => self.show_dialog(Dialog::Teamspace {
                 storage: Storage::Local,
                 name: String::new(),
@@ -1831,7 +1847,7 @@ impl Tackle {
         let modal_width = match &dialog {
             Dialog::Issue { .. } => issue_size.x,
             Dialog::Project { .. } => 660.0,
-            Dialog::EditProject { .. } => 560.0,
+            Dialog::EditProject { .. } | Dialog::Cycles(_) => 560.0,
             Dialog::Shortcuts => 680.0,
             Dialog::Teamspace { .. }
             | Dialog::LocalizeWorkspace { .. }
@@ -1914,6 +1930,24 @@ impl Tackle {
                     }
                     Dialog::Shortcuts => {
                         close |= Frame::new().inner_margin(24).show(ui, keyboard::help).inner;
+                    }
+                    Dialog::Cycles(draft) => {
+                        let workspace_name = self
+                            .state
+                            .teamspaces
+                            .iter()
+                            .find(|t| t.id == draft.teamspace)
+                            .map_or("this workspace", |t| t.name.as_str());
+                        let actions = cycle_editor::show(
+                            ui,
+                            draft,
+                            workspace_name,
+                            chrono::Local::now().date_naive(),
+                            &self.dialog_error,
+                            self.storage_blocked,
+                        );
+                        close |= actions.close;
+                        save |= actions.save;
                     }
                     Dialog::DeleteProject {
                         id,
@@ -2105,6 +2139,10 @@ impl Tackle {
                 } => self.copy_project(*id, *destination, key),
                 Dialog::EditProject { .. } => self.save_project_draft(&mut dialog),
                 Dialog::Shortcuts => Ok(()),
+                Dialog::Cycles(draft) => draft.changes().and_then(|changes| {
+                    let teamspace = draft.teamspace;
+                    self.commit(move |state| state.set_cycles(teamspace, changes))
+                }),
                 Dialog::DeleteProject {
                     id, confirmation, ..
                 } => self.delete_project(*id, confirmation),
@@ -3121,6 +3159,32 @@ fn paint_nav(
         );
     }
 }
+/// Completed, active, and upcoming cycles around today for snapshot scenes.
+#[cfg(feature = "snapshots")]
+fn preview_cycles(app: &mut Tackle) {
+    let today = chrono::Local::now().date_naive();
+    let drafts = [(-21_i64, "Cycle 14"), (-7, "Cycle 15"), (7, "Cycle 16")]
+        .into_iter()
+        .map(|(offset, name)| {
+            let start = today + chrono::Duration::days(offset);
+            tackle::model::CycleDraft {
+                id: None,
+                name: name.into(),
+                start,
+                end: start + chrono::Duration::days(13),
+            }
+        })
+        .collect();
+    let teamspace = app.teamspace;
+    if let Err(error) = Arc::make_mut(&mut app.state).set_cycles(teamspace, drafts) {
+        app.error = error;
+    }
+    let state = Arc::make_mut(&mut app.state);
+    for issue in &mut state.issues {
+        issue.cycle = "Cycle 15".into();
+    }
+}
+
 fn project_mark(ui: &mut egui::Ui, color: Color32, size: f32) {
     let colors = crate::theme::palette(ui.ctx());
     let (r, _) = ui.allocate_exact_size(Vec2::splat(size), egui::Sense::hover());
