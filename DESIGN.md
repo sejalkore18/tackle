@@ -855,8 +855,8 @@ Keep the mobile board's outer bottom gap at 6 pixels. Reserve any additional
 home-indicator clearance inside each column's scrollable content so its final
 action can scroll above the indicator.
 The stacked issue editor places Properties below Sub-issues. On phones, the
-description, property fields, and sub-issue titles use 16-pixel text so focus
-never zooms the page; the Markdown preview stays at 14 pixels. Issue toolbar
+description uses 16-pixel body text in both Write and Preview. Property fields
+and sub-issue titles also use 16-pixel text to prevent focus zoom. Issue toolbar
 controls, label chips, the drawer workspace picker, and sub-issue checkboxes
 keep 44-pixel hit areas, and the Markdown toolbar narrows its buttons to keep
 every action in view. In the scrolled editor header, the issue title shrinks

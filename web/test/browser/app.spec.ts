@@ -117,22 +117,21 @@ test("native-style views and themes fit desktop and mobile widths", async ({
     /^PlexMono,/,
   );
   const description = dialog.getByRole("textbox", { name: "Description" });
+  const isPhone = info.project.name === "iphone";
   await expect(description).toHaveCSS("font-family", /^Plex,/);
-  await expect(description).toHaveCSS(
-    "font-size",
-    info.project.name === "iphone" ? "16px" : "14px",
-  );
+  await expect(description).toHaveCSS("font-size", isPhone ? "16px" : "14px");
   await description.fill("### Heading\n\n#### Details\n\n**Text** and `code`");
   await dialog.getByRole("button", { name: "Preview", exact: true }).click();
   const markdown = dialog.locator(".markdown");
+  await expect(markdown.locator("p")).toHaveCSS(
+    "font-size",
+    isPhone ? "16px" : "13.5px",
+  );
   const heading = markdown.getByRole("heading", { level: 3 });
   const details = markdown.getByRole("heading", { level: 4 });
   await expect(heading).toHaveCSS("font-weight", "600");
   await expect(details).toHaveCSS("font-weight", "600");
-  await expect(details).toHaveCSS(
-    "font-size",
-    info.project.name === "iphone" ? "13.5px" : "15px",
-  );
+  await expect(details).toHaveCSS("font-size", isPhone ? "13.5px" : "15px");
   await expect(markdown.locator("strong")).toHaveCSS("font-weight", "600");
   await expect(markdown.locator("code")).toHaveCSS("font-family", /^PlexMono,/);
   await page.screenshot({
@@ -1319,7 +1318,7 @@ test("narrow dialogs keep actions visible when the visual viewport shrinks", asy
   await expect(write).toHaveCSS("font-size", "12px");
   await expect(dialog.locator(".markdown p").first()).toHaveCSS(
     "font-size",
-    "14px",
+    "16px",
   );
   await expect(
     dialog.getByRole("textbox", { name: "Sub-issue 1", exact: true }),
