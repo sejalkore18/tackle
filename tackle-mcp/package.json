@@ -9,7 +9,8 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "start": "node --env-file-if-exists=.env dist/index.js",
-    "test": "npm run build && node --test"
+    "test": "npm run build && node --test",
+    "test:mongodb": "npm run build && node scripts/mongodb-suite.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/server": "2.4.0",
@@ -19,6 +20,7 @@
   "devDependencies": {
     "@modelcontextprotocol/client": "2.4.0",
     "@types/node": "^22.19.19",
+    "mongodb-memory-server": "11.3.0",
     "typescript": "^6.0.3"
   }
 }

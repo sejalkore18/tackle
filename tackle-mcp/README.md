@@ -102,5 +102,13 @@ workspace check. Tackle picks up changes on its next account refresh.
 ## Verify
 
 `npm test` builds the server and tests concurrency checks and stdio tool
-discovery. Set `TACKLE_TEST_MONGODB_URI` to a **disposable** replica set to also
-run the MongoDB workflow tests; they create and drop their own databases.
+discovery. `npm run test:mongodb` also runs the MongoDB workflow tests against a
+throwaway in-memory replica set (`scripts/mongodb-suite.mjs`), so use it before
+changing MongoDB behavior. To use your own **disposable** replica set instead,
+set `TACKLE_TEST_MONGODB_URI` and run `npm test`; the tests create and drop
+their own databases.
+
+Don't write ad-hoc runners that start mongod and then call `spawnSync` or
+`execSync`. A blocked event loop stops draining mongod's log pipes, mongod
+stalls, and later tests time out. Keep the test process asynchronous, as the
+script does.
