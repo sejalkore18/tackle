@@ -510,6 +510,68 @@ test("workspace deletion is owner-only, permanent, fenced, and resumable", async
     !(await listWorkspaces("test-user")).some((w) => w.id === interrupted.id),
   );
 });
+test("only the owner removes collaborators, who lose access while assignments stay", async () => {
+  const client = await database();
+  await client
+    .db("tackle_users")
+    .collection("user_auth")
+    .insertMany([{ username: "removal-a" }, { username: "removal-b" }]);
+  let w = await createWorkspace("test-user", "Shared");
+  const commit = async (
+    operation: Parameters<typeof commitWorkspace>[3],
+    actor = "test-user",
+  ) =>
+    (w = await commitWorkspace(
+      actor,
+      w.id,
+      w.revision,
+      operation,
+      randomUUID(),
+    ));
+  await commit({ type: "addMember", username: "removal-a" });
+  await commit({ type: "addMember", username: "removal-b" });
+  await commit({
+    type: "saveProject",
+    project: { name: "Shared", key: "SH", color: 0, description: "" },
+  });
+  await commit({
+    type: "saveIssue",
+    issue: {
+      ...blankIssue(w.projects[0].id),
+      title: "Assigned",
+      assignee: "removal-a",
+    },
+  });
+  await assert.rejects(
+    commit({ type: "removeMember", username: "removal-b" }, "removal-a"),
+    (e: { status?: number; message: string }) =>
+      e.status === 403 && /owner/.test(e.message),
+  );
+  await assert.rejects(
+    commit({ type: "removeMember", username: "test-user" }),
+    /owner cannot be removed/,
+  );
+  await commit({ type: "removeMember", username: "removal-a" });
+  assert.deepEqual(w.members, ["test-user", "removal-b"]);
+  assert.equal(w.issues[0].assignee, "removal-a");
+  await assert.rejects(loadWorkspace("removal-a", w.id), /access/);
+  assert.ok(!(await listWorkspaces("removal-a")).some((x) => x.id === w.id));
+  assert.deepEqual((await loadWorkspace("removal-b", w.id)).members, [
+    "test-user",
+    "removal-b",
+  ]);
+  // The removed user's stale queued change is refused.
+  await assert.rejects(
+    commitWorkspace(
+      "removal-a",
+      w.id,
+      w.revision,
+      { type: "renameWorkspace", name: "Mine" },
+      randomUUID(),
+    ),
+    /access/,
+  );
+});
 test("cross-origin writes and missing origin headers fail closed", () => {
   process.env.TACKLE_APP_ORIGIN = "https://tackle.example";
   assert.throws(

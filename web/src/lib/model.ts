@@ -153,6 +153,12 @@ export const mutation = z.discriminatedUnion("type", [
       username: z.string().trim().min(1).max(256),
     })
     .strict(),
+  z
+    .object({
+      type: z.literal("removeMember"),
+      username: z.string().trim().min(1).max(256),
+    })
+    .strict(),
 ]);
 export type Mutation = z.infer<typeof mutation>;
 export const mutationRequest = z

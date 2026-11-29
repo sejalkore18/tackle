@@ -535,6 +535,33 @@ export function commitWorkspace(
           },
           { session, upsert: true },
         );
+    } else if (operation.type === "removeMember") {
+      // Native rules: only the owner removes collaborators; the owner stays.
+      // Issues assigned to the removed user are left unchanged.
+      if (metadata.username !== username)
+        throw new AppError(
+          "Only the workspace owner can remove collaborators.",
+          403,
+        );
+      if (operation.username === metadata.username)
+        throw new AppError("The workspace owner cannot be removed.");
+      changed = {
+        ...source,
+        metadata: {
+          ...metadata,
+          owner: metadata.username,
+          collaborators: metadata.collaborators.filter(
+            (n: string) => n !== operation.username,
+          ),
+        },
+      };
+      await accountDb(client)
+        .collection("user_workspaces")
+        .updateOne(
+          { username: operation.username },
+          { $pull: { workspace_ids: id as never } },
+          { session },
+        );
     } else
       changed = applyMutation(
         id,

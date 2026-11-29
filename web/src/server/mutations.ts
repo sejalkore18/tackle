@@ -200,6 +200,7 @@ export function applyMutation(
       m.name = operation.name;
       break;
     case "addMember":
+    case "removeMember":
       throw new AppError(
         "Membership changes must use the authorized account transaction.",
       );

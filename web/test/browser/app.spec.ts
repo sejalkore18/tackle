@@ -599,6 +599,89 @@ test("only the owner can permanently delete a workspace, and every tab lets go",
   await expect(option(other)).toHaveCount(0);
   await other.close();
 });
+test("the owner removes a collaborator, whose open tab then loses access", async ({
+  page,
+  browser,
+  baseURL,
+}, info) => {
+  await signIn(page, "test-user-sync");
+  const name = `Shared ${info.project.name}`;
+  await navigate(page, "Settings");
+  await page
+    .getByRole("main")
+    .getByRole("button", { name: "Create workspace", exact: true })
+    .click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Name", { exact: true }).fill(name);
+  await dialog
+    .getByRole("button", { name: "Create workspace", exact: true })
+    .click();
+  await expect(dialog).not.toBeVisible();
+  await navigate(page, "Settings");
+  await page.getByLabel("Username", { exact: true }).fill("test-user-guest");
+  await page.getByRole("button", { name: "Add collaborator" }).click();
+  await expect(page.getByText("Collaborator added.")).toBeVisible();
+  // The owner row never offers removal.
+  await expect(
+    page.getByRole("button", { name: "Remove test-user-sync" }),
+  ).toHaveCount(0);
+
+  // The collaborator opens the shared workspace in their own browser.
+  const memberContext = await browser.newContext();
+  const member = await memberContext.newPage();
+  // The guest's only workspace is the new one, so it has no fixture issues.
+  await member.goto("/");
+  await member.getByLabel("Username", { exact: true }).fill("test-user-guest");
+  await member
+    .getByLabel("Password", { exact: true })
+    .fill("test-password-only");
+  await member.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(member.locator(".app-shell")).toBeVisible();
+  const workspaceId = await page.evaluate(() =>
+    localStorage.getItem("tackle:workspace:test-user-sync"),
+  );
+  await member.evaluate(
+    (id) => localStorage.setItem("tackle:workspace:test-user-guest", id!),
+    workspaceId,
+  );
+  await member.reload();
+  await expect(
+    member.getByLabel("Workspace", { exact: true }).locator("option:checked"),
+  ).toHaveText(name);
+  await navigate(member, "Settings");
+  // A collaborator has no remove action, and the server refuses one.
+  await expect(member.getByRole("button", { name: /^Remove / })).toHaveCount(0);
+  const current = await (
+    await member.request.get(`/api/workspaces/${workspaceId}`)
+  ).json();
+  const refused = await member.request.post(`/api/workspaces/${workspaceId}`, {
+    headers: { origin: new URL(baseURL!).origin },
+    data: {
+      revision: current.revision,
+      operation: { type: "removeMember", username: "test-user-sync" },
+      requestId: crypto.randomUUID(),
+    },
+  });
+  expect(refused.status()).toBe(403);
+
+  await page.getByRole("button", { name: "Remove test-user-guest" }).click();
+  await page
+    .getByRole("button", { name: "Remove test-user-guest", exact: true })
+    .last()
+    .click();
+  await expect(
+    page.getByText("Removed test-user-guest from this workspace."),
+  ).toBeVisible();
+  await expect(page.locator(".access-row")).toHaveCount(0);
+
+  await member.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(
+    member.getByLabel("Workspace", { exact: true }).locator("option", {
+      hasText: name,
+    }),
+  ).toHaveCount(0);
+  await memberContext.close();
+});
 test("account creation stays usable in short viewports and preserves auth feedback", async ({
   page,
 }, info) => {
