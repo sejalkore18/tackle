@@ -3286,10 +3286,8 @@ kbd {
     min-height: 140px;
     line-height: 1.7;
   }
-  .markdown {
-    font-size: 14px;
-  }
   .description-input,
+  .markdown,
   .subtask-title,
   .dialog .issue-property-value :is(input, select) {
     font-size: 16px;
