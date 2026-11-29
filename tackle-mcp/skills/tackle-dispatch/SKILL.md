@@ -53,7 +53,7 @@ Group only ready tickets. Apply these rules in order:
 
 Keep groups to three to five tickets. Split a larger theme into groups that run one after another. Within a group, order tickets by dependencies, then priority, then lowest number.
 
-Hold a group of one or two tickets for one run in case similar tickets arrive. Offer it at the next run, or immediately if it contains an **Urgent** ticket.
+On a run the user typed, including the first run of the loop, hold nothing: once every backlog ticket has been prepared, propose or dispatch every ready group in that same run. On later timed runs, hold a new group of one or two tickets for one run in case similar tickets arrive. Offer it at the next run, or immediately if it contains an **Urgent** ticket.
 
 Name each group in kebab-case after its area, such as `board-drag`. Label groups A, B, C in the order shown so the user can refer to them in replies.
 
@@ -126,6 +126,8 @@ On a run the user typed, check these before anything else. If one fails, report 
 - The Tackle MCP backlog tools respond for the project, and the `tackle-work` skill is installed.
 - `gh auth status` succeeds for the repository's remote.
 - No other dispatcher owns the project. If the state file names a different session ID and its last run was less than two hours ago, say so and stop. The user can stop the other dispatcher or tell this one to take over.
+
+After these checks, prepare the backlog and propose or dispatch the ready groups in this same run, without the one-run hold.
 
 When the state file shows a stopped or older dispatcher, take it over. Post any open proposal again and continue from the briefs.
 
