@@ -1373,6 +1373,12 @@ kbd {
 .settings-storage p {
   margin-top: 4px;
 }
+.settings-storage > button {
+  flex-shrink: 0;
+}
+.settings-warning {
+  color: var(--amber);
+}
 .settings-inline-form {
   display: flex;
   align-items: end;

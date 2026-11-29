@@ -367,6 +367,50 @@ test("offline saves stay queued and reconnect creates one issue", async ({
       .filter({ has: page.locator(".card-title", { hasText: title }) }),
   ).toHaveCount(1);
 });
+test("Settings downloads a native backup and warns about queued changes", async ({
+  page,
+  context,
+}) => {
+  // A separate member account keeps the shared fixture accounts under the
+  // per-account sign-in limit.
+  await signIn(page, "test-user-sync");
+  await navigate(page, "Settings");
+  const name = page.getByLabel("Name", { exact: true });
+  const original = await name.inputValue();
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download backup" }).click();
+  const file = await download;
+  expect(file.suggestedFilename()).toMatch(
+    /^tackle-studio[a-z0-9-]*-backup-\d{4}-\d{2}-\d{2}\.json$/,
+  );
+  const saved = JSON.parse(
+    Buffer.concat(
+      await Array.fromAsync(await file.createReadStream()),
+    ).toString("utf8"),
+  );
+  expect(saved.teamspaces[0].name).toBe(original);
+  expect(saved.projects).toHaveLength(3);
+  expect(saved.issues.length).toBeGreaterThanOrEqual(10);
+  await expect(page.getByText(/^Backup downloaded as/)).toBeVisible();
+
+  const warning = page.getByText(
+    "Changes still waiting to sync are not included in the backup.",
+  );
+  await expect(warning).not.toBeVisible();
+  await context.setOffline(true);
+  await name.fill("Studio offline");
+  await page.getByRole("button", { name: "Save name" }).click();
+  await expect(warning).toBeVisible();
+  await expect(
+    page.locator(".toast-viewport").getByText("Sync paused", { exact: true }),
+  ).toBeVisible();
+  await context.setOffline(false);
+  await expect(page.locator(".save-state")).toHaveText("All changes saved");
+  await expect(warning).not.toBeVisible();
+  await name.fill(original);
+  await page.getByRole("button", { name: "Save name" }).click();
+  await expect(page.locator(".save-state")).toHaveText("All changes saved");
+});
 test("account creation stays usable in short viewports and preserves auth feedback", async ({
   page,
 }, info) => {

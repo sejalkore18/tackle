@@ -1232,3 +1232,29 @@ fn replacing_cycles_renames_and_clears_only_matching_issues_in_the_teamspace() {
     assert_eq!(by_title("Other teamspace"), "Cycle 1");
     state.validate().unwrap();
 }
+
+/// `web/test/backup.test.ts` writes this file with the web backup serializer.
+#[test]
+fn web_workspace_backup_loads_in_the_validated_native_loader() {
+    let dir = std::env::temp_dir().join(format!("tackle-web-backup-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("workspace.json");
+    let backup = include_bytes!("fixtures/web-workspace-backup.json");
+    std::fs::write(&path, backup).unwrap();
+    let loaded = Repository::new(&path).load().unwrap().unwrap();
+    assert_eq!(loaded.version, 6);
+    assert_eq!(loaded.teamspaces.len(), 1);
+    assert_eq!(loaded.teamspaces[0].cycles.len(), 1);
+    assert_eq!(loaded.projects.len(), 3);
+    assert_eq!(loaded.issues.len(), 10);
+    let picture = &loaded.issues[0].pictures[0];
+    use base64::Engine as _;
+    let png = include_bytes!("../assets/Tackle-mark.png");
+    assert_eq!(
+        picture.png_base64,
+        base64::engine::general_purpose::STANDARD.encode(png)
+    );
+    assert!(!picture.rgba().unwrap().is_empty());
+    assert_eq!(std::fs::read(&path).unwrap(), backup);
+    std::fs::remove_dir_all(dir).unwrap();
+}
