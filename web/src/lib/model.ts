@@ -87,11 +87,30 @@ export interface WorkspaceSummary {
   id: string;
   name: string;
 }
+/** A dated teamspace cycle. Issues reference it by name; dates are YYYY-MM-DD. */
+export interface Cycle {
+  id: string;
+  name: string;
+  start: string;
+  end: string;
+}
+export type CycleState = "Upcoming" | "Active" | "Completed";
+/** The cycle's state on the viewer's local calendar date; both ends are active. */
+export function cycleState(cycle: Cycle, now = new Date()): CycleState {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const today = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+  return today < cycle.start
+    ? "Upcoming"
+    : today > cycle.end
+      ? "Completed"
+      : "Active";
+}
 export interface Workspace extends WorkspaceSummary {
   nextRecordId: string;
   revision: string | null;
   owner: string;
   members: string[];
+  cycles: Cycle[];
   projects: Project[];
   issues: Issue[];
 }

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { blankIssue, issueInput } from "../src/lib/model";
+import { blankIssue, cycleState, issueInput } from "../src/lib/model";
 import { applyMutation, equalRecords } from "../src/server/mutations";
 import { restore } from "../src/server/records";
 import { id, nativeRecords } from "./fixtures";
@@ -27,7 +27,7 @@ test("new issues default to AI while explicit assignments and existing issues ar
   }
 });
 test("supported native formats retain IDs, ordering, and unknown dates without rewriting", () => {
-  for (let v = 1; v <= 5; v++) {
+  for (let v = 1; v <= 6; v++) {
     const saved = nativeRecords(v),
       copy = structuredClone(saved),
       view = restore(id, saved);
@@ -147,7 +147,7 @@ test("editing a native issue preserves source Markdown, unknown fields and its o
 test("malformed records and unsupported versions fail closed", () => {
   for (const mutate of [
     (r: ReturnType<typeof nativeRecords>) => {
-      r.metadata.format_version = 6;
+      r.metadata.format_version = 7;
     },
     (r: ReturnType<typeof nativeRecords>) => {
       r.metadata.issue_order.push("5");
@@ -193,4 +193,70 @@ test("native picture bytes survive issue edits and corrupt PNG data blocks write
   corrupted[corrupted.length - 1] ^= 1;
   r.pictures[0].png_base64 = corrupted.toString("base64");
   assert.throws(() => restore(id, r), /preserved/);
+});
+
+const nativeCycles = () => [
+  { id: 20n, name: "Cycle 14", start: "2026-11-23", end: "2026-12-06" },
+  { id: 21n, name: "Cycle 15", start: "2026-12-07", end: "2026-12-20" },
+];
+test("version 6 cycle records load and survive every mutation unchanged", () => {
+  const r = nativeRecords(6);
+  r.metadata.cycles = nativeCycles();
+  r.metadata.next_id = "22";
+  const view = restore(id, r);
+  assert.deepEqual(view.cycles, [
+    { id: "20", name: "Cycle 14", start: "2026-11-23", end: "2026-12-06" },
+    { id: "21", name: "Cycle 15", start: "2026-12-07", end: "2026-12-20" },
+  ]);
+  // Free-text issue cycles stay as saved, even without a matching record.
+  assert.equal(view.issues[0].cycle, "Cycle 14 · Active");
+  const changed = applyMutation(
+    id,
+    r,
+    {
+      type: "saveIssue",
+      issue: { ...blankIssue("2"), title: "Planned", cycle: "Cycle 15" },
+    },
+    100,
+  );
+  assert.deepEqual(changed.metadata.cycles, nativeCycles());
+  assert.equal(changed.metadata.format_version, 6);
+  assert.equal(restore(id, changed).issues.at(-1)?.id, "22");
+  const renamed = applyMutation(
+    id,
+    r,
+    { type: "renameWorkspace", name: "Renamed" },
+    100,
+  );
+  assert.deepEqual(renamed.metadata.cycles, nativeCycles());
+});
+test("malformed cycle records keep the workspace read-only", () => {
+  const cases: ((c: ReturnType<typeof nativeCycles>) => void)[] = [
+    (c) => (c[1].name = "cycle 14"),
+    (c) => (c[1].name = " "),
+    (c) => (c[1].name = " Cycle 15"),
+    (c) => (c[1].end = "2026-12-01"),
+    (c) => (c[1].start = "2026-02-30"),
+    (c) => (c[1].start = "2026-1-05"),
+    (c) => (c[1].id = 5n),
+  ];
+  for (const mutate of cases) {
+    const r = nativeRecords(6),
+      list = nativeCycles();
+    mutate(list);
+    r.metadata.cycles = list;
+    r.metadata.next_id = "22";
+    assert.throws(() => restore(id, r), /preserved/);
+  }
+  const legacy = nativeRecords(5);
+  legacy.metadata.cycles = nativeCycles();
+  legacy.metadata.next_id = "22";
+  assert.throws(() => restore(id, legacy), /preserved/);
+});
+test("cycle state follows the local calendar date with inclusive ends", () => {
+  const cycle = { id: "1", name: "A", start: "2026-11-02", end: "2026-11-15" };
+  assert.equal(cycleState(cycle, new Date(2026, 10, 1, 23, 59)), "Upcoming");
+  assert.equal(cycleState(cycle, new Date(2026, 10, 2, 0, 0)), "Active");
+  assert.equal(cycleState(cycle, new Date(2026, 10, 15, 23, 59)), "Active");
+  assert.equal(cycleState(cycle, new Date(2026, 10, 16)), "Completed");
 });

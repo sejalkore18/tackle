@@ -337,7 +337,7 @@ fn disk_roundtrip_and_invalid_state_does_not_replace_saved_data() {
 #[test]
 fn schema_and_duplicate_identifiers_are_rejected() {
     let mut state = Workspace::demo();
-    state.version = 6;
+    state.version = 7;
     assert!(state.validate().is_err());
     state.version = 5;
     state.issues[0].id = state.projects[0].id;
@@ -1019,4 +1019,130 @@ fn project_counts_follow_status_changes_and_preserve_project_identity() {
     state.delete_project(project).unwrap();
     assert!(!state.issue_counts_by_project().contains_key(&project));
     state.validate().unwrap();
+}
+
+fn day(text: &str) -> chrono::NaiveDate {
+    chrono::NaiveDate::parse_from_str(text, "%Y-%m-%d").unwrap()
+}
+
+fn temporary_repository(name: &str) -> (std::path::PathBuf, Repository) {
+    let dir = std::env::temp_dir().join(format!("tackle-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let repo = Repository::new(dir.join("workspace.json"));
+    (dir, repo)
+}
+
+#[test]
+fn cycle_records_upgrade_to_version_six_and_roundtrip_byte_identically() {
+    let mut state = Workspace::demo();
+    let team = state.teamspaces[0].id;
+    let next = state.next_id;
+    let id = state
+        .add_cycle(team, " Cycle 14 ", day("2026-11-23"), day("2026-12-06"))
+        .unwrap();
+    assert_eq!((id, state.version), (next, 6));
+    assert_eq!(state.teamspaces[0].cycles[0].name, "Cycle 14");
+    let (dir, repo) = temporary_repository("cycles-v6");
+    repo.save(&state).unwrap();
+    let saved = std::fs::read(&repo.path).unwrap();
+    let text = String::from_utf8(saved.clone()).unwrap();
+    assert!(text.contains(r#""start": "2026-11-23""#), "{text}");
+    let loaded = repo.load().unwrap().unwrap();
+    assert_eq!(loaded, state);
+    repo.save(&loaded).unwrap();
+    assert_eq!(std::fs::read(&repo.path).unwrap(), saved);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn version_five_free_text_cycles_load_and_save_unchanged() {
+    let legacy = Workspace::demo();
+    assert_eq!(legacy.version, 5);
+    let (dir, repo) = temporary_repository("cycles-v5");
+    repo.save(&legacy).unwrap();
+    let saved = std::fs::read(&repo.path).unwrap();
+    assert!(!String::from_utf8_lossy(&saved).contains("\"cycles\""));
+    let mut loaded = repo.load().unwrap().unwrap();
+    // Issue cycle text with no matching cycle record stays exactly as saved.
+    assert!(loaded.issues.iter().all(|i| i.cycle == "Cycle 14 · Active"));
+    let mut edited = loaded.issues[0].clone();
+    edited.title = "Explore keyboard-first navigation patterns".into();
+    loaded.update_issue(edited).unwrap();
+    assert_eq!(loaded.version, 5);
+    repo.save(&loaded).unwrap();
+    let reloaded = repo.load().unwrap().unwrap();
+    assert_eq!(reloaded.version, 5);
+    assert_eq!(
+        reloaded.issues.iter().map(|i| &i.cycle).collect::<Vec<_>>(),
+        legacy.issues.iter().map(|i| &i.cycle).collect::<Vec<_>>()
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn invalid_cycle_records_fail_validation_without_changing_saved_data() {
+    let mut state = Workspace::demo();
+    let team = state.teamspaces[0].id;
+    state
+        .add_cycle(team, "Cycle 1", day("2026-11-02"), day("2026-11-15"))
+        .unwrap();
+    let before = state.clone();
+    for (name, start, end) in [
+        ("cycle 1", "2026-12-01", "2026-12-14"),
+        ("  ", "2026-12-01", "2026-12-14"),
+        ("Cycle 2", "2026-12-14", "2026-12-01"),
+    ] {
+        assert!(state.add_cycle(team, name, day(start), day(end)).is_err());
+        assert_eq!(state, before);
+    }
+    let (dir, repo) = temporary_repository("cycles-invalid");
+    repo.save(&state).unwrap();
+    let saved = std::fs::read(&repo.path).unwrap();
+    let value: serde_json::Value = serde_json::from_slice(&saved).unwrap();
+    let original = value["teamspaces"][0]["cycles"][0].clone();
+    let cases = [
+        ("name", serde_json::json!("")),
+        ("end", serde_json::json!("2026-11-01")),
+        ("start", serde_json::json!("2026-11-31")),
+    ];
+    for (field, bad) in cases {
+        let mut broken = value.clone();
+        broken["teamspaces"][0]["cycles"][0] = original.clone();
+        broken["teamspaces"][0]["cycles"][0][field] = bad;
+        let bytes = serde_json::to_vec(&broken).unwrap();
+        std::fs::write(&repo.path, &bytes).unwrap();
+        assert!(repo.load().is_err(), "{field}");
+        assert_eq!(std::fs::read(&repo.path).unwrap(), bytes);
+    }
+    let mut duplicate = value.clone();
+    let mut copy = original.clone();
+    copy["id"] = state.next_id.into();
+    duplicate["next_id"] = (state.next_id + 1).into();
+    copy["name"] = "CYCLE 1".into();
+    duplicate["teamspaces"][0]["cycles"]
+        .as_array_mut()
+        .unwrap()
+        .push(copy);
+    assert!(
+        serde_json::from_value::<Workspace>(duplicate)
+            .unwrap()
+            .validate()
+            .is_err()
+    );
+    let mut legacy = value.clone();
+    legacy["version"] = 5.into();
+    let error = serde_json::from_value::<Workspace>(legacy)
+        .unwrap()
+        .validate()
+        .unwrap_err();
+    assert!(error.contains("format 6"), "{error}");
+    let mut reused = value;
+    reused["teamspaces"][0]["cycles"][0]["id"] = team.into();
+    assert!(
+        serde_json::from_value::<Workspace>(reused)
+            .unwrap()
+            .validate()
+            .is_err()
+    );
+    std::fs::remove_dir_all(dir).unwrap();
 }

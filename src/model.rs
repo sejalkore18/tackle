@@ -1,8 +1,13 @@
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 
+mod cycles;
 mod filters;
+pub use cycles::{Cycle, CycleState};
 pub use filters::{DateFilter, DateWindow, IssueFilter, SubtaskFilter};
+
+/// The newest saved workspace format this build reads and writes.
+pub const LATEST_VERSION: u32 = 6;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Status {
@@ -59,6 +64,9 @@ impl Priority {
 pub struct Teamspace {
     pub id: u64,
     pub name: String,
+    /// Dated cycles, saved from workspace format 6.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cycles: Vec<Cycle>,
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Project {
@@ -211,7 +219,35 @@ impl Workspace {
         self.teamspaces.push(Teamspace {
             id,
             name: name.into(),
+            cycles: vec![],
         });
+        Ok(id)
+    }
+
+    /// Add a dated cycle to a teamspace, upgrading the saved format to version 6.
+    pub fn add_cycle(
+        &mut self,
+        teamspace_id: u64,
+        name: &str,
+        start: chrono::NaiveDate,
+        end: chrono::NaiveDate,
+    ) -> Result<u64, String> {
+        let index = self
+            .teamspaces
+            .iter()
+            .position(|team| team.id == teamspace_id)
+            .ok_or("Teamspace no longer exists.")?;
+        let mut cycles = self.teamspaces[index].cycles.clone();
+        cycles.push(Cycle {
+            id: self.next_id,
+            name: name.trim().into(),
+            start,
+            end,
+        });
+        cycles::validate(&cycles)?;
+        let id = self.id();
+        self.teamspaces[index].cycles = cycles;
+        self.version = self.version.max(6);
         Ok(id)
     }
     pub fn add_project(
@@ -560,7 +596,7 @@ impl Workspace {
     }
 
     pub fn validate(&self) -> Result<(), String> {
-        if !matches!(self.version, 1..=5) {
+        if !(1..=LATEST_VERSION).contains(&self.version) {
             return Err("This data file was created by an unsupported version of Tackle.".into());
         }
         let mut ids = HashSet::new();
@@ -568,12 +604,23 @@ impl Workspace {
             .teamspaces
             .iter()
             .map(|t| t.id)
+            .chain(
+                self.teamspaces
+                    .iter()
+                    .flat_map(|t| t.cycles.iter().map(|c| c.id)),
+            )
             .chain(self.projects.iter().map(|p| p.id))
             .chain(self.issues.iter().map(|i| i.id))
         {
             if id == 0 || id >= self.next_id || !ids.insert(id) {
                 return Err("Invalid or duplicate record identifier.".into());
             }
+        }
+        for team in &self.teamspaces {
+            if !team.cycles.is_empty() && self.version < 6 {
+                return Err("Cycles require workspace format 6.".into());
+            }
+            cycles::validate(&team.cycles)?;
         }
         let teamspaces: HashSet<_> = self.teamspaces.iter().map(|team| team.id).collect();
         let projects: HashMap<_, _> = self

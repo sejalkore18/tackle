@@ -5,6 +5,7 @@ import { AppError } from "../lib/errors";
 import {
   priorities,
   statuses,
+  type Cycle,
   type Issue,
   type Project,
   type Workspace,
@@ -63,6 +64,37 @@ function date(value: unknown): number | null {
   const result = Number(integer(value));
   if (result > 8210266876799) throw invalid(); // chrono's upper timestamp bound
   return result;
+}
+// Canonical calendar dates only, matching the native YYYY-MM-DD encoding.
+function calendarDate(value: unknown): string {
+  const text = string(value);
+  const parsed = new Date(`${text}T00:00:00Z`);
+  if (
+    !/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(text) ||
+    Number.isNaN(parsed.getTime()) ||
+    parsed.toISOString().slice(0, 10) !== text
+  )
+    throw invalid();
+  return text;
+}
+function cycles(
+  value: unknown,
+  version: number,
+  useId: (v: unknown) => string,
+) {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || version < 6) throw invalid();
+  const names = new Set<string>();
+  return value.map((c: Document): Cycle => {
+    const name = string(c.name),
+      start = calendarDate(c.start),
+      end = calendarDate(c.end),
+      key = name.toLowerCase();
+    if (!name.trim() || name.trim() !== name || end < start || names.has(key))
+      throw invalid();
+    names.add(key);
+    return { id: useId(c.id), name, start, end };
+  });
 }
 export function ordered(order: unknown, records: Document[]): Document[] {
   if (!Array.isArray(order)) throw invalid();
@@ -151,7 +183,7 @@ export function restore(
   )
     throw invalid();
   const version = Number(integer(m.format_version));
-  if (version < 1 || version > 5) throw invalid();
+  if (version < 1 || version > 6) throw invalid();
   const localId = integer(m.local_id);
   const ids = new Set<string>();
   const useId = (value: unknown) => {
@@ -161,6 +193,7 @@ export function restore(
     return n;
   };
   useId(localId);
+  const cycleList = cycles(m.cycles, version, useId);
   const projects: Project[] = ordered(m.project_order, records.projects).map(
     (p) => {
       const pid = useId(p.id);
@@ -284,6 +317,7 @@ export function restore(
     revision: m.revision ?? null,
     owner: users[0],
     members: users,
+    cycles: cycleList,
     projects,
     issues,
   };
@@ -292,7 +326,11 @@ export function nextId(records: Records): bigint {
   const m = records.metadata;
   const n =
     m.next_id === undefined
-      ? [...records.projects, ...records.issues].reduce(
+      ? [
+          ...records.projects,
+          ...records.issues,
+          ...(Array.isArray(m.cycles) ? m.cycles : []),
+        ].reduce(
           (v, r) => (integer(r.id) > v ? integer(r.id) : v),
           integer(m.local_id),
         ) + 1n
