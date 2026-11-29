@@ -835,23 +835,13 @@ fn save_button(ui: &mut egui::Ui, is_new: bool, enabled: bool) -> egui::Response
         Stroke::new(1.0_f32, Color32::from_white_alpha(51)),
         egui::StrokeKind::Inside,
     );
-    painter.text(
-        key.left_center() + Vec2::new(5.0, 0.0),
-        egui::Align2::LEFT_CENTER,
-        "⌘",
-        FontId::proportional(11.0),
+    let keys_width = design::paint_keys(painter, None, "⌘↵", 10.5, Color32::WHITE);
+    design::paint_keys(
+        painter,
+        Some(key.center() - Vec2::new(keys_width / 2.0, 0.0)),
+        "⌘↵",
+        10.5,
         Color32::WHITE,
-    );
-    let corner = key.right_center() - Vec2::new(5.0, 2.0);
-    let stroke = Stroke::new(1.0_f32, Color32::WHITE);
-    painter.line_segment([corner, corner + Vec2::new(0.0, 4.0)], stroke);
-    painter.line_segment(
-        [corner + Vec2::new(0.0, 4.0), corner + Vec2::new(-7.0, 4.0)],
-        stroke,
-    );
-    painter.line_segment(
-        [corner + Vec2::new(-7.0, 4.0), corner + Vec2::new(-5.0, 2.0)],
-        stroke,
     );
     keyboard::focus(ui, &response);
     response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, label));

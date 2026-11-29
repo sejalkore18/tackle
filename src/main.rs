@@ -2535,6 +2535,22 @@ impl Tackle {
                         ("Calendar", Icon::Calendar),
                         ("Settings", Icon::Settings),
                         ("Copy", Icon::Copy),
+                        ("Check", Icon::Check),
+                        ("Document", Icon::Document),
+                        ("Expand", Icon::Expand),
+                        ("Link", Icon::Link),
+                        ("Filter", Icon::Filter),
+                        ("Reload", Icon::Reload),
+                        ("Alert", Icon::Alert),
+                        ("Lock", Icon::Lock),
+                        ("Eye", Icon::Eye),
+                        ("Eye off", Icon::EyeOff),
+                        ("Command", Icon::Command),
+                        ("Option", Icon::Option),
+                        ("Shift", Icon::Shift),
+                        ("Return", Icon::Return),
+                        ("Key up", Icon::KeyUp),
+                        ("Key left", Icon::KeyLeft),
                     ];
                     egui::Grid::new("icon_review")
                         .spacing(Vec2::new(20.0, 24.0))
@@ -2548,7 +2564,7 @@ impl Tackle {
                                         }
                                     });
                                 });
-                                if index % 4 == 3 {
+                                if index % 6 == 5 {
                                     ui.end_row();
                                 }
                             }

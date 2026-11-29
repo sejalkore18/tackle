@@ -7,7 +7,6 @@ pub enum Icon {
     Image,
     Sidebar,
     Star,
-    #[cfg(feature = "snapshots")]
     ChevronUp,
     ChevronDown,
     Board,
@@ -31,6 +30,14 @@ pub enum Icon {
     Lock,
     Eye,
     EyeOff,
+    // Keyboard symbols, drawn as vectors so every keycap uses one stroke style.
+    Command,
+    Option,
+    Shift,
+    Return,
+    KeyUp,
+    KeyDown,
+    KeyLeft,
 }
 
 pub fn mix(a: Color32, b: Color32, weight: f32) -> Color32 {
@@ -43,254 +50,286 @@ pub fn mix(a: Color32, b: Color32, weight: f32) -> Color32 {
 }
 
 pub fn draw(p: &egui::Painter, rect: Rect, icon: Icon, color: Color32) {
+    use std::f32::consts::{FRAC_PI_2, PI, TAU};
+    // Icons use a 16-point grid centered on the rect, with round caps and joins.
     let c = rect.center();
     let s = rect.width().min(rect.height()) / 16.0;
+    let width = 1.35 * s;
+    let stroke = Stroke::new(width, color);
     let point = |x: f32, y: f32| c + Vec2::new(x * s, y * s);
-    let stroke = Stroke::new(1.3_f32 * s, color);
-    let line = |a: [f32; 2], b: [f32; 2]| {
-        let a = point(a[0], a[1]);
-        let b = point(b[0], b[1]);
-        p.line_segment([a, b], stroke);
-        p.circle_filled(a, stroke.width / 2.0, color);
-        p.circle_filled(b, stroke.width / 2.0, color);
+    let dots = |points: &[egui::Pos2]| {
+        for point in points {
+            p.circle_filled(*point, width / 2.0, color);
+        }
     };
-    let box_at = |x: f32, y: f32, w: f32, h: f32| {
+    let path = |points: &[[f32; 2]]| {
+        let points: Vec<_> = points.iter().map(|[x, y]| point(*x, *y)).collect();
+        dots(&points);
+        p.add(egui::Shape::line(points, stroke));
+    };
+    let closed = |points: &[[f32; 2]]| {
+        let points: Vec<_> = points.iter().map(|[x, y]| point(*x, *y)).collect();
+        dots(&points);
+        p.add(egui::Shape::closed_line(points, stroke));
+    };
+    let arc = |cx: f32, cy: f32, r: f32, from: f32, to: f32| -> Vec<[f32; 2]> {
+        let steps = ((to - from).abs() / TAU * 40.0).ceil().max(4.0) as usize;
+        (0..=steps)
+            .map(|n| {
+                let a = from + (to - from) * n as f32 / steps as f32;
+                [cx + a.cos() * r, cy + a.sin() * r]
+            })
+            .collect()
+    };
+    let circle = |x: f32, y: f32, r: f32| p.circle_stroke(point(x, y), r * s, stroke);
+    let rounded = |x: f32, y: f32, w: f32, h: f32, r: f32| {
         p.rect_stroke(
             Rect::from_min_size(point(x, y), Vec2::new(w * s, h * s)),
-            egui::CornerRadius::same((1.8_f32.min(w.min(h) * 0.2) * s).round() as u8),
+            egui::CornerRadius::same((r * s).round() as u8),
             stroke,
             egui::StrokeKind::Middle,
         );
     };
+    let arrow = |dx: f32, dy: f32| {
+        // A straight shaft with a chevron head, pointing along (dx, dy).
+        let (nx, ny) = (-dy, dx);
+        path(&[[-5.5 * dx, -5.5 * dy], [5.5 * dx, 5.5 * dy]]);
+        path(&[
+            [1.5 * dx + 4.0 * nx, 1.5 * dy + 4.0 * ny],
+            [5.5 * dx, 5.5 * dy],
+            [1.5 * dx - 4.0 * nx, 1.5 * dy - 4.0 * ny],
+        ]);
+    };
     let eye = || {
-        for flip in [-1.0, 1.0] {
-            let points = (0..=16)
-                .map(|n| {
-                    let x = -6.5 + 13.0 * n as f32 / 16.0;
-                    let y = flip * 4.2 * (1.0 - (x / 6.5).powi(2)).sqrt();
-                    point(x, y)
-                })
-                .collect();
-            p.add(egui::Shape::line(points, stroke));
-        }
-        p.circle_stroke(c, 1.9 * s, stroke);
+        let edge = (3.6_f32 / 7.6).asin();
+        let mut top = arc(0.0, 3.6, 7.6, PI + edge, TAU - edge);
+        let mut bottom = arc(0.0, -3.6, 7.6, edge, PI - edge);
+        top.append(&mut bottom);
+        closed(&top);
+        circle(0.0, 0.0, 2.0);
     };
     match icon {
-        Icon::Lock => {
-            box_at(-5.0, -1.0, 10.0, 7.0);
-            let points = (0..=12)
-                .map(|n| {
-                    let a = std::f32::consts::PI + n as f32 / 12.0 * std::f32::consts::PI;
-                    point(a.cos() * 3.2, -1.0 + a.sin() * 3.6 - 0.4)
-                })
-                .collect();
-            p.add(egui::Shape::line(points, stroke));
-            line([-3.2, -1.4], [-3.2, -1.0]);
-            line([3.2, -1.4], [3.2, -1.0]);
-            p.circle_filled(point(0.0, 2.5), 0.9 * s, color);
-        }
-        Icon::Eye => eye(),
-        Icon::EyeOff => {
-            eye();
-            line([-5.5, 5.5], [5.5, -5.5]);
-        }
-        Icon::Alert => {
-            p.circle_stroke(c, 6.0 * s, stroke);
-            line([0.0, -3.0], [0.0, 0.5]);
-            p.circle_filled(point(0.0, 3.2), 0.8 * s, color);
-        }
-        Icon::Reload => {
-            let points = (0..=24)
-                .map(|step| {
-                    let angle = std::f32::consts::FRAC_PI_4
-                        + step as f32 / 24.0 * std::f32::consts::PI * 1.5;
-                    point(angle.cos() * 5.5, angle.sin() * 5.5)
-                })
-                .collect();
-            p.add(egui::Shape::line(points, stroke));
-            line([3.9, -3.9], [-0.5, -3.9]);
-            line([3.9, -3.9], [3.9, -7.0]);
-        }
-        Icon::Filter => {
-            line([-6.0, -4.5], [6.0, -4.5]);
-            line([-4.0, 0.0], [4.0, 0.0]);
-            line([-1.5, 4.5], [1.5, 4.5]);
-        }
-        Icon::Sidebar => {
-            box_at(-6.0, -5.0, 12.0, 10.0);
-            line([-2.0, -5.0], [-2.0, 5.0]);
-        }
-        #[cfg(feature = "snapshots")]
-        Icon::ChevronUp => {
-            p.add(egui::Shape::line(
-                vec![point(-4.5, 2.25), point(0.0, -2.25), point(4.5, 2.25)],
-                stroke,
-            ));
-        }
-        Icon::ChevronDown => {
-            p.add(egui::Shape::line(
-                vec![point(-4.5, -2.25), point(0.0, 2.25), point(4.5, -2.25)],
-                stroke,
-            ));
-        }
-        Icon::Star => {
-            let points = (0..10)
-                .map(|n| {
-                    let a = n as f32 * std::f32::consts::TAU / 10.0 - std::f32::consts::FRAC_PI_2;
-                    let r = if n % 2 == 0 { 6.5 } else { 3.0 };
-                    point(a.cos() * r, a.sin() * r)
-                })
-                .collect();
-            p.add(egui::Shape::closed_line(points, stroke));
+        Icon::Search => {
+            circle(-1.0, -1.0, 4.6);
+            path(&[[2.4, 2.4], [6.0, 6.0]]);
         }
         Icon::Compose => {
-            // Separate the open document outline from the pencil silhouette.
-            p.add(egui::Shape::line(
-                vec![
-                    point(-1.5, -5.0),
-                    point(-5.5, -5.0),
-                    point(-5.5, 5.5),
-                    point(5.0, 5.5),
-                    point(5.0, 1.5),
-                ],
-                stroke,
-            ));
-            p.add(egui::Shape::closed_line(
-                vec![
-                    point(-1.5, 1.5),
-                    point(-1.0, -1.0),
-                    point(4.5, -6.5),
-                    point(6.5, -4.5),
-                    point(1.0, 1.0),
-                ],
-                stroke,
-            ));
-            line([3.0, -5.0], [5.0, -3.0]);
+            path(&[
+                [-0.5, -5.5],
+                [-4.0, -5.5],
+                [-5.5, -4.0],
+                [-5.5, 4.0],
+                [-4.0, 5.5],
+                [4.0, 5.5],
+                [5.5, 4.0],
+                [5.5, 0.5],
+            ]);
+            closed(&[
+                [-1.5, 2.0],
+                [-1.0, -0.5],
+                [4.5, -6.0],
+                [6.5, -4.0],
+                [1.0, 1.5],
+            ]);
         }
         Icon::Image => {
-            box_at(-6.0, -6.0, 12.0, 12.0);
-            p.circle_stroke(point(-2.5, -2.5), 1.0 * s, stroke);
-            line([-5.0, 4.0], [1.0, -2.0]);
-            line([1.0, -2.0], [6.0, 3.0]);
+            rounded(-6.0, -5.5, 12.0, 11.0, 2.0);
+            circle(-2.3, -2.0, 1.2);
+            path(&[[-6.0, 4.0], [-1.0, -0.5], [2.0, 2.2]]);
+            path(&[[0.6, 1.0], [2.8, -1.0], [6.0, 2.0]]);
         }
-        Icon::Search => {
-            p.circle_stroke(point(-1.5, -1.5), 4.2 * s, stroke);
-            line([2.0, 2.0], [6.0, 6.0]);
+        Icon::Sidebar => {
+            rounded(-6.5, -5.5, 13.0, 11.0, 2.0);
+            path(&[[-2.0, -5.5], [-2.0, 5.5]]);
         }
+        Icon::Star => {
+            let points: Vec<_> = (0..10)
+                .map(|n| {
+                    let a = n as f32 * TAU / 10.0 - FRAC_PI_2;
+                    let r = if n % 2 == 0 { 6.5 } else { 3.0 };
+                    [a.cos() * r, a.sin() * r + 0.5]
+                })
+                .collect();
+            closed(&points);
+        }
+        Icon::ChevronUp => path(&[[-4.5, 2.25], [0.0, -2.25], [4.5, 2.25]]),
+        Icon::ChevronDown => path(&[[-4.5, -2.25], [0.0, 2.25], [4.5, -2.25]]),
         Icon::Board => {
-            box_at(-5.0, -5.0, 4.0, 10.0);
-            box_at(1.0, -5.0, 4.0, 10.0);
+            rounded(-5.75, -5.5, 4.75, 11.0, 1.5);
+            rounded(1.0, -5.5, 4.75, 11.0, 1.5);
         }
         Icon::List => {
-            line([-6.0, -4.0], [6.0, -4.0]);
-            line([-6.0, 0.0], [6.0, 0.0]);
-            line([-6.0, 4.0], [2.0, 4.0]);
+            path(&[[-6.0, -4.0], [6.0, -4.0]]);
+            path(&[[-6.0, 0.0], [6.0, 0.0]]);
+            path(&[[-6.0, 4.0], [2.0, 4.0]]);
         }
         Icon::Projects => {
-            for x in [-5.5, 1.0] {
-                for y in [-5.5, 1.0] {
-                    box_at(x, y, 4.5, 4.5);
+            for x in [-5.75, 1.0] {
+                for y in [-5.75, 1.0] {
+                    rounded(x, y, 4.75, 4.75, 1.4);
                 }
             }
         }
         Icon::Plus => {
-            line([-4.5, 0.0], [4.5, 0.0]);
-            line([0.0, -4.5], [0.0, 4.5]);
+            path(&[[-5.0, 0.0], [5.0, 0.0]]);
+            path(&[[0.0, -5.0], [0.0, 5.0]]);
         }
-        Icon::Arrow => {
-            line([-5.0, 0.0], [5.0, 0.0]);
-            line([1.0, -4.0], [5.0, 0.0]);
-            line([5.0, 0.0], [1.0, 4.0]);
-        }
+        Icon::Arrow => arrow(1.0, 0.0),
+        Icon::KeyUp => arrow(0.0, -1.0),
+        Icon::KeyDown => arrow(0.0, 1.0),
+        Icon::KeyLeft => arrow(-1.0, 0.0),
         Icon::Person => {
-            p.circle_stroke(point(0.0, -3.0), 2.3 * s, stroke);
-            let points = (0..=20)
-                .map(|n| {
-                    let angle = std::f32::consts::PI + n as f32 * std::f32::consts::PI / 20.0;
-                    point(angle.cos() * 4.5, 5.0 + angle.sin() * 4.0)
-                })
-                .collect();
-            p.add(egui::Shape::line(points, stroke));
+            circle(0.0, -3.0, 2.6);
+            path(&arc(0.0, 6.5, 5.0, PI + 0.15, TAU - 0.15));
         }
         Icon::Close => {
-            line([-4.0, -4.0], [4.0, 4.0]);
-            line([-4.0, 4.0], [4.0, -4.0]);
+            path(&[[-4.5, -4.5], [4.5, 4.5]]);
+            path(&[[-4.5, 4.5], [4.5, -4.5]]);
         }
         Icon::Trash => {
-            line([-5.0, -3.5], [5.0, -3.5]);
-            p.add(egui::Shape::line(
-                vec![
-                    point(-2.0, -3.5),
-                    point(-2.0, -5.5),
-                    point(2.0, -5.5),
-                    point(2.0, -3.5),
-                ],
-                stroke,
-            ));
-            line([-4.0, -3.5], [-3.5, 6.0]);
-            line([-3.5, 6.0], [3.5, 6.0]);
-            line([3.5, 6.0], [4.0, -3.5]);
-            line([-1.5, -1.0], [-1.5, 3.5]);
-            line([1.5, -1.0], [1.5, 3.5]);
+            path(&[[-5.5, -3.5], [5.5, -3.5]]);
+            path(&[
+                [-2.0, -3.5],
+                [-2.0, -5.0],
+                [-1.2, -5.8],
+                [1.2, -5.8],
+                [2.0, -5.0],
+                [2.0, -3.5],
+            ]);
+            path(&[
+                [-4.2, -3.5],
+                [-3.7, 5.0],
+                [-2.9, 5.8],
+                [2.9, 5.8],
+                [3.7, 5.0],
+                [4.2, -3.5],
+            ]);
+            path(&[[-1.5, -0.8], [-1.5, 3.2]]);
+            path(&[[1.5, -0.8], [1.5, 3.2]]);
         }
-        Icon::Copy => {
-            box_at(-2.0, -2.0, 8.0, 8.0);
-            line([-5.0, 3.0], [-5.0, -5.0]);
-            line([-5.0, -5.0], [3.0, -5.0]);
-            line([3.0, -5.0], [3.0, -3.5]);
-        }
-        Icon::Check => {
-            line([-5.0, 0.0], [-1.5, 3.5]);
-            line([-1.5, 3.5], [5.0, -3.5]);
-        }
-        Icon::Document => {
-            p.add(egui::Shape::closed_line(
-                vec![
-                    point(-4.5, -6.0),
-                    point(1.5, -6.0),
-                    point(4.5, -3.0),
-                    point(4.5, 6.0),
-                    point(-4.5, 6.0),
-                ],
-                stroke,
-            ));
-            line([1.5, -6.0], [1.5, -3.0]);
-            line([1.5, -3.0], [4.5, -3.0]);
-            line([-2.0, 0.0], [2.0, 0.0]);
-            line([-2.0, 3.0], [2.0, 3.0]);
-        }
-        Icon::Expand => {
-            for x in [-1.0, 1.0] {
-                for y in [-1.0, 1.0] {
-                    line([x * 2.5, y * 5.5], [x * 5.5, y * 5.5]);
-                    line([x * 5.5, y * 5.5], [x * 5.5, y * 2.5]);
-                }
-            }
-        }
-        Icon::Link => {
-            box_at(-6.0, -2.5, 7.0, 5.0);
-            box_at(-1.0, -2.5, 7.0, 5.0);
-            line([-2.5, 0.0], [2.5, 0.0]);
+        Icon::Calendar => {
+            rounded(-6.0, -4.5, 12.0, 10.5, 2.0);
+            path(&[[-6.0, -1.0], [6.0, -1.0]]);
+            path(&[[-3.0, -6.5], [-3.0, -3.0]]);
+            path(&[[3.0, -6.5], [3.0, -3.0]]);
+            p.circle_filled(point(-2.5, 2.5), 1.0 * s, color);
         }
         Icon::Settings => {
             // A single closed gear contour avoids overlapping radial strokes at small sizes.
             let mut teeth = Vec::with_capacity(32);
             for tooth in 0..8 {
-                let angle = tooth as f32 * std::f32::consts::TAU / 8.0;
+                let angle = tooth as f32 * TAU / 8.0;
                 for (offset, radius) in [(-0.36, 4.8), (-0.20, 6.4), (0.20, 6.4), (0.36, 4.8)] {
                     let a = angle + offset;
                     teeth.push(point(a.cos() * radius, a.sin() * radius));
                 }
             }
             p.add(egui::Shape::closed_line(teeth, stroke));
-            p.circle_stroke(c, 2.0 * s, stroke);
+            circle(0.0, 0.0, 2.0);
         }
-        Icon::Calendar => {
-            box_at(-6.0, -4.0, 12.0, 10.0);
-            line([-6.0, -1.0], [6.0, -1.0]);
-            line([-3.0, -6.0], [-3.0, -2.0]);
-            line([3.0, -6.0], [3.0, -2.0]);
-            p.circle_filled(point(-2.0, 2.5), s, color);
+        Icon::Copy => {
+            // The back sheet stops short of the front one instead of crossing it.
+            rounded(-1.5, -1.5, 7.5, 7.5, 1.8);
+            let mut back = vec![[-3.0, 1.5]];
+            back.extend(arc(-4.2, 0.3, 1.2, FRAC_PI_2, PI));
+            back.extend(arc(-4.2, -4.2, 1.2, PI, PI + FRAC_PI_2));
+            back.extend(arc(0.3, -4.2, 1.2, PI + FRAC_PI_2, TAU));
+            back.push([1.5, -3.0]);
+            path(&back);
+        }
+        Icon::Check => path(&[[-5.0, 0.2], [-1.6, 3.6], [5.0, -3.4]]),
+        Icon::Document => {
+            closed(&[
+                [-4.5, -6.0],
+                [1.5, -6.0],
+                [4.5, -3.0],
+                [4.5, 6.0],
+                [-4.5, 6.0],
+            ]);
+            path(&[[1.5, -6.0], [1.5, -3.0], [4.5, -3.0]]);
+            path(&[[-2.0, 0.0], [2.0, 0.0]]);
+            path(&[[-2.0, 3.0], [2.0, 3.0]]);
+        }
+        Icon::Expand => {
+            for x in [-1.0, 1.0] {
+                for y in [-1.0, 1.0] {
+                    path(&[[x * 2.5, y * 5.5], [x * 5.5, y * 5.5], [x * 5.5, y * 2.5]]);
+                }
+            }
+        }
+        Icon::Link => {
+            // Two open chain halves joined by a short bar.
+            for (side, to) in [(-1.0_f32, -3.0 * FRAC_PI_2), (1.0, FRAC_PI_2)] {
+                let mut half = vec![[side * 1.5, -3.2]];
+                half.extend(arc(side * 3.8, 0.0, 3.2, -FRAC_PI_2, to));
+                half.push([side * 1.5, 3.2]);
+                path(&half);
+            }
+            path(&[[-3.0, 0.0], [3.0, 0.0]]);
+        }
+        Icon::Filter => {
+            path(&[[-6.0, -4.5], [6.0, -4.5]]);
+            path(&[[-4.0, 0.0], [4.0, 0.0]]);
+            path(&[[-1.5, 4.5], [1.5, 4.5]]);
+        }
+        Icon::Reload => {
+            // Rotate clockwise: an open circle that runs into a corner arrowhead.
+            let mut ring = arc(0.0, 0.0, 5.5, 0.0, TAU - std::f32::consts::FRAC_PI_4);
+            ring.push([5.5, -2.4]);
+            path(&ring);
+            path(&[[5.5, -5.8], [5.5, -2.4], [2.1, -2.4]]);
+        }
+        Icon::Alert => {
+            circle(0.0, 0.0, 6.0);
+            path(&[[0.0, -3.0], [0.0, 0.6]]);
+            p.circle_filled(point(0.0, 3.2), 0.85 * s, color);
+        }
+        Icon::Lock => {
+            rounded(-5.0, -1.0, 10.0, 7.5, 1.8);
+            let mut shackle = vec![[-3.2, -1.0]];
+            shackle.extend(arc(0.0, -3.4, 3.2, PI, TAU));
+            shackle.push([3.2, -1.0]);
+            path(&shackle);
+            p.circle_filled(point(0.0, 2.6), 0.95 * s, color);
+        }
+        Icon::Eye => eye(),
+        Icon::EyeOff => {
+            eye();
+            path(&[[-6.0, 6.0], [6.0, -6.0]]);
+        }
+        Icon::Command => {
+            path(&[[-2.2, -5.0], [-2.2, 5.0]]);
+            path(&[[2.2, -5.0], [2.2, 5.0]]);
+            path(&[[-5.0, -2.2], [5.0, -2.2]]);
+            path(&[[-5.0, 2.2], [5.0, 2.2]]);
+            // Each corner loop is three quarters of a circle, open toward the center.
+            for (sx, sy) in [(-1.0_f32, -1.0_f32), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
+                let inward = (-sy).atan2(-sx);
+                path(&arc(
+                    sx * 4.4,
+                    sy * 4.4,
+                    2.2,
+                    inward + FRAC_PI_2,
+                    inward + TAU - FRAC_PI_2,
+                ));
+            }
+        }
+        Icon::Option => {
+            path(&[[-6.0, -4.0], [-2.0, -4.0], [2.0, 4.0], [6.0, 4.0]]);
+            path(&[[2.0, -4.0], [6.0, -4.0]]);
+        }
+        Icon::Shift => closed(&[
+            [0.0, -6.0],
+            [6.0, 0.5],
+            [3.0, 0.5],
+            [3.0, 5.5],
+            [-3.0, 5.5],
+            [-3.0, 0.5],
+            [-6.0, 0.5],
+        ]),
+        Icon::Return => {
+            path(&[[5.5, -5.5], [5.5, 0.5], [4.0, 2.0], [-5.5, 2.0]]);
+            path(&[[-2.0, -1.5], [-5.5, 2.0], [-2.0, 5.5]]);
         }
     }
 }
@@ -491,62 +530,84 @@ pub fn color_dot(ui: &mut egui::Ui, color: Color32, size: f32) {
     );
 }
 
-// Reserve a full icon width instead of using the smaller fallback Command glyph.
-fn shortcut_label(text: &str) -> String {
-    if let Some(key) = text.strip_prefix('⌘') {
-        format!("  {key}")
-    } else {
-        text.into()
-    }
+fn key_symbol(ch: char) -> Option<Icon> {
+    Some(match ch {
+        '⌘' => Icon::Command,
+        '⌥' => Icon::Option,
+        '⇧' => Icon::Shift,
+        '↵' | '⏎' => Icon::Return,
+        '↑' => Icon::KeyUp,
+        '↓' => Icon::KeyDown,
+        '←' => Icon::KeyLeft,
+        '→' => Icon::Arrow,
+        _ => return None,
+    })
 }
 
-fn paint_command(ui: &egui::Ui, position: egui::Pos2, height: f32, color: Color32) {
-    let rect = Rect::from_center_size(position, Vec2::splat(height));
-    let loop_size = height / 3.0;
-    let stroke = Stroke::new(1.0_f32, color);
-    for corner in [
-        rect.left_top(),
-        rect.right_top(),
-        rect.left_bottom(),
-        rect.right_bottom(),
-    ] {
-        let center = corner.lerp(rect.center(), 1.0 / 3.0);
-        ui.painter().rect_stroke(
-            Rect::from_center_size(center, Vec2::splat(loop_size)),
-            loop_size / 2.0,
-            stroke,
-            egui::StrokeKind::Inside,
-        );
+/// Lays out a shortcut such as `⌘⇧N`, drawing modifier and arrow symbols as vectors
+/// and other characters as monospace text. Returns the width; paints only when
+/// `origin` is set (left-center anchor).
+pub fn paint_keys(
+    p: &egui::Painter,
+    origin: Option<egui::Pos2>,
+    text: &str,
+    size: f32,
+    color: Color32,
+) -> f32 {
+    let glyph = (size * 0.95).round();
+    let mut x = 0.0;
+    let mut run = String::new();
+    let flush = |run: &mut String, x: &mut f32| {
+        if run.is_empty() {
+            return;
+        }
+        let galley = p.layout_no_wrap(std::mem::take(run), FontId::monospace(size), color);
+        if let Some(origin) = origin {
+            p.galley(
+                origin + Vec2::new(*x, -galley.size().y / 2.0),
+                galley.clone(),
+                color,
+            );
+        }
+        *x += galley.size().x;
+    };
+    for (index, ch) in text.chars().enumerate() {
+        if let Some(symbol) = key_symbol(ch) {
+            flush(&mut run, &mut x);
+            if index > 0 {
+                x += 1.5;
+            }
+            if let Some(origin) = origin {
+                draw(
+                    p,
+                    Rect::from_min_size(origin + Vec2::new(x, -glyph / 2.0), Vec2::splat(glyph)),
+                    symbol,
+                    color,
+                );
+            }
+            x += glyph + 1.5;
+        } else {
+            run.push(ch);
+        }
     }
-    ui.painter().rect_stroke(
-        rect.shrink(loop_size - stroke.width / 2.0),
-        0,
-        stroke,
-        egui::StrokeKind::Middle,
-    );
+    flush(&mut run, &mut x);
+    x
 }
 
 pub fn mono_pill(ui: &mut egui::Ui, text: &str, color: Color32) {
     let colors = crate::theme::palette(ui.ctx());
-    let galley = ui
-        .painter()
-        .layout_no_wrap(shortcut_label(text), FontId::monospace(10.5), color);
+    let width = paint_keys(ui.painter(), None, text, 10.5, color);
+    let height = ui.fonts_mut(|fonts| fonts.row_height(&FontId::monospace(10.5)));
     let (rect, _) =
-        ui.allocate_exact_size(galley.size() + Vec2::new(12.0, 7.0), egui::Sense::hover());
+        ui.allocate_exact_size(Vec2::new(width + 12.0, height + 7.0), egui::Sense::hover());
     keycap(ui.painter(), rect, colors);
-    ui.painter().galley(
-        rect.center() - galley.size() / 2.0 - Vec2::new(0.0, 0.5),
-        galley,
+    paint_keys(
+        ui.painter(),
+        Some(rect.left_center() + Vec2::new(6.0, -0.5)),
+        text,
+        10.5,
         color,
     );
-    if text.starts_with('⌘') {
-        paint_command(
-            ui,
-            rect.left_center() + Vec2::new(10.0, 0.0),
-            10.5 * 0.73,
-            color,
-        );
-    }
 }
 pub fn pill(ui: &mut egui::Ui, text: &str, color: Color32, background: Color32) {
     chip(
@@ -765,26 +826,18 @@ pub fn action_button(
         );
     }
     if !shortcut.is_empty() {
-        let font = FontId::monospace(10.5);
-        let galley = ui
-            .painter()
-            .layout_no_wrap(shortcut_label(shortcut), font, colors.muted);
+        let width = paint_keys(ui.painter(), None, shortcut, 10.5, colors.muted);
+        let height = ui.fonts_mut(|fonts| fonts.row_height(&FontId::monospace(10.5)));
         let key = Rect::from_center_size(
-            r.right_center() - Vec2::new(9.0 + (galley.size().x + 12.0) / 2.0, 0.0),
-            galley.size() + Vec2::new(12.0, 6.0),
+            r.right_center() - Vec2::new(9.0 + (width + 12.0) / 2.0, 0.0),
+            Vec2::new(width + 12.0, height + 6.0),
         );
         keycap(ui.painter(), key, colors);
-        if shortcut.starts_with('⌘') {
-            paint_command(
-                ui,
-                key.left_center() + Vec2::new(10.0, 0.0),
-                10.5 * 0.73,
-                colors.muted,
-            );
-        }
-        ui.painter().galley(
-            key.center() - galley.size() / 2.0 - Vec2::new(0.0, 0.5),
-            galley,
+        paint_keys(
+            ui.painter(),
+            Some(key.left_center() + Vec2::new(6.0, -0.5)),
+            shortcut,
+            10.5,
             colors.muted,
         );
     }
