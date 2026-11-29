@@ -112,6 +112,12 @@ export function optimisticWorkspace(
         ...workspace,
         issues: workspace.issues.filter((i) => i.id !== operation.id),
       };
+    case "deleteProject":
+      return {
+        ...workspace,
+        projects: workspace.projects.filter((p) => p.id !== operation.id),
+        issues: workspace.issues.filter((i) => i.projectId !== operation.id),
+      };
     case "renameWorkspace":
       return { ...workspace, name: operation.name };
     case "addMember":
