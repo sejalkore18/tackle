@@ -149,7 +149,7 @@ licenses are retained in `public/fonts/`.
 ## Current platform differences
 
 The web app provides account/workspace creation and switching, project creation
-and editing, board/list/Today views, search and basic filters, issue creation,
+and editing, board/list/Today views, search and filters, issue creation,
 editing, deletion, status/order changes, subtasks, Markdown preview, themes, and
 collaborator invitations. Existing native pictures can be viewed/downloaded at
 full resolution and survive edits. **Settings → Download backup** saves the
@@ -167,8 +167,13 @@ clears that workspace's drafts, queued changes, and cached state; an interrupted
 deletion finishes the next time the owner opens the app. The owner can **Remove** a
 collaborator in Settings → Workspace access: their membership is revoked, so
 their next request or refresh loses access; issues assigned to them are kept.
+**Filters** adds native's created/completed date windows (local timezone,
+Monday-based weeks, inclusive custom ranges, and Unknown date for legacy issues),
+estimate range, subtask, picture, and starred rules. Each board column and list
+group has its own filter for the current view. Filters are view-only and last for
+the tab session; unlike native, Done starts at All time and filters do not sync.
 
-Native controls, device-local storage and automatic backups, project copying, advanced date/column filters, and new picture
+Native controls, device-local storage and automatic backups, project copying, and new picture
 uploads are not exposed by this initial web implementation. Use native Tackle for
 those flows. The browser does not expose a partial deletion flow that bypasses
 native workspace/project deletion safety rules.

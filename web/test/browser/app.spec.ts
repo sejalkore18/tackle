@@ -136,6 +136,107 @@ test("native-style views and themes fit desktop and mobile widths", async ({
   await page.reload();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
 });
+test.describe("issue filters", () => {
+  // Fixture issues were created at 2026-11-07 02:50 in this timezone.
+  test.use({ timezoneId: "Asia/Kolkata" });
+  // test-user-views has a private copy of the fixture that no test edits.
+  test("date windows, custom ranges, and column filters stay view-only", async ({
+    page,
+  }) => {
+    await page.clock.setFixedTime(new Date("2026-11-13T12:00:00+05:30"));
+    await signIn(page, "test-user-views");
+    const count = page.locator(".view-controls .issue-count");
+    const titles = () =>
+      page.locator(".issue-card .card-title").allTextContents();
+    const original = await titles(),
+      total = `${original.length} issues`;
+    await expect(count).toHaveText(total);
+    const openAdvanced = async () => {
+      const toggle = page.getByRole("button", { name: "Show filters" });
+      if (
+        (await toggle.isVisible()) &&
+        (await toggle.getAttribute("aria-expanded")) === "false"
+      )
+        await toggle.click();
+      await page.getByRole("button", { name: "Advanced filters" }).click();
+      return page.getByRole("dialog");
+    };
+    const created = async (window: string, from = "", through = "") => {
+      const dialog = await openAdvanced();
+      await dialog
+        .getByRole("combobox", { name: "Created", exact: true })
+        .selectOption(window);
+      if (window === "Custom") {
+        await dialog.getByLabel("Created from").fill(from);
+        await dialog.getByLabel("Created through").fill(through);
+      }
+      await dialog.getByRole("button", { name: "Apply" }).click();
+      await expect(dialog).toHaveCount(0);
+    };
+
+    // The seventh local calendar date (Nov 7) is still inside Last 7 days.
+    await created("Last7Days");
+    await expect(count).toHaveText("10 issues");
+    await created("Unknown");
+    await expect(count).toHaveText("0 issues");
+    await created("Custom", "2026-11-07", "2026-11-07");
+    await expect(count).toHaveText("10 issues");
+    await created("Custom", "2026-11-08", "2026-11-13");
+    await expect(count).toHaveText("0 issues");
+    let dialog = await openAdvanced();
+    await dialog.getByLabel("Created from").fill("2026-11-14");
+    await dialog.getByRole("button", { name: "Apply" }).click();
+    await expect(dialog.getByRole("alert")).toContainText("on or before");
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await expect(count).toHaveText("0 issues");
+    dialog = await openAdvanced();
+    await dialog.getByRole("button", { name: "Clear" }).click();
+    await dialog.getByRole("button", { name: "Apply" }).click();
+    await expect(count).toHaveText(total);
+
+    // A column filter narrows only its own column and count.
+    const column = (name: string) =>
+      page.locator(".board-column").filter({
+        has: page.getByRole("heading", { name, exact: true }),
+      });
+    const counts = async () =>
+      Promise.all(
+        ["Backlog", "In progress", "In review", "Done"].map((name) =>
+          column(name).locator(".count").textContent(),
+        ),
+      );
+    const before = await counts(),
+      withSubtasks = await column("Backlog")
+        .locator(".issue-card")
+        .filter({ has: page.locator(".subtask-progress") })
+        .count(),
+      kept = Number(before[0]) - withSubtasks;
+    expect(withSubtasks).toBeGreaterThan(0);
+    await column("Backlog")
+      .getByRole("button", { name: /^Backlog filters/ })
+      .click();
+    dialog = page.getByRole("dialog");
+    await expect(dialog.getByRole("heading")).toHaveText("Backlog filters");
+    await page.screenshot({
+      path: `test-results/${test.info().project.name}-column-filter.png`,
+    });
+    await dialog
+      .getByRole("combobox", { name: "Subtasks", exact: true })
+      .selectOption("None");
+    await dialog.getByRole("button", { name: "Apply" }).click();
+    await expect(column("Backlog").locator(".count")).toHaveText(String(kept));
+    await expect(
+      column("Backlog").getByRole("button", { name: /^Backlog filters/ }),
+    ).toHaveAccessibleName(`Backlog filters: 1 filter, ${withSubtasks} hidden`);
+    expect((await counts()).slice(1)).toEqual(before.slice(1));
+    await expect(count).toHaveText(`${original.length - withSubtasks} issues`);
+
+    await page.getByRole("button", { name: "Clear filters" }).click();
+    await expect(count).toHaveText(total);
+    expect(await counts()).toEqual(before);
+    expect(await titles()).toEqual(original);
+  });
+});
 test("desktop issue toolbar fits as the viewport and sidebar change", async ({
   page,
 }, info) => {

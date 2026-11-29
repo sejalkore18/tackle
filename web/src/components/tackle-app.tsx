@@ -44,6 +44,14 @@ import { AuthForm } from "./auth-form";
 import { Icon, IdTag } from "./icons";
 import { IssueEditor, toInput } from "./issue-editor";
 import { Avatar, IssueViews } from "./issue-views";
+import { FilterDialog } from "./issue-filters";
+import {
+  activeCount,
+  emptyColumnFilters,
+  emptyFilter,
+  matchesFilter,
+  type ColumnFilters,
+} from "../lib/filters";
 import { ProjectEditor, WorkspaceEditor } from "./project-editor";
 import { downloadBackup } from "../lib/backup";
 import {
@@ -84,7 +92,13 @@ export function TackleApp() {
   const [query, setQuery] = useState(""),
     [label, setLabel] = useState(""),
     [priority, setPriority] = useState(""),
-    [assignee, setAssignee] = useState("");
+    [assignee, setAssignee] = useState(""),
+    [advanced, setAdvanced] = useState(emptyFilter),
+    [advancedOpen, setAdvancedOpen] = useState(false),
+    // Column filters are view-only and scoped to a workspace page.
+    [columnFilters, setColumnFilters] = useState<Record<string, ColumnFilters>>(
+      {},
+    );
   const [drawerOpen, setDrawerOpen] = useState(false),
     [sidebarCollapsed, setSidebarCollapsed] = useState(false),
     [editor, setEditor] = useState<IssueInput | null>(null);
@@ -520,7 +534,9 @@ export function TackleApp() {
   );
   useEffect(() => {
     const handle = (e: KeyboardEvent) => {
-      if (!username || isEditing) return;
+      // Filter panels are modal too; their keys belong to the panel.
+      if (!username || isEditing || document.querySelector("dialog[open]"))
+        return;
       const target = e.target as HTMLElement,
         typing =
           target.matches("input, textarea, select") || target.isContentEditable;
@@ -881,6 +897,13 @@ export function TackleApp() {
   const currentProject = workspace?.projects.find((p) => p.id === page);
   const allIssues = workspace?.issues ?? [],
     projects = workspace?.projects ?? [];
+  const now = new Date(),
+    filterScope = `${workspace?.id}:${page}`,
+    pageColumnFilters = columnFilters[filterScope] ?? emptyColumnFilters(),
+    columnRules = Object.values(pageColumnFilters).reduce(
+      (n, f) => n + activeCount(f),
+      0,
+    );
   const shown = allIssues.filter(
     (i) =>
       (page === "today"
@@ -895,8 +918,12 @@ export function TackleApp() {
       (!label || i.label === label) &&
       (!priority || i.priority === priority) &&
       (!assignee ||
-        (assignee === "__none" ? !i.assignee : i.assignee === assignee)),
+        (assignee === "__none" ? !i.assignee : i.assignee === assignee)) &&
+      matchesFilter(advanced, i, now),
   );
+  const visibleCount = shown.filter((i) =>
+    matchesFilter(pageColumnFilters[i.status], i, now),
+  ).length;
   const move = (id: string, status: Status, before: string | null) => {
     void commit({ type: "moveIssue", id, status, before }).catch(() => {});
   };
@@ -1284,7 +1311,7 @@ export function TackleApp() {
                   </button>
                 </div>
                 <span className="issue-count">
-                  {shown.length} {shown.length === 1 ? "issue" : "issues"}
+                  {visibleCount} {visibleCount === 1 ? "issue" : "issues"}
                 </span>
                 <button
                   className="icon-button mobile-only filter-toggle"
@@ -1354,6 +1381,18 @@ export function TackleApp() {
                     </option>
                   ))}
                 </select>
+                <button
+                  type="button"
+                  className={`advanced-filter${activeCount(advanced) ? " active" : ""}`}
+                  aria-label="Advanced filters"
+                  title="Advanced filters"
+                  onClick={() => setAdvancedOpen(true)}
+                >
+                  <Icon name="filter" size={12} />
+                  {activeCount(advanced) > 0 && (
+                    <span className="mono">{activeCount(advanced)}</span>
+                  )}
+                </button>
                 <label className="search-field">
                   <Icon name="search" />
                   <input
@@ -1375,10 +1414,25 @@ export function TackleApp() {
                 </label>
               </div>
             </div>
-            {(label || priority || query || assignee) && (
+            {advancedOpen && (
+              <FilterDialog
+                filter={advanced}
+                onApply={(next) => {
+                  setAdvanced(next);
+                  setAdvancedOpen(false);
+                }}
+                onClose={() => setAdvancedOpen(false)}
+              />
+            )}
+            {(label ||
+              priority ||
+              query ||
+              assignee ||
+              activeCount(advanced) > 0 ||
+              columnRules > 0) && (
               <div className="filter-summary">
                 <Icon name="filter" size={12} />
-                <span>{shown.length} matching issues</span>
+                <span>{visibleCount} matching issues</span>
                 <button
                   className="text-button"
                   onClick={() => {
@@ -1386,6 +1440,11 @@ export function TackleApp() {
                     setPriority("");
                     setQuery("");
                     setAssignee("");
+                    setAdvanced(emptyFilter());
+                    setColumnFilters((all) => {
+                      const { [filterScope]: _, ...rest } = all;
+                      return rest;
+                    });
                   }}
                 >
                   Clear filters
@@ -1403,6 +1462,17 @@ export function TackleApp() {
               }}
               onAdd={addIssue}
               onMove={move}
+              columnFilters={pageColumnFilters}
+              onColumnFilter={(status, filter) =>
+                setColumnFilters((all) => ({
+                  ...all,
+                  [filterScope]: {
+                    ...(all[filterScope] ?? emptyColumnFilters()),
+                    [status]: filter,
+                  },
+                }))
+              }
+              now={now}
             />
           </>
         )}
