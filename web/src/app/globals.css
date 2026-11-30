@@ -1281,38 +1281,219 @@ kbd {
     inset 0 1px 0 rgb(255 255 255 / 0.28),
     0 2px 0 -1px color-mix(in srgb, var(--primary) 35%, var(--bg));
 }
+/* Phones use the shared mobile scale: 18/15/16/14/13 text, 44-pixel controls. */
 @media (max-width: 900px) and (pointer: coarse) {
   .dialog.dialog-anchored {
     border-bottom-width: 1px;
+    border-radius: 16px;
+    background: var(--modal);
   }
-  .filter-fields {
-    padding-inline-end: 0;
-    scrollbar-width: thin;
+  /* Flatten the header so the active count sits beside the title. */
+  .dialog-anchored .dialog-header {
+    display: grid;
+    grid-template-columns: 36px auto auto minmax(0, 1fr) 44px;
+    grid-template-rows: auto auto;
+    align-items: center;
+    column-gap: 8px;
+    row-gap: 2px;
+    min-height: 0;
+    padding: 12px 6px 12px 16px;
+    background: var(--modal);
   }
-  .dialog-anchored .dialog-header .icon-button,
-  .dialog-anchored .filter-picker,
-  .dialog-anchored .filter-actions > button,
-  .filter-picker-menu [role="option"] {
-    min-height: 44px;
+  .dialog-anchored
+    :is(.dialog-heading, .dialog-heading > div, .dialog-header-actions) {
+    display: contents;
+  }
+  .dialog-anchored .filter-mark {
+    grid-column: 1;
+    grid-row: 1 / span 2;
+    width: 36px;
+    height: 36px;
+    margin-right: 4px;
+    border-radius: 10px;
+  }
+  .dialog-anchored .filter-mark :is(svg, .status-icon) {
+    width: 18px;
+    height: 18px;
+  }
+  .dialog-anchored .dialog-header h2 {
+    grid-column: 2;
+    grid-row: 1;
+    font-size: 18px;
+    line-height: 24px;
+    font-weight: 600;
+  }
+  .dialog-anchored .filter-active {
+    grid-column: 3;
+    grid-row: 1;
+    padding: 2px 8px;
+    border: 0;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--card), var(--accent) 14%);
+    font-family: var(--font-ui);
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 16px;
+    white-space: nowrap;
+  }
+  .dialog-anchored .dialog-header p {
+    grid-column: 2 / 5;
+    grid-row: 2;
+    min-width: 0;
+    margin: 0;
+    font-size: 14px;
+    line-height: 18px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .dialog-anchored .dialog-header .icon-button {
+    grid-column: 5;
+    grid-row: 1 / span 2;
+    width: 44px;
     min-width: 44px;
+    height: 44px;
+    min-height: 44px;
+    border-radius: 10px;
+  }
+  .dialog-anchored .dialog-header .icon-button svg {
+    width: 18px;
+    height: 18px;
+  }
+  .dialog-anchored .filter-body {
+    padding: 0;
+  }
+  .filter-fields {
+    padding: 20px 16px;
+    scrollbar-width: thin;
+  }
+  .filter-section + .filter-section {
+    margin-top: 24px;
+    padding-top: 24px;
+    border-top: 1px solid var(--border);
+  }
+  .filter-section-heading {
+    align-items: baseline;
+    min-height: 0;
+    margin-bottom: 16px;
+  }
+  .filter-section-heading h3 {
+    color: var(--text);
+    font-size: 15px;
+    line-height: 20px;
+  }
+  .filter-hint {
+    color: var(--muted);
+    font-size: 13px;
+    line-height: 16px;
+  }
+  .filter-field,
+  .filter-workflow-field {
+    gap: 6px;
+  }
+  .filter-workflow-field + .filter-workflow-field {
+    margin-top: 16px;
+  }
+  .filter-caption {
+    font-size: 14px;
+    line-height: 18px;
+  }
+  .filter-choices {
+    gap: 8px;
   }
   .dialog-anchored .filter-choice {
-    min-height: 32px;
-    font-size: 11px;
+    height: 44px;
+    min-height: 44px;
+    padding: 0 14px;
+    gap: 8px;
+    border-radius: 10px;
+    background: var(--card);
+    font-size: 15px;
+    line-height: 20px;
+  }
+  .dialog-anchored .filter-choice svg {
+    width: 16px;
+    height: 16px;
+  }
+  .filter-pair {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
   }
   .dialog-anchored .filter-picker {
-    font-size: 12px;
+    min-height: 44px;
+    padding: 0 12px;
+    border-radius: 10px;
+    font-size: 16px;
+    line-height: 22px;
+  }
+  .dialog-anchored .filter-picker svg {
+    width: 16px;
+    height: 16px;
+  }
+  .dialog-anchored .filter-picker[aria-expanded="true"]:not(:disabled) {
+    background: var(--hover);
+    border-color: var(--hover-border);
+  }
+  .filter-range {
+    gap: 8px;
+    font-size: 14px;
   }
   .dialog.dialog-anchored input:not([type="checkbox"]) {
     min-height: 44px;
+    padding: 0 12px;
+    border-radius: 10px;
     font-size: 16px;
+  }
+  .filter-footer {
+    padding: 12px 16px max(18px, env(safe-area-inset-bottom));
+    background: var(--modal);
+  }
+  .filter-actions {
+    gap: 8px;
+  }
+  .dialog-anchored .filter-actions > button {
+    height: 44px;
+    min-height: 44px;
+    border-radius: 10px;
+    font-size: 15px;
+    font-weight: 600;
+  }
+  .filter-clear {
+    padding: 0 8px;
+    color: var(--muted);
+  }
+  .filter-cancel,
+  .filter-apply {
+    min-width: 108px;
+    padding: 0 16px;
+  }
+  .filter-cancel {
+    border: 1px solid var(--border);
+    background: var(--card);
+  }
+  .filter-picker-menu {
+    padding: 4px;
+    border-radius: 12px;
+    background: var(--modal);
   }
   .filter-picker-menu [role="option"] {
     display: flex;
     align-items: center;
-    font-size: 12px;
+    min-height: 44px;
+    padding: 0 36px 0 12px;
+    border-radius: 8px;
+    font-size: 16px;
+    line-height: 22px;
+  }
+  .filter-picker-menu [role="option"] + [role="option"] {
+    margin-top: 2px;
+  }
+  /* Tick the chosen option, as the native picker does. */
+  .filter-picker-menu [aria-selected="true"] {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23a796ff' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 8.2 6.4 11.6 13 4.6'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 12px center;
+    background-size: 16px;
   }
 }
 .filter-summary {
