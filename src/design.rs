@@ -7,6 +7,7 @@ pub enum Icon {
     Image,
     Sidebar,
     Star,
+    #[cfg(feature = "snapshots")]
     ChevronUp,
     ChevronDown,
     Board,
@@ -152,6 +153,7 @@ pub fn draw(p: &egui::Painter, rect: Rect, icon: Icon, color: Color32) {
                 .collect();
             closed(&points);
         }
+        #[cfg(feature = "snapshots")]
         Icon::ChevronUp => path(&[[-4.5, 2.25], [0.0, -2.25], [4.5, 2.25]]),
         Icon::ChevronDown => path(&[[-4.5, -2.25], [0.0, 2.25], [4.5, -2.25]]),
         Icon::Board => {

@@ -12,9 +12,9 @@ omit that adjustment. Display scale and zoom affect the final rasterization.
 ## 1. Design direction
 
 Tackle is a focused desktop workspace for organizing issues. Its aesthetic,
-“ultraviolet ink”, is a dense, quiet interface with Dark and Light appearance
-options. Dark uses violet-tinted blacks and lilac-grey neutrals; Light keeps that
-character with lifted blacks and brighter metadata. Both use fine borders, raised
+“ultraviolet ink”, is a dense, quiet interface with Dark and Bluelight appearance
+options. Dark uses violet-tinted blacks and lilac-grey neutrals. Bluelight uses
+blue-slate surfaces and brighter metadata. Both use fine borders, raised
 surfaces lit along their top edge, IBM Plex typography, and one ultraviolet action
 color. Native macOS window behavior and the offline-first workflow are unchanged.
 
@@ -95,7 +95,7 @@ do not use an old screenshot as justification for silently redesigning the UI.
 
 ### Theme selection
 
-Settings → Appearance provides Dark and Light buttons in one row.
+Settings → Appearance provides Dark and Bluelight buttons in one row.
 Reserve 156 points for the 148-point picker and its gap so both choices fit
 beside the caption at the minimum window size. A selected button has a violet
 outline; all options support Tab and Return/Space with the shared focus
@@ -105,7 +105,7 @@ default. The choice survives restarts, workspace/account switching, and logout;
 it is not synced or stored in workspace records. Invalid/unsupported appearance
 files remain preserved and block preference writes until resolved. Previously
 saved retired theme names load as Dark without rewriting the file; selecting
-Light saves through the normal preference commit path. The renamed palette keeps
+Bluelight saves through the normal preference commit path. The palette keeps
 its `sejal` preference identifier and widget IDs, preserving existing selections
 and distinguishing it from the retired pale theme's `light` identifier.
 
@@ -138,23 +138,22 @@ a substitute for primary labels or actionable error text. This palette documents
 existing values; it is not a claim that every combination has a verified contrast
 rating. Check contrast and legibility when adding new pairings.
 
-### Light palette
+### Bluelight palette
 
-Light stays close to Dark's violet-black palette while lifting the darkest surfaces
-and increasing secondary/tertiary text contrast. Use `bg #141219`,
-`sidebar #110F16`, `card #1F1C28`, `border #342F43`, `text #EEEBF6`,
-`muted #C4BFD8`, `subtle #A8A2C0`, and `accent #B5A7FF`.
-Board wells use `#18161F`, modals `#1C1A25`, recessed controls `#121017`, and
-progress tracks `#100E16`. Hover and active fills are `#272333` and `#2F2A3E`;
-card hover uses `#24212F`. Text selection retains Dark's `#3A2F66` fill. Primary
-actions use white text on `#6447E0`, with `#6D50E8` hover and `#5A3ED0` pressed
-fills. Filled accent checkboxes and the Done status check use `#141219` ink.
+Bluelight uses the blue-slate palette from [DESIGN-LIGHT.md](DESIGN-LIGHT.md).
+Use `bg #11131A`, `sidebar #0F1117`, `card #1B1F2B`, `border #2E3443`,
+`text #F1F5F9`, `muted #BAC6D8`, `subtle #9EADC4`, and `accent #98A1FF`.
+Board wells use `#151822`, modals `#181B25`, recessed controls `#101219`, and
+progress tracks `#0F1118`. Hover and active fills are `#232837` and `#2B2F43`.
+Card hover uses `#202534`. Native text selection uses `#3B3658`. Primary actions
+use white text on `#635FD8`, with `#6C67E0` on hover and `#5753C7` when pressed.
+Filled accent checkboxes and the Done status check use `#11131A` ink on native.
 
-Reuse Dark's typography, motion, geometry, shadows, errors, and categorical hues;
-category index 0 uses Light's accent. Saved project color indexes remain stable.
+Bluelight applies its own status, priority, and project hues in the existing
+components. Saved project color indexes remain stable.
 The shared contrast tests require at least 4.5:1 for text, semantic chips, and
 primary-action states, and at least 3:1 for filled checkbox checkmarks. Verify
-that Light's canvas, sidebar, wells, and cards remain lighter than Dark.
+that Bluelight's canvas, sidebar, wells, and cards remain lighter than Dark.
 
 ### Shared categorical/project palette
 
@@ -676,7 +675,7 @@ action and retain enough context to distinguish “no data” from “no filter 
 | Roadmap project card | (0, 2), 6, 32/255 |
 | Board issue card, resting → hovered | Y offset 4 → 14; blur 12 → 28; alpha 140 → 190/255 |
 
-Dark and Light share these shadows with zero spread. Avoid adding a
+Dark and Bluelight share these shadows with zero spread. Avoid adding a
 large shadow to every recessed panel. Small semantic dots and drop targets use localized glows; they should not
 turn into neon panel outlines.
 

@@ -80,6 +80,10 @@ test("native-style views and themes fit desktop and mobile widths", async ({
   await expect(
     page.getByRole("heading", { name: "Projects", exact: true, level: 1 }),
   ).toBeVisible();
+  const platformMark = page
+    .getByRole("button", { name: /^Platform PLT/ })
+    .locator(".project-card-mark");
+  await expect(platformMark).toHaveCSS("color", "rgb(167, 150, 255)");
   await page.screenshot({
     path: `test-results/${info.project.name}-projects.png`,
   });
@@ -87,17 +91,35 @@ test("native-style views and themes fit desktop and mobile widths", async ({
   await page.screenshot({
     path: `test-results/${info.project.name}-settings-dark.png`,
   });
-  await page.getByRole("button", { name: "Light", exact: true }).click();
+  await page.getByRole("button", { name: "Bluelight", exact: true }).click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+  await expect(page.locator("body")).toHaveCSS(
+    "background-color",
+    "rgb(17, 19, 26)",
+  );
+  await expect(page.locator(".app-header")).toHaveCSS(
+    "background-color",
+    "rgb(15, 17, 23)",
+  );
   await page.screenshot({
     path: `test-results/${info.project.name}-settings-light.png`,
   });
   await navigate(page, "Projects");
+  await expect(platformMark).toHaveCSS("color", "rgb(129, 140, 248)");
   await page.screenshot({
     path: `test-results/${info.project.name}-projects-light.png`,
   });
   await page.getByRole("button", { name: /^Platform PLT/ }).click();
   await page.getByRole("button", { name: "Board", exact: true }).click();
+  await expect(page.locator(".group-heading .status-InProgress")).toHaveCSS(
+    "color",
+    "rgb(251, 191, 36)",
+  );
+  await expect(
+    page
+      .getByRole("button", { name: /Explore keyboard-first/ })
+      .locator(".label-chip"),
+  ).toHaveCSS("color", "rgb(251, 113, 133)");
   await page.screenshot({
     path: `test-results/${info.project.name}-board-light.png`,
   });
@@ -167,6 +189,11 @@ test("native-style views and themes fit desktop and mobile widths", async ({
   await expect(page.getByRole("dialog")).not.toBeVisible();
   await page.reload();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+  await expect(page.locator(".app-header")).toBeVisible();
+  await navigate(page, "Settings");
+  await expect(
+    page.getByRole("button", { name: "Bluelight", exact: true }),
+  ).toHaveAttribute("aria-pressed", "true");
 });
 test.describe("issue filters", () => {
   // Fixture issues were created at 2026-11-07 02:50 in this timezone.
@@ -1166,9 +1193,9 @@ test("workspace screens keep navigation and content readable", async ({
       "padding-bottom",
       "6px",
     );
-  await page.getByRole("button", { name: "Light", exact: true }).click();
+  await page.getByRole("button", { name: "Bluelight", exact: true }).click();
   await expect(
-    page.getByRole("button", { name: "Light", exact: true }),
+    page.getByRole("button", { name: "Bluelight", exact: true }),
   ).toHaveAttribute("aria-pressed", "true");
   await page.screenshot({
     path: `test-results/${info.project.name}-refreshed-settings.png`,

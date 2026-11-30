@@ -115,7 +115,7 @@ export function Settings({
               >
                 <span />
               </span>
-              <span>{choice === "dark" ? "Dark" : "Light"}</span>
+              <span>{choice === "dark" ? "Dark" : "Bluelight"}</span>
               {theme === choice && <Icon name="check" size={14} />}
             </button>
           ))}
