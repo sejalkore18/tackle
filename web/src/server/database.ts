@@ -15,6 +15,13 @@ import {
   type WorkspaceSummary,
 } from "../lib/model";
 import { decodePicture, members, restore, type Records } from "./records";
+import {
+  chunkSize,
+  maxChunks,
+  maxEncoded,
+  tooLarge,
+  tooLargeToSave,
+} from "../lib/pictures";
 import { applyMutation, copyProjectRecords } from "./mutations";
 import { nativeBackup } from "./backup";
 import { isDeepStrictEqual } from "node:util";
@@ -505,6 +512,7 @@ export function commitWorkspace(
         409,
       );
     let changed: Records;
+    const uploads = await stagedPictures(db, session, username, operation);
     if (operation.type === "addMember") {
       if (metadata.username !== username)
         throw new AppError(
@@ -568,6 +576,7 @@ export function commitWorkspace(
         source,
         operation,
         Math.floor(Date.now() / 1000),
+        uploads,
       );
     const changes = (["projects", "issues", "pictures"] as const).map(
       (name) => {
@@ -636,6 +645,13 @@ export function commitWorkspace(
       },
       { session },
     );
+    if (uploads.size)
+      await db
+        .collection<MongoRecord>(uploadCollection)
+        .deleteMany(
+          { username, upload: { $in: [...uploads.keys()] } },
+          { session },
+        );
     return {
       ...restore(id, changed, "metadata"),
       loadVersion: workspaceVersion(changed.metadata),
@@ -714,6 +730,98 @@ export function copyProject(
     return { workspace: targetId, project: copied.projectId };
   });
 }
+// New pictures arrive in chunks below the hosting request-size limit and stay
+// staged per account until a saveIssue attaches them. Stale uploads expire.
+const uploadCollection = "web_picture_uploads";
+const uploadLifetime = 24 * 60 * 60 * 1000;
+export async function stagePictureChunk(
+  username: string,
+  id: string,
+  upload: string,
+  index: number,
+  total: number,
+  data: string,
+) {
+  if (
+    total < 1 ||
+    total > maxChunks ||
+    index >= total ||
+    data.length > chunkSize ||
+    !data.length
+  )
+    throw new AppError(tooLargeToSave, 413);
+  return transaction(async (client, session) => {
+    await authorize(client, session, username, id);
+    // The same fence as saves, so a permanently deleted workspace is never recreated.
+    await accountDb(client)
+      .collection<MongoRecord>("workspace_lifecycle")
+      .updateOne(
+        { _id: id, deleted: { $ne: true } },
+        { $inc: { generation: 1 }, $setOnInsert: { deleted: false } },
+        { session, upsert: true },
+      );
+    const uploads = client.db(id).collection<MongoRecord>(uploadCollection);
+    await uploads.deleteMany(
+      { username, created_at: { $lt: new Date(Date.now() - uploadLifetime) } },
+      { session },
+    );
+    await uploads.replaceOne(
+      { _id: `${username}:${upload}:${index}` },
+      { username, upload, index, total, data, created_at: new Date() },
+      { session, upsert: true },
+    );
+  });
+}
+async function stagedPictures(
+  db: ReturnType<MongoClient["db"]>,
+  session: ClientSession,
+  username: string,
+  operation: Mutation,
+) {
+  const pictures = new Map<string, Document>();
+  if (operation.type !== "saveIssue" || !operation.pictures) return pictures;
+  for (const { upload } of operation.pictures.add) {
+    const chunks = await db
+      .collection<MongoRecord>(uploadCollection)
+      .find({ username, upload }, { session, sort: { index: 1 } })
+      .toArray();
+    const total = chunks[0]?.total;
+    if (
+      !chunks.length ||
+      chunks.length !== total ||
+      chunks.some((c, i) => c.index !== i || c.total !== total)
+    )
+      throw new AppError(
+        "A new picture did not finish uploading. Try saving again.",
+        409,
+      );
+    const png_base64 = chunks.map((c) => c.data as string).join("");
+    if (png_base64.length > maxEncoded) throw new AppError(tooLargeToSave, 413);
+    const bytes = Buffer.from(png_base64, "base64");
+    if (bytes.length < 24 || bytes.toString("base64") !== png_base64)
+      throw new AppError("Pictures must be PNG images.");
+    const picture: Document = {
+      width: BigInt(bytes.readUInt32BE(16)),
+      height: BigInt(bytes.readUInt32BE(20)),
+      png_base64,
+      base64_sha256: createHash("sha256").update(png_base64).digest("hex"),
+    };
+    try {
+      decodePicture(picture); // Dimensions, size, and PNG structure.
+    } catch {
+      throw new AppError(
+        dimensionsMessage(picture) || "Pictures must be valid PNG images.",
+      );
+    }
+    pictures.set(upload, picture);
+  }
+  return pictures;
+}
+const dimensionsMessage = (picture: Document) => {
+  const w = Number(picture.width),
+    h = Number(picture.height);
+  return w > 8192 || h > 8192 || w * h > 20_000_000 ? tooLarge : "";
+};
 export function loadPicture(
   username: string,
   id: string,

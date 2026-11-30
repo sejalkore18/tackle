@@ -14,6 +14,7 @@ import {
   deleteWorkspace,
   listWorkspaces,
   resumeWorkspaceDeletions,
+  stagePictureChunk,
   loadPicture,
   loadWorkspace,
   type MongoRecord,
@@ -531,6 +532,166 @@ test("copying a project keeps its issues, order, and full pictures and leaves th
   assert.deepEqual(
     await loadPicture("test-user", source.id, second.id, "native-picture"),
     png,
+  );
+});
+test("saved pictures keep exact PNG bytes, alpha, and native limits", async () => {
+  const sharp = (await import("sharp")).default;
+  const created = await createWorkspace("test-user", "Pictures");
+  let w = created;
+  const save = async (operation: Parameters<typeof commitWorkspace>[3]) =>
+    (w = await commitWorkspace(
+      "test-user",
+      created.id,
+      w.revision,
+      operation,
+      randomUUID(),
+    ));
+  await save({
+    type: "saveProject",
+    project: { name: "Shots", key: "SHOT", color: 0, description: "" },
+  });
+  const stage = async (png: Buffer) => {
+    const upload = randomUUID(),
+      data = png.toString("base64"),
+      size = 3_000_000,
+      total = Math.ceil(data.length / size);
+    for (let index = 0; index < total; index++)
+      await stagePictureChunk(
+        "test-user",
+        created.id,
+        upload,
+        index,
+        total,
+        data.slice(index * size, (index + 1) * size),
+      );
+    return upload;
+  };
+  // Half-transparent red over a clear background.
+  const transparent = await sharp({
+    create: {
+      width: 3,
+      height: 2,
+      channels: 4,
+      background: { r: 255, g: 0, b: 0, alpha: 0.5 },
+    },
+  })
+    .png()
+    .toBuffer();
+  const issue = {
+    ...blankIssue(w.projects[0].id),
+    title: "Screenshot",
+    description: "Steps **stay** Markdown",
+  };
+  const upload = await stage(transparent);
+  await save({
+    type: "saveIssue",
+    issue,
+    pictures: { keep: [], add: [{ upload, id: "1a-1" }] },
+  });
+  const saved = w.issues[0];
+  assert.equal(saved.description, issue.description);
+  assert.deepEqual(saved.pictures, [{ id: "1a-1", width: 3, height: 2 }]);
+  const bytes = await loadPicture("test-user", created.id, saved.id, "1a-1");
+  assert.deepEqual(bytes, transparent);
+  const { data } = await sharp(bytes)
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+  assert.deepEqual([...data.subarray(0, 4)], [255, 0, 0, 128]);
+  const stored = await (
+    await database()
+  )
+    .db(created.id)
+    .collection<MongoRecord>("pictures")
+    .findOne({ _id: `${saved.id}:1a-1` });
+  assert.equal(stored?.issue_id, saved.id);
+  assert.equal(
+    stored?.base64_sha256,
+    createHash("sha256").update(transparent.toString("base64")).digest("hex"),
+  );
+  // Used uploads are cleared; a reused upload ID no longer resolves.
+  await assert.rejects(
+    save({
+      type: "saveIssue",
+      issue: { ...issue, id: saved.id },
+      pictures: { keep: ["1a-1"], add: [{ upload, id: "1a-2" }] },
+    }),
+    /finish uploading/,
+  );
+
+  const before = await loadWorkspace("test-user", created.id);
+  const wide = await sharp({
+    create: { width: 8193, height: 1, channels: 4, background: "#000" },
+  })
+    .png()
+    .toBuffer();
+  await assert.rejects(
+    save({
+      type: "saveIssue",
+      issue: { ...issue, id: saved.id },
+      pictures: {
+        keep: ["1a-1"],
+        add: [{ upload: await stage(wide), id: "1a-3" }],
+      },
+    }),
+    /8192 pixels per side/,
+  );
+  const huge = randomUUID();
+  for (let index = 0; index < 4; index++)
+    await stagePictureChunk(
+      "test-user",
+      created.id,
+      huge,
+      index,
+      4,
+      "A".repeat(3_000_000),
+    );
+  await assert.rejects(
+    save({
+      type: "saveIssue",
+      issue: { ...issue, id: saved.id },
+      pictures: { keep: ["1a-1"], add: [{ upload: huge, id: "1a-4" }] },
+    }),
+    /8 MB as PNG/,
+  );
+  await assert.rejects(
+    stagePictureChunk("test-user", created.id, randomUUID(), 0, 5, "AAAA"),
+    /8 MB as PNG/,
+  );
+  const many = await Promise.all(
+    Array.from({ length: 8 }, () => stage(transparent)),
+  );
+  await assert.rejects(
+    save({
+      type: "saveIssue",
+      issue: { ...issue, id: saved.id },
+      pictures: {
+        keep: ["1a-1"],
+        add: many.map((upload, i) => ({ upload, id: `2b-${i}` })),
+      },
+    }),
+    /up to 8 pictures/,
+  );
+  await assert.rejects(
+    stagePictureChunk("outsider", created.id, randomUUID(), 0, 1, "AAAA"),
+    /access/,
+  );
+  assert.deepEqual(await loadWorkspace("test-user", created.id), before);
+
+  // Removing a picture deletes its record; saves without picture changes keep them.
+  await save({
+    type: "saveIssue",
+    issue: { ...issue, id: saved.id, title: "Kept" },
+  });
+  assert.equal(w.issues[0].pictures.length, 1);
+  await save({
+    type: "saveIssue",
+    issue: { ...issue, id: saved.id },
+    pictures: { keep: [], add: [] },
+  });
+  assert.deepEqual(w.issues[0].pictures, []);
+  await assert.rejects(
+    loadPicture("test-user", created.id, saved.id, "1a-1"),
+    /not found/,
   );
 });
 test("workspace deletion is owner-only, permanent, fenced, and resumable", async () => {

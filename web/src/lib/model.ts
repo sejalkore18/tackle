@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { maxPictures, pictureId } from "./pictures";
 
 export const statuses = ["Backlog", "InProgress", "InReview", "Done"] as const;
 export const priorities = ["Urgent", "High", "Medium", "Low", "None"] as const;
@@ -121,7 +122,23 @@ export interface MutationResult extends WorkspaceSnapshot {
   committedRevision?: string | null;
 }
 export const mutation = z.discriminatedUnion("type", [
-  z.object({ type: z.literal("saveIssue"), issue: issueInput }).strict(),
+  z
+    .object({
+      type: z.literal("saveIssue"),
+      issue: issueInput,
+      // Present only when the editor changed pictures: the saved pictures to
+      // keep, in order, followed by staged uploads to attach.
+      pictures: z
+        .object({
+          keep: z.array(pictureId).max(maxPictures),
+          add: z
+            .array(z.object({ upload: z.uuid(), id: pictureId }).strict())
+            .max(maxPictures),
+        })
+        .strict()
+        .optional(),
+    })
+    .strict(),
   z.object({ type: z.literal("deleteIssue"), id: recordId }).strict(),
   z.object({ type: z.literal("saveProject"), project: projectInput }).strict(),
   z

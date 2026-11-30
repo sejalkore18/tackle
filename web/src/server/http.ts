@@ -20,7 +20,7 @@ export function checkOrigin(request: NextRequest) {
   if (!request.headers.get("content-type")?.startsWith("application/json"))
     throw new AppError("Expected a JSON request.", 415);
 }
-export async function body(request: NextRequest) {
+export async function body(request: NextRequest, limit = 2_000_000) {
   // Bound streamed input too; Content-Length alone is not trustworthy.
   const reader = request.body?.getReader();
   if (!reader) throw new AppError("Request is empty.");
@@ -30,9 +30,12 @@ export async function body(request: NextRequest) {
     const { value, done } = await reader.read();
     if (done) break;
     length += value.length;
-    if (length > 2_000_000) {
+    if (length > limit) {
       await reader.cancel();
-      throw new AppError("Request exceeds the 2 MB limit.", 413);
+      throw new AppError(
+        `Request exceeds the ${(limit / 1_000_000).toFixed(0)} MB limit.`,
+        413,
+      );
     }
     chunks.push(value);
   }

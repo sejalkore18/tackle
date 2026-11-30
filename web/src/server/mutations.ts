@@ -1,15 +1,18 @@
 import type { Document } from "mongodb";
 import { AppError } from "../lib/errors";
 import type { Mutation } from "../lib/model";
+import { maxEncodedTotal, maxPictures, tooMany } from "../lib/pictures";
 import { integer, nextId, restore, type Records } from "./records";
 
 // Mutate an isolated snapshot. The caller persists it transactionally before
 // exposing the returned state. Unknown fields and native picture records survive.
+// `uploads` maps staged upload IDs to validated picture fields for saveIssue.
 export function applyMutation(
   workspaceId: string,
   source: Records,
   operation: Mutation,
   now: number,
+  uploads: ReadonlyMap<string, Document> = new Map(),
 ): Records {
   const r: Records = {
     metadata: { ...source.metadata },
@@ -92,6 +95,54 @@ export function applyMutation(
         cycle: input.cycle,
         subtasks: input.subtasks,
       });
+      if (operation.pictures) {
+        const { keep, add } = operation.pictures,
+          iid = i._id as string,
+          saved = new Map(
+            r.pictures
+              .filter((p) => p.issue_id === iid)
+              .map((p) => [p.id as string, p]),
+          );
+        if (keep.some((id) => !saved.has(id)))
+          throw new AppError(
+            "A picture on this issue changed. Reload and try again.",
+            409,
+          );
+        const kept = (i.picture_ids as string[]).filter((key) =>
+          keep.includes(key.slice(iid.length + 1)),
+        );
+        const added = add.map(({ upload, id }) => {
+          const picture = uploads.get(upload);
+          if (!picture || saved.has(id))
+            throw new AppError(
+              "A new picture did not finish uploading. Try saving again.",
+              409,
+            );
+          const added: Document = {
+            ...picture,
+            _id: `${iid}:${id}`,
+            id,
+            issue_id: iid,
+          };
+          return added;
+        });
+        const pictures = [
+          ...kept.map((key) => saved.get(key.slice(iid.length + 1))!),
+          ...added,
+        ];
+        if (
+          pictures.length > maxPictures ||
+          new Set(pictures.map((p) => p.id)).size !== pictures.length ||
+          pictures.reduce((n, p) => n + p.png_base64.length, 0) >
+            maxEncodedTotal
+        )
+          throw new AppError(tooMany);
+        const removed = new Set(
+          [...saved.values()].filter((p) => !pictures.includes(p)),
+        );
+        r.pictures = [...r.pictures.filter((p) => !removed.has(p)), ...added];
+        i.picture_ids = [...kept, ...added.map((p) => p._id)];
+      }
       // Never downgrade a newer format, such as version 6 with cycles.
       m.format_version = Math.max(Number(integer(m.format_version)), 5);
       break;
