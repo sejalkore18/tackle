@@ -880,7 +880,13 @@ those forms focus their first field. Mobile page containers and dialog footers
 use a 6-pixel minimum bottom inset. Count space that browser chrome or the
 keyboard already excludes from the viewport toward the device safe area.
 The mobile board reserves the same bottom inset, so its columns end above the
-home indicator.
+home indicator. Above it, a lane rail lists every lane as status symbol, name
+and count; the current lane's tab is raised like the selected view switch and
+carries its lane's 28 × 2 status stroke. Tapping a tab scrolls to that lane,
+and swiping lanes moves the selection. Lanes snap to the 16-pixel gutter with
+the next lane peeking in, and each lane heading keeps symbol, name, count,
+column filter and add on one row. Cards use 16-pixel titles, 14-pixel
+descriptions and 13-pixel label chips, and estimates read "1 pt" or "N pts".
 The stacked issue editor places Properties below Sub-issues. On phones, the
 description uses 16-pixel body text in both Write and Preview. Property fields
 and sub-issue titles also use 16-pixel text to prevent focus zoom. Issue toolbar
