@@ -859,7 +859,8 @@ its space to the active view. The browser remembers the desktop layout.
 On narrow screens, navigation uses a dismissible drawer, touch controls have
 larger hit regions, and board columns scroll horizontally inside the board.
 The phone header shows the page or project name at 16 pixels with a 13-pixel ID
-tag and 44-pixel actions (New issue is a flat primary square). The board toolbar
+tag and 44-pixel actions; New issue is a 44-pixel primary square that keeps the
+shared under-glow and top lip, and New project keeps its label. The board toolbar
 uses 16-pixel gutters and 12 pixels between rows: a 44-pixel Board/List switch
 with 15-pixel labels, a 13-pixel issue count and bordered 44-pixel filter
 buttons; labels scroll edge to edge as 36-pixel pills inside 44-pixel hit areas;
