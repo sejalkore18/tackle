@@ -1754,6 +1754,85 @@ kbd {
   background: var(--accent);
   border-radius: 3px;
 }
+/* Long-press card menu: Tackle's charcoal dropdown, anchored to the card. */
+.card-menu {
+  position: fixed;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 248px;
+  padding: 6px;
+  border: 1px solid color-mix(in srgb, var(--border), var(--text) 5%);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--card), var(--text) 4%);
+  box-shadow:
+    0 6px 16px rgb(0 0 0 / 0.27),
+    0 18px 40px rgb(0 0 0 / 0.5);
+  animation: card-menu-in 140ms var(--ease);
+}
+@keyframes card-menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .card-menu {
+    animation: none;
+  }
+}
+.card-menu-heading {
+  padding: 6px 10px 4px;
+  color: var(--subtle);
+  font-size: 12px;
+  font-weight: 600;
+}
+.card-menu button {
+  justify-content: flex-start;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text);
+  font-size: 15px;
+  text-align: left;
+}
+.card-menu button > span {
+  flex: 1;
+}
+.card-menu button > .icon {
+  color: var(--muted);
+}
+.card-menu button[aria-checked="true"] {
+  background: color-mix(in srgb, var(--card), var(--accent) 18%);
+}
+.card-menu button:is(:hover, :focus-visible):not(:disabled) {
+  background: var(--hover);
+  outline: none;
+}
+.card-menu .card-menu-check {
+  color: var(--accent);
+}
+.card-menu-separator {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--border);
+}
+/* The long-pressed card lifts like a drag preview while its menu is open. */
+.issue-card.lifted,
+.issue-row.lifted {
+  border-color: var(--hover-border);
+  background: var(--card-hover);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--border), var(--text) 12%),
+    0 14px 28px rgb(0 0 0 / 0.75),
+    0 0 0 4px color-mix(in srgb, var(--accent) 8%, transparent);
+  transform: translateY(-2px);
+}
 .add-in-column {
   background: transparent;
   border: 0;
@@ -3984,6 +4063,16 @@ kbd {
   }
   .issue-card:hover:not(:disabled) {
     transform: none;
+  }
+  /* Long-press opens the card menu, not iOS text selection or callouts. */
+  .issue-card,
+  .issue-row {
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+  .issue-card.lifted {
+    transform: translateY(-2px);
   }
   .issue-reference {
     font-size: 12px;

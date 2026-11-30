@@ -15,6 +15,7 @@ import {
   type IssueFilter,
 } from "../lib/filters";
 import { Icon, IdTag, PriorityIcon, StatusIcon } from "./icons";
+import { CardMenu, LONG_PRESS_MS, LONG_PRESS_SLOP } from "./card-menu";
 import { ColumnFilterButton, type FilterWorkspace } from "./issue-filters";
 export function Avatar({ name }: { name: string }) {
   return (
@@ -36,6 +37,7 @@ export function IssueViews({
   onOpen,
   onAdd,
   onMove,
+  onStar,
   columnFilters,
   onColumnFilter,
   now,
@@ -49,6 +51,8 @@ export function IssueViews({
   onOpen: (issue: Issue) => void;
   onAdd: (status: Status) => void;
   onMove: (id: string, status: Status, before: string | null) => void;
+  /** Toggles an issue's star; used by the touch long-press menu. */
+  onStar: (issue: Issue) => void;
   /** View-only filters per status; each changes only its own column. */
   columnFilters: ColumnFilters;
   onColumnFilter: (status: Status, filter: IssueFilter) => void;
@@ -56,7 +60,22 @@ export function IssueViews({
 }) {
   const [drag, setDrag] = useState<string | null>(null),
     [over, setOver] = useState<string | null>(null),
-    [lane, setLane] = useState(0);
+    [lane, setLane] = useState(0),
+    [menu, setMenu] = useState<{
+      issue: Issue;
+      anchor: HTMLElement;
+      reference: string;
+    } | null>(null);
+  // A touch that rests on a card opens its menu instead of the issue.
+  const press = useRef<{
+    x: number;
+    y: number;
+    timer: number;
+    opened: boolean;
+  } | null>(null);
+  const endPress = () => {
+    if (press.current) window.clearTimeout(press.current.timer);
+  };
   const board = useRef<HTMLDivElement>(null),
     rail = useRef<HTMLElement>(null);
   const lanes = statuses.map((status) => {
@@ -107,7 +126,9 @@ export function IssueViews({
         ref={board}
         className={view === "board" ? "board" : "issue-groups"}
         onScroll={(event) => {
-          if (view !== "board" || event.target !== event.currentTarget) return;
+          if (event.target !== event.currentTarget) return;
+          setMenu(null);
+          if (view !== "board") return;
           const left = event.currentTarget.scrollLeft;
           const columns = Array.from(
             event.currentTarget.children,
@@ -176,11 +197,12 @@ export function IssueViews({
                   const project = workspace.projects.find(
                       (p) => p.id === issue.projectId,
                     ),
-                    done = issue.subtasks.filter((t) => t.done).length;
+                    done = issue.subtasks.filter((t) => t.done).length,
+                    reference = `${project?.key ?? ""}-${issue.number}`;
                   return (
                     <button
                       key={issue.id}
-                      className={`${view === "board" ? "issue-card" : "issue-row"} ${drag === issue.id ? "dragging" : ""}`}
+                      className={`${view === "board" ? "issue-card" : "issue-row"} ${drag === issue.id ? "dragging" : ""}${menu?.issue.id === issue.id ? " lifted" : ""}`}
                       disabled={saving}
                       draggable={!busy}
                       onDragStart={(e) => {
@@ -201,12 +223,51 @@ export function IssueViews({
                           setOver(null);
                         }
                       }}
-                      onClick={() => onOpen(issue)}
+                      onPointerDown={(event) => {
+                        if (event.pointerType !== "touch" || busy) return;
+                        endPress();
+                        const card = event.currentTarget;
+                        press.current = {
+                          x: event.clientX,
+                          y: event.clientY,
+                          opened: false,
+                          timer: window.setTimeout(() => {
+                            if (press.current) press.current.opened = true;
+                            navigator.vibrate?.(8);
+                            setMenu({ issue, anchor: card, reference });
+                          }, LONG_PRESS_MS),
+                        };
+                      }}
+                      onPointerMove={(event) => {
+                        const start = press.current;
+                        if (
+                          start &&
+                          Math.hypot(
+                            event.clientX - start.x,
+                            event.clientY - start.y,
+                          ) > LONG_PRESS_SLOP
+                        )
+                          endPress();
+                      }}
+                      onPointerUp={endPress}
+                      onPointerCancel={endPress}
+                      onContextMenu={(event) => {
+                        if (press.current) event.preventDefault();
+                      }}
+                      onClick={(event) => {
+                        if (press.current?.opened) {
+                          event.preventDefault();
+                          press.current = null;
+                          return;
+                        }
+                        press.current = null;
+                        onOpen(issue);
+                      }}
                     >
                       <span className="card-top">
                         <IdTag
                           className="issue-reference"
-                          text={`${project?.key ?? ""}-${issue.number}`}
+                          text={reference}
                           color={project ? colors[project.color] : undefined}
                         />
                         {issue.starred && (
@@ -284,6 +345,17 @@ export function IssueViews({
           );
         })}
       </div>
+      {menu && (
+        <CardMenu
+          issue={menu.issue}
+          anchor={menu.anchor}
+          reference={menu.reference}
+          onMove={(status) => onMove(menu.issue.id, status, null)}
+          onStar={() => onStar(menu.issue)}
+          onOpen={() => onOpen(menu.issue)}
+          onClose={() => setMenu(null)}
+        />
+      )}
     </>
   );
 }
