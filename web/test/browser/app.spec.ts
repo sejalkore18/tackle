@@ -498,6 +498,109 @@ test("copying a project to another workspace keeps issues and full pictures", as
     readFileSync(new URL("../../../assets/Tackle-mark.png", import.meta.url)),
   );
 });
+test("pasted pictures stay in the draft until saved and keep their pixels", async ({
+  page,
+}) => {
+  // test-user-pictures owns a private fixture workspace.
+  const workspace = "0123456789abcdef0123456a";
+  const sharp = (await import("sharp")).default;
+  const transparent = await sharp({
+    create: {
+      width: 40,
+      height: 30,
+      channels: 4,
+      background: { r: 0, g: 128, b: 255, alpha: 0.25 },
+    },
+  })
+    .png()
+    .toBuffer();
+  const tooWide = await sharp({
+    create: { width: 8193, height: 1, channels: 4, background: "#000" },
+  })
+    .png()
+    .toBuffer();
+  await signIn(page, "test-user-pictures");
+  const issue = page.getByRole("button", {
+    name: /Add workspace activity feed/,
+  });
+  const dialog = page.getByRole("dialog");
+  // Issues open in Preview; paste into the Markdown source.
+  const edit = async () => {
+    await issue.click();
+    await dialog.getByRole("button", { name: "Write", exact: true }).click();
+  };
+  const paste = (png: Buffer) =>
+    page.getByLabel("Description", { exact: true }).evaluate(
+      (target, bytes) => {
+        const data = new DataTransfer();
+        data.items.add(
+          new File([new Uint8Array(bytes)], "screenshot.png", {
+            type: "image/png",
+          }),
+        );
+        target.dispatchEvent(
+          new ClipboardEvent("paste", {
+            clipboardData: data,
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+      },
+      [...png],
+    );
+  const snapshot = async () =>
+    (await page.request.get(`/api/workspaces/${workspace}`)).json();
+  const before = await snapshot();
+  const description = before.issues[1].description;
+
+  // Cancel discards a pasted picture and leaves the saved issue unchanged.
+  await edit();
+  await paste(transparent);
+  await expect(
+    dialog.getByRole("img", { name: "New picture 1" }),
+  ).toBeVisible();
+  await expect(dialog.getByLabel("Description", { exact: true })).toHaveValue(
+    description,
+  );
+  await dialog
+    .getByRole("img", { name: "New picture 1" })
+    .scrollIntoViewIfNeeded();
+  await page.screenshot({
+    path: `test-results/${test.info().project.name}-new-picture.png`,
+  });
+  await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(await snapshot()).toEqual(before);
+
+  // Over-limit pictures are rejected before upload.
+  await edit();
+  await paste(tooWide);
+  await expect(dialog.getByRole("alert")).toContainText("8192 pixels per side");
+  await expect(dialog.getByRole("img", { name: /picture/ })).toHaveCount(0);
+
+  await paste(transparent);
+  await expect(
+    dialog.getByRole("img", { name: "New picture 1" }),
+  ).toBeVisible();
+  await dialog.getByRole("button", { name: "Save", exact: true }).click();
+  // The dialog hides while saving; wait until the editor closes.
+  await expect(page.locator("dialog")).toHaveCount(0);
+  await page.reload();
+  await issue.click();
+  const saved = dialog.getByRole("img", { name: "Picture 1" });
+  await expect(saved).toBeVisible();
+  await expect
+    .poll(() => saved.evaluate((img) => (img as HTMLImageElement).naturalWidth))
+    .toBe(40);
+  const after = await snapshot();
+  expect(after.issues[1].description).toBe(description);
+  const [picture] = after.issues[1].pictures;
+  expect(picture).toMatchObject({ width: 40, height: 30 });
+  const bytes = await page.request.get(
+    `/api/workspaces/${workspace}/pictures/${after.issues[1].id}/${picture.id}`,
+  );
+  expect(Buffer.from(await bytes.body())).toEqual(transparent);
+});
 test("desktop issue toolbar fits as the viewport and sidebar change", async ({
   page,
 }, info) => {

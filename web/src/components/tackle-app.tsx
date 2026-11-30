@@ -43,7 +43,8 @@ import {
 } from "../lib/workspace-outbox";
 import { AuthForm } from "./auth-form";
 import { Icon, IdTag } from "./icons";
-import { IssueEditor, toInput } from "./issue-editor";
+import { IssueEditor, toInput, type PictureChanges } from "./issue-editor";
+import { uploadPicture } from "../lib/picture-upload";
 import { Avatar, IssueViews } from "./issue-views";
 import { FilterDialog } from "./issue-filters";
 import {
@@ -608,7 +609,10 @@ export function TackleApp() {
     window.addEventListener("keydown", handle);
     return () => window.removeEventListener("keydown", handle);
   }, [username, isEditing, addIssue]);
-  const commitConfirmed = async (operation: Mutation) => {
+  const commitConfirmed = async (
+    operation: Mutation,
+    requestId = crypto.randomUUID(),
+  ) => {
     if (readOnly)
       throw new Error(
         "This workspace is read-only until its saved data is repaired and reloaded. Your draft is preserved.",
@@ -626,7 +630,7 @@ export function TackleApp() {
         post({
           revision: workspace.revision,
           operation,
-          requestId: crypto.randomUUID(),
+          requestId,
         }),
       );
       if (username) accept(username, w);
@@ -663,6 +667,46 @@ export function TackleApp() {
       locked.current = false;
       setBusy(false);
     }
+  };
+  // Picture bytes cannot wait in the offline outbox, so picture changes save
+  // directly: stage each new picture, then commit the issue with them.
+  const savePictures = async (
+    issue: IssueInput,
+    revision: string | null,
+    requestId: string,
+    pictures: PictureChanges,
+  ) => {
+    if (!workspace) return;
+    if (outbox.current)
+      throw new Error(
+        "Wait until queued changes sync before saving picture changes. Your draft and its pictures stay in this editor.",
+      );
+    if (!navigator.onLine)
+      throw new Error(
+        "Saving pictures needs a connection. Your draft and its pictures stay in this editor; reconnect and save again.",
+      );
+    if (!isCurrentRevision(revision))
+      throw new Error(
+        "Review the latest workspace changes before saving this draft.",
+      );
+    try {
+      for (const picture of pictures.add)
+        await uploadPicture(workspace.id, picture);
+    } catch (e) {
+      if (e instanceof RequestError && e.status === 401) clearAccount();
+      throw e;
+    }
+    await commitConfirmed(
+      {
+        type: "saveIssue",
+        issue,
+        pictures: {
+          keep: pictures.keep,
+          add: pictures.add.map(({ upload, id }) => ({ upload, id })),
+        },
+      },
+      requestId,
+    );
   };
   const isCurrentRevision = (revision: string | null) =>
     revision === workspace?.revision || acceptedRevisions.current.has(revision);
@@ -1579,8 +1623,10 @@ export function TackleApp() {
           readOnly={readOnly}
           isCurrentRevision={isCurrentRevision}
           onClose={() => setEditor(null)}
-          onSave={(issue, revision, requestId) =>
-            commit({ type: "saveIssue", issue }, revision, requestId)
+          onSave={(issue, revision, requestId, pictures) =>
+            pictures
+              ? savePictures(issue, revision, requestId, pictures)
+              : commit({ type: "saveIssue", issue }, revision, requestId)
           }
           onDelete={(id, revision) =>
             commit({ type: "deleteIssue", id }, revision)

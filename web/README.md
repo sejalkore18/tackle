@@ -178,7 +178,16 @@ copies the project and its issues, in order and with their numbers, details,
 dates, and full-resolution pictures, in one transaction across both workspaces.
 The source project is unchanged, and a rejected key creates nothing.
 
-Native controls, device-local storage and automatic backups, and new picture
-uploads are not exposed by this initial web implementation. Use native Tackle for
+In the issue editor, **Attach picture** or pasting an image adds a picture to the
+draft; previews can be removed before saving, and Cancel discards them. PNG data
+is kept byte for byte (other formats are converted to PNG), with native limits:
+8 pictures, 8 MB PNG and 8192 pixels per side / 20 megapixels each. New pictures
+upload in 3 MB chunks (below Vercel's request limit), then attach in the issue's
+save transaction, where the server validates them again. Picture changes need a
+connection and synced changes: they never enter the offline queue, and the
+draft recovery copy keeps text only, which the editor says.
+
+Native controls and device-local storage and automatic backups are not exposed
+by this initial web implementation. Use native Tackle for
 those flows. The browser does not expose a partial deletion flow that bypasses
 native workspace/project deletion safety rules.

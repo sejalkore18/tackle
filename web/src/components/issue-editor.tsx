@@ -26,6 +26,8 @@ import {
   type Workspace,
 } from "../lib/model";
 import { readLocal } from "../lib/client";
+import { maxPictures, tooMany } from "../lib/pictures";
+import { preparePicture, type NewPicture } from "../lib/picture-upload";
 import { Dialog } from "./dialog";
 import { Notice } from "./notice";
 import { Icon, PriorityIcon, StatusIcon } from "./icons";
@@ -59,6 +61,11 @@ export function toInput(issue: Issue): IssueInput {
     starred,
     subtasks,
   };
+}
+/** Saved pictures to keep, in order, and new draft-only pictures to attach. */
+export interface PictureChanges {
+  keep: string[];
+  add: NewPicture[];
 }
 interface SavedDraft {
   issue: IssueInput;
@@ -132,6 +139,7 @@ export function IssueEditor({
     issue: IssueInput,
     revision: string | null,
     requestId: string,
+    pictures?: PictureChanges,
   ) => Promise<void>;
   onDelete: (id: string, revision: string | null) => Promise<void>;
 }) {
@@ -149,6 +157,16 @@ export function IssueEditor({
     [confirm, setConfirm] = useState("");
   const [copied, setCopied] = useState<"reference" | "markdown" | null>(null);
   const [focusMode, setFocusMode] = useState(false);
+  // Picture changes stay in this editor until Save; Cancel discards them.
+  const [newPictures, setNewPictures] = useState<NewPicture[]>([]),
+    [removedPictures, setRemovedPictures] = useState<string[]>([]),
+    [addingPictures, setAddingPictures] = useState(0);
+  const pictureInput = useRef<HTMLInputElement>(null);
+  const pictureUrls = useRef(new Set<string>());
+  useEffect(() => {
+    const urls = pictureUrls.current;
+    return () => urls.forEach((url) => URL.revokeObjectURL(url));
+  }, []);
   const [showHeaderTitle, setShowHeaderTitle] = useState(false);
   const wordCount = useMemo(
     () => draft.description.match(/\S+/g)?.length ?? 0,
@@ -229,6 +247,40 @@ export function IssueEditor({
       onClose();
     }
   };
+  const savedPictures =
+    workspace.issues.find((i) => i.id === draft.id)?.pictures ?? [];
+  const keptPictures = savedPictures.filter(
+    (p) => !removedPictures.includes(p.id),
+  );
+  const picturesChanged = newPictures.length > 0 || removedPictures.length > 0;
+  const addPictures = async (files: Blob[]) => {
+    if (keptPictures.length + newPictures.length + files.length > maxPictures) {
+      setError(tooMany);
+      return;
+    }
+    setError("");
+    setAddingPictures((n) => n + files.length);
+    for (const file of files) {
+      try {
+        const picture = await preparePicture(file);
+        pictureUrls.current.add(picture.url);
+        setNewPictures((list) =>
+          list.length + keptPictures.length < maxPictures
+            ? [...list, picture]
+            : list,
+        );
+      } catch (e) {
+        setError((e as Error).message);
+      } finally {
+        setAddingPictures((n) => n - 1);
+      }
+    }
+  };
+  const removeNewPicture = (picture: NewPicture) => {
+    URL.revokeObjectURL(picture.url);
+    pictureUrls.current.delete(picture.url);
+    setNewPictures((list) => list.filter((p) => p !== picture));
+  };
   const save = async () => {
     const parsed = issueInput.safeParse(draft);
     if (!parsed.success) {
@@ -238,7 +290,14 @@ export function IssueEditor({
     setBusy(true);
     setError("");
     try {
-      await onSave(parsed.data, revision, requestId || crypto.randomUUID());
+      await onSave(
+        parsed.data,
+        revision,
+        requestId || crypto.randomUUID(),
+        picturesChanged
+          ? { keep: keptPictures.map((p) => p.id), add: newPictures }
+          : undefined,
+      );
       finished.current = true;
       try {
         if (!preserveRecovery.current) localStorage.removeItem(key);
@@ -350,6 +409,14 @@ export function IssueEditor({
     >
       <form
         className="editor-form"
+        onPaste={(e) => {
+          const files = [...e.clipboardData.files].filter((f) =>
+            f.type.startsWith("image/"),
+          );
+          if (!files.length || busy || readOnly) return;
+          e.preventDefault(); // Keep the Markdown source unchanged.
+          void addPictures(files);
+        }}
         onSubmit={(e) => {
           e.preventDefault();
           void save();
@@ -533,6 +600,28 @@ export function IssueEditor({
                       >
                         <Icon name="link" size={14} />
                       </button>
+                      <button
+                        type="button"
+                        aria-label="Attach picture"
+                        title="Attach picture (or paste one)"
+                        onClick={() => pictureInput.current?.click()}
+                        disabled={busy || readOnly}
+                      >
+                        <Icon name="picture" size={14} />
+                      </button>
+                      <input
+                        ref={pictureInput}
+                        type="file"
+                        accept="image/png,image/jpeg,image/gif,image/webp"
+                        multiple
+                        hidden
+                        aria-label="Picture files"
+                        onChange={(e) => {
+                          const files = [...(e.target.files ?? [])];
+                          e.target.value = "";
+                          if (files.length) void addPictures(files);
+                        }}
+                      />
                     </div>
                     <label className="sr-only" htmlFor="issue-description">
                       Description
@@ -583,26 +672,79 @@ export function IssueEditor({
                   </span>
                 </div>
               </div>
-              {!!current?.pictures.length && (
-                <section className="attachments">
+              {(keptPictures.length > 0 ||
+                newPictures.length > 0 ||
+                addingPictures > 0) && (
+                <section className="attachments" aria-label="Pictures">
                   <h3>Pictures</h3>
-                  {current.pictures.map((p) => (
-                    <a
-                      key={p.id}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      href={`/api/workspaces/${workspace.id}/pictures/${current.id}/${encodeURIComponent(p.id)}`}
-                    >
-                      <img
-                        alt={`Attachment ${p.id}`}
-                        src={`/api/workspaces/${workspace.id}/pictures/${current.id}/${encodeURIComponent(p.id)}`}
-                        width={p.width}
-                        height={p.height}
-                      />
-                    </a>
-                  ))}
+                  <div className="attachment-list">
+                    {current &&
+                      keptPictures.map((p, index) => {
+                        const url = `/api/workspaces/${workspace.id}/pictures/${current.id}/${encodeURIComponent(p.id)}`;
+                        return (
+                          <figure key={p.id} className="attachment">
+                            <a
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              href={url}
+                            >
+                              <img
+                                alt={`Picture ${index + 1}`}
+                                src={url}
+                                width={p.width}
+                                height={p.height}
+                              />
+                            </a>
+                            <button
+                              type="button"
+                              className="icon-button attachment-remove"
+                              aria-label={`Remove picture ${index + 1}`}
+                              disabled={busy || readOnly}
+                              onClick={() =>
+                                setRemovedPictures((ids) => [...ids, p.id])
+                              }
+                            >
+                              <Icon name="close" size={12} />
+                            </button>
+                          </figure>
+                        );
+                      })}
+                    {newPictures.map((p, index) => (
+                      <figure key={p.id} className="attachment unsaved">
+                        <a
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          href={p.url}
+                        >
+                          <img
+                            alt={`New picture ${index + 1}`}
+                            src={p.url}
+                            width={p.width}
+                            height={p.height}
+                          />
+                        </a>
+                        <figcaption>Not saved</figcaption>
+                        <button
+                          type="button"
+                          className="icon-button attachment-remove"
+                          aria-label={`Remove new picture ${index + 1}`}
+                          disabled={busy}
+                          onClick={() => removeNewPicture(p)}
+                        >
+                          <Icon name="close" size={12} />
+                        </button>
+                      </figure>
+                    ))}
+                    {addingPictures > 0 && (
+                      <p className="muted" role="status">
+                        Preparing picture…
+                      </p>
+                    )}
+                  </div>
                   <p className="muted">
-                    Open a picture to view or save its full resolution.
+                    {picturesChanged
+                      ? "Picture changes save with the issue and need a connection. They are not kept in this device's draft recovery copy."
+                      : "Open a picture to view or save its full resolution."}
                   </p>
                 </section>
               )}

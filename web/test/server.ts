@@ -36,10 +36,12 @@ async function seedPrivate(db: string, owner: string) {
   return records;
 }
 const viewId = "0123456789abcdef01234568",
-  copyId = "0123456789abcdef01234569";
+  copyId = "0123456789abcdef01234569",
+  picturesId = "0123456789abcdef0123456a";
 await seedPrivate(viewId, "test-user-views");
 await seedPrivate(copyId, "test-user-copy");
-for (const db of [id, viewId, copyId]) {
+await seedPrivate(picturesId, "test-user-pictures");
+for (const db of [id, viewId, copyId, picturesId]) {
   await client.db(db).createCollection("pictures");
   await client.db(db).createCollection("web_mutations");
 }
@@ -75,6 +77,7 @@ await client
     { username: "test-user-sync", workspace_ids: [id] },
     { username: "test-user-views", workspace_ids: [viewId] },
     { username: "test-user-copy", workspace_ids: [copyId] },
+    { username: "test-user-pictures", workspace_ids: [picturesId] },
   ]);
 await client
   .db("tackle_users")
@@ -89,6 +92,7 @@ await client
         "test-user-guest",
         "test-user-views",
         "test-user-copy",
+        "test-user-pictures",
       ].map(async (username) => ({
         username,
         password_hash: await hash("test-password-only"),
