@@ -3747,6 +3747,10 @@ kbd {
   .issue-starred {
     min-height: 44px;
   }
+  /* The whole row is the hit area, so keep the switch at its drawn size. */
+  .issue-starred input[type="checkbox"] {
+    min-height: 0;
+  }
   .subtask {
     padding: 4px 8px;
     gap: 8px;
