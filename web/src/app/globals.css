@@ -1534,6 +1534,10 @@ kbd {
     transform: rotate(360deg);
   }
 }
+/* Phones only: lane switcher above the swipeable board. */
+.lane-rail {
+  display: none;
+}
 .board {
   display: grid;
   grid-template-columns: repeat(4, minmax(180px, 1fr));
@@ -3696,13 +3700,12 @@ kbd {
   .header-actions {
     gap: 4px;
   }
+  /* Icon-only New issue is a 44-pixel square; New project keeps its label.
+     Both keep the shared ultraviolet under-glow and top lip. */
   .header-actions .primary {
-    width: 44px;
     min-width: 44px;
     height: 44px;
-    padding: 0;
-    border-radius: 10px;
-    box-shadow: none;
+    padding: 0 13px;
   }
   .header-actions .primary svg {
     width: 18px;
@@ -3846,20 +3849,126 @@ kbd {
     font-size: 13px;
     line-height: 16px;
   }
-  .board {
+  /* Lane rail: one raised tab per lane, lit like its lane's top edge. */
+  .lane-rail {
     display: flex;
-    gap: 12px;
-    padding: 14px max(14px, env(safe-area-inset-right)) 0
-      max(14px, env(safe-area-inset-left));
-    scroll-snap-type: x proximity;
+    flex-shrink: 0;
+    gap: 4px;
+    padding: 2px max(16px, env(safe-area-inset-right)) 8px
+      max(16px, env(safe-area-inset-left));
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .lane-rail::-webkit-scrollbar {
+    display: none;
+  }
+  .lane-rail button {
+    position: relative;
+    flex-shrink: 0;
+    gap: 7px;
+    height: 44px;
+    padding: 0 12px;
+    border-color: transparent;
+    border-radius: 10px;
+    background: transparent;
+    color: var(--muted);
+    font-size: 15px;
+    font-weight: 500;
+    white-space: nowrap;
+  }
+  .lane-rail button:hover:not(:disabled) {
+    border-color: transparent;
+    background: color-mix(in srgb, var(--bg), var(--text) 3.5%);
+  }
+  .lane-rail button[aria-current="true"] {
+    background: color-mix(in srgb, var(--card), var(--text) 3.5%);
+    border-color: color-mix(in srgb, var(--border), var(--text) 8%);
+    color: var(--text);
+    box-shadow:
+      inset 0 1px 0 color-mix(in srgb, var(--border), var(--text) 14%),
+      0 1px 4px #0003;
+  }
+  .lane-rail .column-accent {
+    display: none;
+    top: -1px;
+    left: 12px;
+  }
+  .lane-rail button[aria-current="true"] .column-accent {
+    display: block;
+  }
+  .lane-rail .status-icon {
+    width: 16px;
+    height: 16px;
+  }
+  .lane-rail .count {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--subtle);
+    font-size: 13px;
+  }
+  .board {
+    --lane-gutter: max(16px, env(safe-area-inset-left));
+    display: flex;
+    gap: 14px;
+    padding: 4px max(16px, env(safe-area-inset-right)) 0 var(--lane-gutter);
+    scroll-padding-inline: var(--lane-gutter);
+    scroll-snap-type: x mandatory;
     overflow-x: auto;
     overflow-y: hidden;
     overscroll-behavior-x: contain;
   }
+  /* The next lane peeks in, so the board reads as one continuous row. */
   .board-column {
-    flex: 0 0 min(82vw, 340px);
+    flex: 0 0 min(calc(100vw - 68px), 340px);
+    display: grid;
+    grid-template-columns: auto auto minmax(0, 1fr) auto auto;
+    grid-template-rows: auto minmax(0, 1fr);
+    align-items: center;
+    column-gap: 10px;
     padding: 12px;
-    scroll-snap-align: center;
+    scroll-snap-align: start;
+  }
+  /* Heading, count, filter chip and add share one row. */
+  .board-column > .group-heading {
+    display: contents;
+  }
+  .board-column .group-heading > .status-icon {
+    grid-area: 1 / 1;
+    width: 18px;
+    height: 18px;
+    margin-left: 6px;
+  }
+  .board-column .group-heading h2 {
+    grid-area: 1 / 2;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-size: 15px;
+  }
+  .board-column .group-heading .count {
+    grid-area: 1 / 3;
+    justify-self: start;
+    font-size: 13px;
+  }
+  .board-column .column-filter-row {
+    grid-area: 1 / 4;
+    padding: 0;
+  }
+  .board-column .group-heading .icon-button {
+    grid-area: 1 / 5;
+    margin-left: 0;
+  }
+  .board-column .group-issues {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    align-self: stretch;
+    padding-top: 10px;
+  }
+  .board-column .column-filter {
+    min-height: 28px;
+    padding: 0 10px;
+    font-size: 13px;
   }
   .group-heading {
     min-height: 48px;
@@ -3880,40 +3989,45 @@ kbd {
     top: 7px;
   }
   .issue-card {
-    padding: 14px;
-    margin-bottom: 12px;
+    padding: 12px 14px;
+    margin-bottom: 10px;
   }
   .issue-card:hover:not(:disabled) {
     transform: none;
   }
   .issue-reference {
-    font-size: 11px;
+    font-size: 12px;
   }
   .card-title {
-    font-size: 14px;
-    line-height: 1.6;
+    margin-top: 10px;
+    font-size: 16px;
+    font-weight: 500;
+    line-height: 22px;
   }
   .card-description {
-    font-size: 12px;
+    margin-top: 6px;
+    font-size: 14px;
+    line-height: 19px;
   }
   .card-footer {
     flex-wrap: nowrap;
-    margin-top: 14px;
-    padding-top: 10px;
+    margin-top: 10px;
+    padding-top: 0;
   }
   .label-chip {
-    font-size: 11px;
-    padding: 3px 6px;
+    font-size: 13px;
+    padding: 4px 10px 4px 9px;
   }
   .estimate {
-    font-size: 10px;
+    font-size: 12px;
   }
   .card-footer .avatar {
-    width: 25px;
-    height: 25px;
+    width: 26px;
+    height: 26px;
   }
   .subtask-progress {
-    font-size: 10px;
+    margin-top: 6px;
+    font-size: 12px;
   }
   .add-in-column {
     min-height: 44px;

@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   assigneeLabel,
   colors,
@@ -55,175 +55,240 @@ export function IssueViews({
   now: Date;
 }) {
   const [drag, setDrag] = useState<string | null>(null),
-    [over, setOver] = useState<string | null>(null);
+    [over, setOver] = useState<string | null>(null),
+    [lane, setLane] = useState(0);
+  const board = useRef<HTMLDivElement>(null),
+    rail = useRef<HTMLElement>(null);
+  const lanes = statuses.map((status) => {
+    const all = issues.filter((i) => i.status === status);
+    return {
+      status,
+      all,
+      group: all.filter((i) => matchesFilter(columnFilters[status], i, now)),
+    };
+  });
+  /** Scroll offset that puts a lane against the board's left padding. */
+  const laneOffset = (column: HTMLElement) =>
+    column.offsetLeft -
+    parseFloat(getComputedStyle(board.current!).paddingLeft);
+  const showLane = (index: number) => {
+    const column = board.current?.children[index] as HTMLElement | undefined;
+    if (!column) return;
+    board.current!.scrollTo({ left: laneOffset(column), behavior: "smooth" });
+    setLane(index);
+  };
+  useEffect(() => {
+    rail.current?.children[lane]?.scrollIntoView({
+      block: "nearest",
+      inline: "nearest",
+    });
+  }, [lane]);
   return (
-    <div className={view === "board" ? "board" : "issue-groups"}>
-      {statuses.map((status) => {
-        const all = issues.filter((i) => i.status === status),
-          group = all.filter((i) =>
-            matchesFilter(columnFilters[status], i, now),
-          );
-        const filterRow = (
-          <div className="column-filter-row">
-            <ColumnFilterButton
-              status={status}
-              filter={columnFilters[status]}
-              workspace={workspace}
-              username={username}
-              hidden={all.length - group.length}
-              onChange={(filter) => onColumnFilter(status, filter)}
-            />
-          </div>
-        );
-        return (
-          <section
-            key={status}
-            className={`${view === "board" ? "board-column" : "issue-group"} ${over === status ? "drag-over" : ""}`}
-            onDragOver={(e) => {
-              if (drag && !busy) {
-                e.preventDefault();
-                setOver(status);
-              }
-            }}
-            onDragLeave={(e) => {
-              if (!e.currentTarget.contains(e.relatedTarget as Node))
-                setOver(null);
-            }}
-            onDrop={(e) => {
-              e.preventDefault();
-              if (drag && !busy) {
-                onMove(drag, status, null);
-                setDrag(null);
-                setOver(null);
-              }
-            }}
-          >
-            <div className={`column-accent status-${status}`} />
-            <header className="group-heading">
+    <>
+      {view === "board" && (
+        <nav className="lane-rail" ref={rail} aria-label="Board lanes">
+          {lanes.map(({ status, group }, index) => (
+            <button
+              key={status}
+              type="button"
+              aria-current={lane === index || undefined}
+              aria-label={`${statusLabels[status]}, ${group.length} ${group.length === 1 ? "issue" : "issues"}`}
+              onClick={() => showLane(index)}
+            >
+              <span className={`column-accent status-${status}`} />
               <StatusIcon status={status} />
-              <h2>{statusLabels[status]}</h2>
+              <span>{statusLabels[status]}</span>
               <span className="count mono">{group.length}</span>
-              {/* List groups keep their filter in the (sticky) heading. */}
-              {view === "list" && filterRow}
-              <button
-                className="icon-button"
-                aria-label={`New issue in ${statusLabels[status]}`}
-                onClick={() => onAdd(status)}
-                disabled={busy}
-              >
-                <Icon name="plus" />
-              </button>
-            </header>
-            {view === "board" && filterRow}
-            <div className="group-issues">
-              {group.map((issue) => {
-                const project = workspace.projects.find(
-                    (p) => p.id === issue.projectId,
-                  ),
-                  done = issue.subtasks.filter((t) => t.done).length;
-                return (
-                  <button
-                    key={issue.id}
-                    className={`${view === "board" ? "issue-card" : "issue-row"} ${drag === issue.id ? "dragging" : ""}`}
-                    disabled={saving}
-                    draggable={!busy}
-                    onDragStart={(e) => {
-                      setDrag(issue.id);
-                      e.dataTransfer.effectAllowed = "move";
-                      e.dataTransfer.setData("text/plain", issue.id);
-                    }}
-                    onDragEnd={() => {
-                      setDrag(null);
-                      setOver(null);
-                    }}
-                    onDrop={(e) => {
-                      if (drag && !busy) {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        onMove(drag, status, issue.id);
-                        setDrag(null);
-                        setOver(null);
-                      }
-                    }}
-                    onClick={() => onOpen(issue)}
-                  >
-                    <span className="card-top">
-                      <IdTag
-                        className="issue-reference"
-                        text={`${project?.key ?? ""}-${issue.number}`}
-                        color={project ? colors[project.color] : undefined}
-                      />
-                      {issue.starred && (
-                        <Icon name="star" size={12} className="starred" />
-                      )}
-                      <span className="card-priority">
-                        <PriorityIcon priority={issue.priority} />
-                      </span>
-                    </span>
-                    <span className="card-title">{issue.title}</span>
-                    {view === "board" &&
-                      (issue.subtasks.length ? (
-                        <span
-                          className={`subtask-progress${done === issue.subtasks.length ? " complete" : ""}`}
-                        >
-                          <Icon name="check" size={12} />
-                          <span className="mono">
-                            {done}/{issue.subtasks.length} subtasks
-                          </span>
-                          <span className="mini-track">
-                            <span
-                              style={{
-                                width: `${(done / issue.subtasks.length) * 100}%`,
-                              }}
-                            />
-                          </span>
-                        </span>
-                      ) : (
-                        issue.description && (
-                          <span className="card-description">
-                            {issue.description.replace(/[#*_`]/g, "")}
-                          </span>
-                        )
-                      ))}
-                    <span className="card-footer">
-                      {issue.label && (
-                        <span
-                          className="label-chip"
-                          style={{
-                            color: labelColor(issue.label),
-                            borderColor: `color-mix(in srgb, ${labelColor(issue.label)} 25%, transparent)`,
-                            background: `color-mix(in srgb, ${labelColor(issue.label)} 9%, var(--card))`,
-                          }}
-                        >
-                          <span className="label-dot" />
-                          {issue.label}
-                        </span>
-                      )}
-                      {issue.estimate > 0 && (
-                        <span className="estimate mono">
-                          {issue.estimate} pts
-                        </span>
-                      )}
-                      <Avatar name={issue.assignee} />
-                    </span>
-                  </button>
-                );
-              })}
-              {view === "board" ? (
+            </button>
+          ))}
+        </nav>
+      )}
+      <div
+        ref={board}
+        className={view === "board" ? "board" : "issue-groups"}
+        onScroll={(event) => {
+          if (view !== "board" || event.target !== event.currentTarget) return;
+          const left = event.currentTarget.scrollLeft;
+          const columns = Array.from(
+            event.currentTarget.children,
+          ) as HTMLElement[];
+          const nearest = columns.reduce(
+            (best, column, index) =>
+              Math.abs(laneOffset(column) - left) <
+              Math.abs(laneOffset(columns[best]) - left)
+                ? index
+                : best,
+            0,
+          );
+          if (nearest !== lane) setLane(nearest);
+        }}
+      >
+        {lanes.map(({ status, all, group }) => {
+          const filterRow = (
+            <div className="column-filter-row">
+              <ColumnFilterButton
+                status={status}
+                filter={columnFilters[status]}
+                workspace={workspace}
+                username={username}
+                hidden={all.length - group.length}
+                onChange={(filter) => onColumnFilter(status, filter)}
+              />
+            </div>
+          );
+          return (
+            <section
+              key={status}
+              className={`${view === "board" ? "board-column" : "issue-group"} ${over === status ? "drag-over" : ""}`}
+              onDragOver={(e) => {
+                if (drag && !busy) {
+                  e.preventDefault();
+                  setOver(status);
+                }
+              }}
+              onDragLeave={(e) => {
+                if (!e.currentTarget.contains(e.relatedTarget as Node))
+                  setOver(null);
+              }}
+              onDrop={(e) => {
+                e.preventDefault();
+                if (drag && !busy) {
+                  onMove(drag, status, null);
+                  setDrag(null);
+                  setOver(null);
+                }
+              }}
+            >
+              <div className={`column-accent status-${status}`} />
+              <header className="group-heading">
+                <StatusIcon status={status} />
+                <h2>{statusLabels[status]}</h2>
+                <span className="count mono">{group.length}</span>
+                {/* List groups keep their filter in the (sticky) heading. */}
+                {view === "list" && filterRow}
                 <button
-                  className="add-in-column"
+                  className="icon-button"
+                  aria-label={`New issue in ${statusLabels[status]}`}
                   onClick={() => onAdd(status)}
                   disabled={busy}
                 >
-                  <Icon name="plus" size={12} /> New issue
+                  <Icon name="plus" />
                 </button>
-              ) : (
-                !group.length && <p className="issue-group-empty">No issues</p>
-              )}
-            </div>
-          </section>
-        );
-      })}
-    </div>
+              </header>
+              {view === "board" && filterRow}
+              <div className="group-issues">
+                {group.map((issue) => {
+                  const project = workspace.projects.find(
+                      (p) => p.id === issue.projectId,
+                    ),
+                    done = issue.subtasks.filter((t) => t.done).length;
+                  return (
+                    <button
+                      key={issue.id}
+                      className={`${view === "board" ? "issue-card" : "issue-row"} ${drag === issue.id ? "dragging" : ""}`}
+                      disabled={saving}
+                      draggable={!busy}
+                      onDragStart={(e) => {
+                        setDrag(issue.id);
+                        e.dataTransfer.effectAllowed = "move";
+                        e.dataTransfer.setData("text/plain", issue.id);
+                      }}
+                      onDragEnd={() => {
+                        setDrag(null);
+                        setOver(null);
+                      }}
+                      onDrop={(e) => {
+                        if (drag && !busy) {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          onMove(drag, status, issue.id);
+                          setDrag(null);
+                          setOver(null);
+                        }
+                      }}
+                      onClick={() => onOpen(issue)}
+                    >
+                      <span className="card-top">
+                        <IdTag
+                          className="issue-reference"
+                          text={`${project?.key ?? ""}-${issue.number}`}
+                          color={project ? colors[project.color] : undefined}
+                        />
+                        {issue.starred && (
+                          <Icon name="star" size={12} className="starred" />
+                        )}
+                        <span className="card-priority">
+                          <PriorityIcon priority={issue.priority} />
+                        </span>
+                      </span>
+                      <span className="card-title">{issue.title}</span>
+                      {view === "board" &&
+                        (issue.subtasks.length ? (
+                          <span
+                            className={`subtask-progress${done === issue.subtasks.length ? " complete" : ""}`}
+                          >
+                            <Icon name="check" size={12} />
+                            <span className="mono">
+                              {done}/{issue.subtasks.length} subtasks
+                            </span>
+                            <span className="mini-track">
+                              <span
+                                style={{
+                                  width: `${(done / issue.subtasks.length) * 100}%`,
+                                }}
+                              />
+                            </span>
+                          </span>
+                        ) : (
+                          issue.description && (
+                            <span className="card-description">
+                              {issue.description.replace(/[#*_`]/g, "")}
+                            </span>
+                          )
+                        ))}
+                      <span className="card-footer">
+                        {issue.label && (
+                          <span
+                            className="label-chip"
+                            style={{
+                              color: labelColor(issue.label),
+                              borderColor: `color-mix(in srgb, ${labelColor(issue.label)} 25%, transparent)`,
+                              background: `color-mix(in srgb, ${labelColor(issue.label)} 9%, var(--card))`,
+                            }}
+                          >
+                            <span className="label-dot" />
+                            {issue.label}
+                          </span>
+                        )}
+                        {issue.estimate > 0 && (
+                          <span className="estimate mono">
+                            {issue.estimate}{" "}
+                            {issue.estimate === 1 ? "pt" : "pts"}
+                          </span>
+                        )}
+                        <Avatar name={issue.assignee} />
+                      </span>
+                    </button>
+                  );
+                })}
+                {view === "board" ? (
+                  <button
+                    className="add-in-column"
+                    onClick={() => onAdd(status)}
+                    disabled={busy}
+                  >
+                    <Icon name="plus" size={12} /> New issue
+                  </button>
+                ) : (
+                  !group.length && (
+                    <p className="issue-group-empty">No issues</p>
+                  )
+                )}
+              </div>
+            </section>
+          );
+        })}
+      </div>
+    </>
   );
 }

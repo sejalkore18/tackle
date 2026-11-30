@@ -862,7 +862,8 @@ its space to the active view. The browser remembers the desktop layout.
 On narrow screens, navigation uses a dismissible drawer, touch controls have
 larger hit regions, and board columns scroll horizontally inside the board.
 The phone header shows the page or project name at 16 pixels with a 13-pixel ID
-tag and 44-pixel actions (New issue is a flat primary square). The board toolbar
+tag and 44-pixel actions; New issue is a 44-pixel primary square that keeps the
+shared under-glow and top lip, and New project keeps its label. The board toolbar
 uses 16-pixel gutters and 12 pixels between rows: a 44-pixel Board/List switch
 with 15-pixel labels, a 13-pixel issue count and bordered 44-pixel filter
 buttons; labels scroll edge to edge as 36-pixel pills inside 44-pixel hit areas;
@@ -883,7 +884,13 @@ those forms focus their first field. Mobile page containers and dialog footers
 use a 6-pixel minimum bottom inset. Count space that browser chrome or the
 keyboard already excludes from the viewport toward the device safe area.
 The mobile board reserves the same bottom inset, so its columns end above the
-home indicator.
+home indicator. Above it, a lane rail lists every lane as status symbol, name
+and count; the current lane's tab is raised like the selected view switch and
+carries its lane's 28 × 2 status stroke. Tapping a tab scrolls to that lane,
+and swiping lanes moves the selection. Lanes snap to the 16-pixel gutter with
+the next lane peeking in, and each lane heading keeps symbol, name, count,
+column filter and add on one row. Cards use 16-pixel titles, 14-pixel
+descriptions and 13-pixel label chips, and estimates read "1 pt" or "N pts".
 The stacked issue editor places Properties below Sub-issues. On phones, the
 description uses 16-pixel body text in both Write and Preview. Property fields
 and sub-issue titles also use 16-pixel text to prevent focus zoom. Issue toolbar
