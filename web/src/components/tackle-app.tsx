@@ -1532,6 +1532,12 @@ export function TackleApp() {
               }}
               onAdd={addIssue}
               onMove={move}
+              onStar={(issue) =>
+                void commit({
+                  type: "saveIssue",
+                  issue: { ...toInput(issue), starred: !issue.starred },
+                }).catch(() => {})
+              }
               columnFilters={pageColumnFilters}
               onColumnFilter={(status, filter) =>
                 setColumnFilters((all) => ({

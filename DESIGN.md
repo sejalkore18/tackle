@@ -881,6 +881,12 @@ use a 6-pixel minimum bottom inset. Count space that browser chrome or the
 keyboard already excludes from the viewport toward the device safe area.
 The mobile board reserves the same bottom inset, so its columns end above the
 home indicator.
+On touch, holding a board card or list row for 450 ms (without moving more than
+10 pixels) lifts it like a drag preview and opens a charcoal dropdown anchored
+to it: "Move to" with the four status symbols and a check on the current status,
+then Star/Unstar and Open issue. Moves use the same commit as dragging and land
+at the end of the chosen lane. Scrolling the board, tapping outside or Escape
+closes the menu; cards suppress the iOS callout and text selection.
 The stacked issue editor places Properties below Sub-issues. On phones, the
 description uses 16-pixel body text in both Write and Preview. Property fields
 and sub-issue titles also use 16-pixel text to prevent focus zoom. Issue toolbar

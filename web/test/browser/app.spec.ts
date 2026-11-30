@@ -58,6 +58,73 @@ async function openWorkspaceCreator(page: Page) {
   await workspaceSwitcher(page).click();
   await page.getByRole("menuitem", { name: "Create workspace" }).click();
 }
+/** Long-press a phone board card: its menu moves, then opens, the issue. */
+async function checkCardMenu(page: Page) {
+  const card = page.getByRole("button", { name: /Explore keyboard-first/ });
+  const longPress = async () => {
+    await card.scrollIntoViewIfNeeded();
+    // Let lane snapping settle; scrolling the board closes an open menu.
+    await page.waitForTimeout(500);
+    const box = (await card.boundingBox())!;
+    const point = {
+      pointerType: "touch",
+      isPrimary: true,
+      clientX: box.x + box.width / 2,
+      clientY: box.y + 20,
+    };
+    await card.dispatchEvent("pointerdown", point);
+    await page.waitForTimeout(600);
+    await card.dispatchEvent("pointerup", point);
+    await card.dispatchEvent("click");
+  };
+  const menu = page.getByRole("menu", { name: /^Move / });
+
+  // Earlier tests may have moved the issue, so start from its current lane.
+  const lane = (name: string) =>
+    page
+      .locator(".board-column")
+      .filter({ has: page.getByRole("heading", { name, exact: true }) });
+  const start = (await card.evaluate(
+    (element) =>
+      element.closest(".board-column")?.querySelector("h2")?.textContent,
+  ))!;
+  const target = start === "In review" ? "Done" : "In review";
+
+  // A long press opens the menu instead of the issue, on the current status.
+  await longPress();
+  await expect(menu).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(card).toHaveClass(/lifted/);
+  await expect(
+    menu.getByRole("menuitemradio", { name: start }),
+  ).toHaveAttribute("aria-checked", "true");
+  await page.screenshot({ path: "test-results/iphone-card-menu.png" });
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+
+  // Moving uses the same commit as dragging and leaves the issue reachable.
+  await longPress();
+  await menu.getByRole("menuitemradio", { name: target }).click();
+  await expect(menu).toHaveCount(0);
+  await expect(
+    lane(target).getByRole("button", { name: /Explore keyboard-first/ }),
+  ).toBeVisible();
+  await longPress();
+  await expect(
+    menu.getByRole("menuitemradio", { name: target }),
+  ).toHaveAttribute("aria-checked", "true");
+  await menu.getByRole("menuitemradio", { name: start }).click();
+  await expect(
+    lane(start).getByRole("button", { name: /Explore keyboard-first/ }),
+  ).toBeVisible();
+
+  // Open issue still reaches the editor.
+  await longPress();
+  await menu.getByRole("menuitem", { name: "Open issue" }).click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+}
 async function openDescriptionWriter(dialog: Locator) {
   await dialog.getByRole("button", { name: "Write", exact: true }).click();
   return dialog.getByRole("textbox", { name: "Description" });
@@ -2151,6 +2218,8 @@ test("workspace and project creation persist through reload", async ({
   page,
 }, info) => {
   await signIn(page);
+  // Reuses this sign-in; the login limit allows few per test account.
+  if (info.project.name === "iphone") await checkCardMenu(page);
   const toggle = page.getByRole("button", { name: "Open navigation" });
   if (await toggle.isVisible()) await toggle.click();
   // The workspace menu works from the keyboard.
