@@ -333,6 +333,12 @@ and description content where their existing components do.
   with its uppercase initial in the avatar and no subtitle. Truncate
   long usernames with a full-name tooltip, reserving room for the Settings button.
   Leave 16 points between the workspace selector and the New issue/search row.
+- Workspace selector: one full-width 48-point button (radius 10) with a 30-point
+  monogram in the workspace's category colour (category order by list position),
+  the left-aligned name truncated on one line, its project count beneath, and
+  up/down chevrons at the right. It opens a menu headed “Your workspaces” with
+  26-point monograms, the current workspace highlighted with an accent check,
+  and Create workspace last, after a separator. There is no separate create button.
 - Shared header height: 48. Sidebar and main-content header baselines/borders align.
   The main-content header shows workspace/project breadcrumbs. The Projects view
   also provides the New project action. A shared 25-point reload icon button sits

@@ -62,6 +62,7 @@ import {
   purgeDeletedWorkspace,
 } from "../lib/workspace-deletion";
 import { Settings } from "./settings";
+import { WorkspaceSwitcher } from "./workspace-switcher";
 import { Projects } from "./projects";
 import { Pwa, useKeyboardInset } from "./pwa";
 import { Notice, ToastViewport } from "./notice";
@@ -1069,40 +1070,14 @@ export function TackleApp() {
           </button>
         </div>
         <div className="sidebar-body">
-          <div className="workspace-picker">
-            <span className="workspace-avatar">
-              {workspace?.name[0]?.toUpperCase() ?? "T"}
-            </span>
-            <label>
-              <span className="sr-only">Workspace</span>
-              <select
-                aria-label="Workspace"
-                value={workspace?.id ?? openingId ?? ""}
-                disabled={busy || !!pending}
-                onChange={(e) => void selectWorkspace(e.target.value)}
-              >
-                {!workspace && <option value="">Select workspace</option>}
-                {workspaces.map((w) => (
-                  <option key={w.id} value={w.id}>
-                    {w.name}
-                  </option>
-                ))}
-              </select>
-              <small>
-                {projects.length}{" "}
-                {projects.length === 1 ? "project" : "projects"}
-              </small>
-            </label>
-            <button
-              className="icon-button"
-              aria-label="Create workspace"
-              title="Create workspace"
-              onClick={() => setWorkspaceEditor(true)}
-              disabled={busy || !!pending}
-            >
-              <Icon name="plus" size={12} />
-            </button>
-          </div>
+          <WorkspaceSwitcher
+            workspaces={workspaces}
+            currentId={workspace?.id ?? openingId ?? null}
+            projectCount={workspace ? projects.length : null}
+            disabled={busy || !!pending}
+            onSelect={(id) => void selectWorkspace(id)}
+            onCreate={() => setWorkspaceEditor(true)}
+          />
           <div className="sidebar-actions">
             <button
               onClick={() => addIssue()}

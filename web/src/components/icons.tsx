@@ -5,6 +5,7 @@ export type IconName =
   | "sidebar"
   | "star"
   | "chevron"
+  | "selector"
   | "board"
   | "list"
   | "checklist"
@@ -61,6 +62,7 @@ const paths: Record<IconName, React.ReactNode> = {
     <path d="M8 2 L9.76 6.07 L14.18 6.49 L10.85 9.43 L11.82 13.76 L8 11.5 L4.18 13.76 L5.15 9.43 L1.82 6.49 L6.24 6.07Z" />
   ),
   chevron: <path d="M3.5 5.75 8 10.25l4.5-4.5" />,
+  selector: <path d="M5 6 8 3l3 3M5 10l3 3 3-3" />,
   board: (
     <>
       <rect x="2.25" y="2.5" width="4.75" height="11" rx="1.5" />
