@@ -352,7 +352,12 @@ test.describe("issue filters", () => {
     ).toBeFocused();
     dialog = await openAdvanced(page);
     await dialog.getByRole("button", { name: "Clear", exact: true }).click();
-    await page.mouse.click(2, 2);
+    // Phones show the panel full screen, so there is no outside to tap.
+    if (phone)
+      await dialog
+        .getByRole("button", { name: "Discard filter changes" })
+        .click();
+    else await page.mouse.click(2, 2);
     await expect(dialog).toHaveCount(0);
     await expect(page.locator(".issue-card .card-title")).toHaveCount(1);
     await page

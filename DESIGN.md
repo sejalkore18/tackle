@@ -843,8 +843,10 @@ their row with the view switch. The dropdowns and search share a control height.
 The page and column filter panels follow the Rust popup at the app’s 90% zoom.
 Use a 470-pixel outer width on desktop, anchor it to its trigger, and keep the
 surrounding workspace visible at full brightness. Keep the identity header and
-action footer in place while the paired fields scroll. On phones, fit the panel
-to the visual viewport and use the mobile scale: an 18-pixel title with the
+action footer in place while the paired fields scroll. On phones, the panel
+fills the visual viewport like the issue editor, with the header below the top
+safe area, the footer above the home indicator and only the fields scrolling;
+there is no outside area, so the close button dismisses it. Use the mobile scale: an 18-pixel title with the
 active-count pill beside it and a one-line 14-pixel description, 15-pixel
 section headings divided by rules 24 pixels apart, 14-pixel field captions,
 44-pixel chips (15-pixel text) and one full-width 44-pixel picker per row

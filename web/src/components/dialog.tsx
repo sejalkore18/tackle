@@ -1,6 +1,9 @@
 "use client";
 import { useId, useLayoutEffect, useRef, type ReactNode } from "react";
 import { Icon } from "./icons";
+/** Matches the stylesheet's full-screen phone treatment of anchored panels. */
+const PHONE_SHEET = "(max-width: 900px) and (pointer: coarse)";
+
 export function Dialog({
   title,
   titleContext,
@@ -43,6 +46,12 @@ export function Dialog({
     const viewport = window.visualViewport;
     const placeAtAnchor = () => {
       if (!anchor || !dialog.open) return;
+      // Phones show anchored panels full screen, positioned by CSS.
+      if (window.matchMedia(PHONE_SHEET).matches) {
+        dialog.style.removeProperty("left");
+        dialog.style.removeProperty("top");
+        return;
+      }
       const rect = anchor.getBoundingClientRect();
       const { offsetWidth: width, offsetHeight: height } = dialog;
       const viewportWidth = document.documentElement.clientWidth;
