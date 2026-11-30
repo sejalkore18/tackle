@@ -1859,6 +1859,12 @@ test("phone fields avoid focus zoom and controls keep 44-pixel hit areas", async
       ".dialog textarea, .dialog select, .dialog input:not([type='checkbox'])",
     );
     await expectTargets(".subtask-check");
+    // The Starred row is the hit area; its switch keeps its drawn pill shape.
+    await expectTargets(".issue-starred");
+    const starred = (await dialog
+      .locator(".issue-starred input")
+      .boundingBox())!;
+    expect([starred.width, starred.height]).toEqual([34, 20]);
     const toolbar = dialog.getByRole("group", { name: "Markdown formatting" });
     const { x, width } = (await toolbar.boundingBox())!;
     for (const button of await toolbar.getByRole("button").all()) {
