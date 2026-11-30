@@ -3857,7 +3857,7 @@ kbd {
       6px,
       var(--mobile-safe-area-bottom, env(safe-area-inset-bottom)) -
         var(
-          --dialog-keyboard-inset,
+          --keyboard-inset,
           max(
             0px,
             100lvh - var(--dialog-viewport-height, 100dvh) -
@@ -3866,15 +3866,6 @@ kbd {
         )
     );
     padding-bottom: var(--mobile-bottom-inset);
-  }
-  .board {
-    --board-bottom-gap: 6px;
-    padding-bottom: var(--board-bottom-gap);
-  }
-  .board-column .group-issues {
-    padding-bottom: calc(
-      8px + var(--mobile-bottom-inset) - var(--board-bottom-gap)
-    );
   }
 }
 @media (max-width: 900px) and (orientation: landscape) {
