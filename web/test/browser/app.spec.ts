@@ -1380,6 +1380,63 @@ test("issue editor opens without a title caret and fits the title and footer", a
       path: "test-results/desktop-new-issue-wrapped-subtask.png",
     });
   }
+  if (!phone) return;
+
+  // Home Screen apps: fill the screen until the keyboard opens. Browsers
+  // under test cannot emulate the display mode, so report it.
+  await page.addInitScript(() => {
+    const matchMedia = window.matchMedia.bind(window);
+    window.matchMedia = (query) =>
+      query === "(display-mode: standalone)"
+        ? ({
+            ...matchMedia("all"),
+            matches: true,
+            media: query,
+          } as MediaQueryList)
+        : matchMedia(query);
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.reload();
+  await page.getByRole("button", { name: /Explore keyboard-first/ }).click();
+  const editorFooter = dialog.locator(".dialog-footer");
+  const save = dialog.getByRole("button", { name: "Save", exact: true });
+  await editorFooter.evaluate((element) =>
+    element.style.setProperty("--mobile-safe-area-bottom", "34px"),
+  );
+  // iOS reports the closed-keyboard visual viewport without the top safe area.
+  const setVisualViewport = (height: number, offsetTop = 0) =>
+    page.evaluate(
+      ([height, offsetTop]) => {
+        const viewport = window.visualViewport!;
+        Object.defineProperties(viewport, {
+          height: { configurable: true, value: height },
+          offsetTop: { configurable: true, value: offsetTop },
+        });
+        viewport.dispatchEvent(new Event("resize"));
+      },
+      [height, offsetTop],
+    );
+  await setVisualViewport(844 - 59);
+  const bottom = async (locator: Locator) => {
+    const bounds = (await locator.boundingBox())!;
+    return Math.round(bounds.y + bounds.height);
+  };
+  await expect.poll(() => bottom(dialog)).toBe(844);
+  await expect(editorFooter).toHaveCSS("padding-bottom", "34px");
+  expect(await bottom(editorFooter)).toBe(844);
+
+  // A text field with the keyboard open sizes the editor to what remains.
+  await dialog.getByLabel("Issue title", { exact: true }).focus();
+  await setVisualViewport(400, 24);
+  await expect.poll(() => bottom(dialog)).toBe(424);
+  await expect(editorFooter).toHaveCSS("padding-bottom", "6px");
+  await expect(save).toBeInViewport();
+
+  // Closing the keyboard blurs the field and restores the full screen.
+  await dialog.evaluate((element) => element.focus());
+  await setVisualViewport(844 - 59);
+  await expect.poll(() => bottom(dialog)).toBe(844);
+  await expect(editorFooter).toHaveCSS("padding-bottom", "34px");
 });
 
 test("issue modal copies the reference and updates Markdown and sub-issue progress in the draft", async ({
