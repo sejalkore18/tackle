@@ -4890,7 +4890,7 @@ fn collaborator_list_hides_removal_for_non_owners_and_fits_small_windows() {
 fn appearance_themes_persist_and_keep_workspace_actions_on_the_original_issue() {
     for (selected, label, id) in [
         (theme::Theme::Dark, "Dark", "Dark"),
-        (theme::Theme::Light, "Light", "Sejal"),
+        (theme::Theme::Light, "Bluelight", "Sejal"),
     ] {
         let (mut app, ctx, dir) = fixture(&format!("appearance_switch_{label}"));
         let workspace_before = std::fs::read(&app.repo.path).unwrap();
@@ -5028,7 +5028,7 @@ fn appearance_picker_is_keyboard_reachable_and_fits_the_minimum_window() {
             break;
         }
     }
-    assert!(activated, "Light must be reachable with Tab and Return");
+    assert!(activated, "Bluelight must be reachable with Tab and Return");
     assert!(app.appearance.selected == theme::Theme::Light);
     assert!(ctx.style().visuals.dark_mode);
     let (restored, error) = theme::Appearance::load(&app.base_repo);

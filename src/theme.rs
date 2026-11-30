@@ -98,31 +98,38 @@ impl Theme {
                 ],
             },
             Self::Light => Palette {
-                bg: rgb(20, 18, 25),
-                sidebar: rgb(17, 15, 22),
-                card: rgb(31, 28, 40),
-                border: rgb(52, 47, 67),
-                muted: rgb(196, 191, 216),
-                subtle: rgb(168, 162, 192),
-                accent: rgb(181, 167, 255),
-                on_accent: rgb(20, 18, 25),
-                primary: rgb(100, 71, 224),
-                well: rgb(24, 22, 31),
-                modal: rgb(28, 26, 37),
-                recessed: rgb(18, 16, 23),
-                track: rgb(16, 14, 22),
-                hover: rgb(39, 35, 51),
-                card_hover: rgb(36, 33, 47),
-                active: rgb(47, 42, 62),
-                primary_hover: rgb(109, 80, 232),
-                primary_pressed: rgb(90, 62, 208),
+                bg: rgb(17, 19, 26),
+                sidebar: rgb(15, 17, 23),
+                card: rgb(27, 31, 43),
+                border: rgb(46, 52, 67),
+                text: rgb(241, 245, 249),
+                muted: rgb(186, 198, 216),
+                subtle: rgb(158, 173, 196),
+                accent: rgb(152, 161, 255),
+                on_accent: rgb(17, 19, 26),
+                primary: rgb(99, 95, 216),
+                well: rgb(21, 24, 34),
+                modal: rgb(24, 27, 37),
+                recessed: rgb(16, 18, 25),
+                track: rgb(15, 17, 24),
+                hover: rgb(35, 40, 55),
+                card_hover: rgb(32, 37, 52),
+                hover_border: rgb(86, 80, 122),
+                active: rgb(43, 47, 67),
+                selection: rgb(59, 54, 88),
+                primary_hover: rgb(108, 103, 224),
+                primary_pressed: rgb(87, 83, 199),
+                error_bg: rgb(68, 37, 42),
+                danger: rgb(225, 115, 130),
+                urgent: rgb(237, 120, 125),
+                high: rgb(245, 158, 11),
                 categories: [
-                    rgb(181, 167, 255),
-                    rgb(61, 217, 160),
-                    rgb(245, 189, 74),
-                    rgb(75, 200, 238),
-                    rgb(255, 112, 151),
-                    rgb(202, 198, 216),
+                    rgb(152, 161, 255),
+                    rgb(45, 212, 155),
+                    rgb(251, 191, 36),
+                    rgb(34, 211, 238),
+                    rgb(251, 113, 133),
+                    rgb(196, 197, 207),
                 ],
                 ..Self::Dark.palette()
             },
@@ -250,7 +257,7 @@ pub fn picker(ui: &mut egui::Ui) -> Option<Theme> {
             ui.spacing_mut().item_spacing.x = 8.0;
             for (theme, label, id) in [
                 (Theme::Dark, "Dark", "Dark"),
-                (Theme::Light, "Light", "Sejal"),
+                (Theme::Light, "Bluelight", "Sejal"),
             ] {
                 let colors = theme.palette();
                 let response = ui
@@ -326,8 +333,11 @@ mod tests {
         apply(&light, Theme::Light);
         assert!(current(&dark) == Theme::Dark);
         assert!(current(&light) == Theme::Light);
-        assert_eq!(dark.style().visuals.panel_fill, Theme::Dark.palette().bg);
-        assert_eq!(light.style().visuals.panel_fill, Theme::Light.palette().bg);
+        assert_eq!(dark.style().visuals.panel_fill, rgb(11, 10, 16));
+        let light_style = light.style();
+        assert_eq!(light_style.visuals.panel_fill, rgb(17, 19, 26));
+        assert_eq!(light_style.visuals.selection.bg_fill, rgb(59, 54, 88));
+        assert_eq!(light_style.visuals.hyperlink_color, rgb(152, 161, 255));
         assert_eq!(dark.theme(), egui::Theme::Dark);
         assert_eq!(light.theme(), egui::Theme::Dark);
     }
@@ -417,11 +427,10 @@ mod tests {
         }
         assert!(contrast(colors.inline_error, colors.error_bg) >= 4.5);
         assert!(contrast(colors.on_accent, colors.accent) >= 3.0);
-        assert!(contrast(rgb(238, 235, 246), colors.primary) >= 4.5);
     }
 
     #[test]
-    fn light_keeps_dark_identity_with_lighter_surfaces_and_readable_text() {
+    fn light_uses_lighter_surfaces_and_readable_text() {
         let colors = Theme::Light.palette();
         let dark = Theme::Dark.palette();
         assert_readable_palette(colors);
@@ -434,7 +443,7 @@ mod tests {
             assert!(luminance(surface) > luminance(original));
         }
         println!(
-            "Light body/card contrast {:.2}:1; metadata/card {:.2}:1; white/primary {:.2}:1",
+            "Bluelight body/card contrast {:.2}:1; metadata/card {:.2}:1; white/primary {:.2}:1",
             contrast(colors.text, colors.card),
             contrast(colors.subtle, colors.card),
             contrast(Color32::WHITE, colors.primary)

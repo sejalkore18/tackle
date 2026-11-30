@@ -11,12 +11,12 @@ export const statusLabels: Record<Status, string> = {
 };
 // Saved project color indexes map to these hues; keep the order stable.
 export const colors = [
-  "#a796ff",
-  "#3dd9a0",
-  "#f5bd4a",
-  "#4bc8ee",
-  "#ff7097",
-  "#cac6d8",
+  "var(--project-violet, #a796ff)",
+  "var(--green)",
+  "var(--amber)",
+  "var(--cyan)",
+  "var(--rose)",
+  "var(--project-neutral, #cac6d8)",
 ];
 export const recordId = z
   .string()
