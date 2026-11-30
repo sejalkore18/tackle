@@ -950,9 +950,7 @@ kbd {
 .column-filter-hidden {
   color: var(--subtle);
 }
-.issue-group .column-filter-row {
-  padding: 0 14px 8px;
-}
+
 /* Geometry mirrors the egui filter popup at the native app's 90% zoom. */
 .dialog.dialog-anchored {
   --filter-frame: color-mix(in srgb, var(--border), var(--text) 5%);
@@ -1863,10 +1861,22 @@ kbd {
 .issue-group .column-accent {
   display: none;
 }
+/* Group headings stay pinned while their rows scroll beneath them. */
 .issue-group .group-heading {
+  position: sticky;
+  top: 0;
+  z-index: 2;
   min-height: 46px;
   padding: 4px 14px;
   border-radius: 13px 13px 0 0;
+  background: var(--well);
+}
+.issue-group .group-heading .column-filter-row {
+  margin-left: auto;
+  padding: 0;
+}
+.issue-group .group-heading .column-filter-row + .icon-button {
+  margin-left: 0;
 }
 .issue-group .group-heading .count {
   color: var(--muted);
@@ -4112,13 +4122,40 @@ kbd {
     min-height: 44px;
     font-size: 13px;
   }
+  /* No top padding, so pinned group headings meet the toolbar edge. */
   .issue-groups {
-    padding: 12px max(12px, env(safe-area-inset-right)) 0
+    padding: 0 max(12px, env(safe-area-inset-right)) 0
       max(12px, env(safe-area-inset-left));
   }
+  .issue-group:first-child {
+    margin-top: 12px;
+  }
+  .issue-group {
+    position: relative;
+  }
+  .issue-group .column-accent {
+    display: block;
+    top: -1px;
+  }
   .issue-group .group-heading {
-    min-height: 52px;
-    padding-inline: 12px 6px;
+    min-height: 48px;
+    padding: 0 6px 0 16px;
+    border-bottom: 1px solid var(--border);
+  }
+  /* The heading's own rule separates it from the first row. */
+  .issue-group .group-heading + .group-issues > :first-child {
+    border-top: 0;
+  }
+  .issue-group .group-heading h2 {
+    font-size: 15px;
+  }
+  .issue-group .group-heading .count {
+    font-size: 13px;
+  }
+  .issue-group .column-filter {
+    min-height: 28px;
+    padding: 0 10px;
+    font-size: 13px;
   }
   .issue-row {
     grid-template-columns: minmax(80px, auto) minmax(0, 1fr);

@@ -487,7 +487,10 @@ the outline toward the hover outline, and increases elevation; every card keeps 
 one-point top-edge highlight.
 
 Grouped lists preserve the same issue identity and semantic colors in a denser
-row presentation. Keep priorities, identifiers, title, labels, dates, and avatars
+row presentation. Each group heading holds its status symbol, name, count,
+column filter and add action, and stays pinned to the top of the list while its
+rows scroll beneath it. On phones the heading is 48 pixels with a 15-pixel name,
+meets the toolbar edge when pinned, and the group shows its status stroke. Keep priorities, identifiers, title, labels, dates, and avatars
 aligned; hide optional metadata when space is constrained.
 
 The roadmap opens with a 26-point title and a one-sentence workspace summary
