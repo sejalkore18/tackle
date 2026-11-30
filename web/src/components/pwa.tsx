@@ -27,6 +27,36 @@ export function useHomeScreen() {
   return mode;
 }
 
+/**
+ * Publishes how much of the layout viewport the on-screen keyboard covers as
+ * `--keyboard-inset`, so bottom safe-area padding is only dropped under the
+ * keyboard. iOS Home Screen apps report 100lvh taller than the layout
+ * viewport, so CSS alone cannot tell.
+ */
+export function useKeyboardInset() {
+  useEffect(() => {
+    const viewport = window.visualViewport;
+    if (!viewport) return;
+    const root = document.documentElement;
+    const update = () => {
+      if (Math.abs(viewport.scale - 1) < 0.01)
+        root.style.setProperty(
+          "--keyboard-inset",
+          `${Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop)}px`,
+        );
+      else root.style.removeProperty("--keyboard-inset");
+    };
+    update();
+    viewport.addEventListener("resize", update);
+    viewport.addEventListener("scroll", update);
+    return () => {
+      viewport.removeEventListener("resize", update);
+      viewport.removeEventListener("scroll", update);
+      root.style.removeProperty("--keyboard-inset");
+    };
+  }, []);
+}
+
 export function HomeScreenInstructions() {
   return (
     <ol>

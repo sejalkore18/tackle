@@ -63,7 +63,7 @@ import {
 } from "../lib/workspace-deletion";
 import { Settings } from "./settings";
 import { Projects } from "./projects";
-import { Pwa } from "./pwa";
+import { Pwa, useKeyboardInset } from "./pwa";
 import { Notice, ToastViewport } from "./notice";
 
 type Page = "today" | "all" | "projects" | "settings" | string;
@@ -146,6 +146,7 @@ export function TackleApp() {
     if (!workspace.projects.some((p) => p.id === page))
       setPage(workspace.projects[0]?.id ?? "projects");
   }, [workspace, page]);
+  useKeyboardInset();
   useEffect(() => {
     const query = matchMedia("(max-width: 900px)");
     const changed = () => {

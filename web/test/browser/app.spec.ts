@@ -1237,8 +1237,23 @@ test("workspace screens keep navigation and content readable", async ({
     await board.evaluate((element) => {
       element.style.setProperty("--mobile-safe-area-bottom", "34px");
     });
-    await expect(board).toHaveCSS("padding-bottom", "6px");
-    expect((await column.boundingBox())!.height).toBe(browserHeight);
+    // Columns end above the home indicator, even in Home Screen apps that
+    // report 100lvh taller than the layout viewport.
+    await expect(board).toHaveCSS("padding-bottom", "34px");
+    expect((await column.boundingBox())!.height).toBe(browserHeight - 28);
+    await page.evaluate(() => {
+      Object.defineProperty(window, "innerHeight", {
+        configurable: true,
+        value: 641,
+      });
+      const viewport = window.visualViewport!;
+      Object.defineProperty(viewport, "height", {
+        configurable: true,
+        value: 641,
+      });
+      viewport.dispatchEvent(new Event("resize"));
+    });
+    await expect(board).toHaveCSS("padding-bottom", "34px");
     await page.screenshot({ path: "test-results/mobile-compact-board.png" });
     await issues.evaluate((element) => {
       element.scrollTop = element.scrollHeight;
