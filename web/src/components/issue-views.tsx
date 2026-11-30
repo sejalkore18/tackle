@@ -1,5 +1,5 @@
 "use client";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   assigneeLabel,
   colors,
@@ -60,6 +60,7 @@ export function IssueViews({
 }) {
   const [drag, setDrag] = useState<string | null>(null),
     [over, setOver] = useState<string | null>(null),
+    [lane, setLane] = useState(0),
     [menu, setMenu] = useState<{
       issue: Issue;
       anchor: HTMLElement;
@@ -75,17 +76,75 @@ export function IssueViews({
   const endPress = () => {
     if (press.current) window.clearTimeout(press.current.timer);
   };
+  const board = useRef<HTMLDivElement>(null),
+    rail = useRef<HTMLElement>(null);
+  const lanes = statuses.map((status) => {
+    const all = issues.filter((i) => i.status === status);
+    return {
+      status,
+      all,
+      group: all.filter((i) => matchesFilter(columnFilters[status], i, now)),
+    };
+  });
+  /** Scroll offset that puts a lane against the board's left padding. */
+  const laneOffset = (column: HTMLElement) =>
+    column.offsetLeft -
+    parseFloat(getComputedStyle(board.current!).paddingLeft);
+  const showLane = (index: number) => {
+    const column = board.current?.children[index] as HTMLElement | undefined;
+    if (!column) return;
+    board.current!.scrollTo({ left: laneOffset(column), behavior: "smooth" });
+    setLane(index);
+  };
+  useEffect(() => {
+    rail.current?.children[lane]?.scrollIntoView({
+      block: "nearest",
+      inline: "nearest",
+    });
+  }, [lane]);
   return (
     <>
+      {view === "board" && (
+        <nav className="lane-rail" ref={rail} aria-label="Board lanes">
+          {lanes.map(({ status, group }, index) => (
+            <button
+              key={status}
+              type="button"
+              aria-current={lane === index || undefined}
+              aria-label={`${statusLabels[status]}, ${group.length} ${group.length === 1 ? "issue" : "issues"}`}
+              onClick={() => showLane(index)}
+            >
+              <span className={`column-accent status-${status}`} />
+              <StatusIcon status={status} />
+              <span>{statusLabels[status]}</span>
+              <span className="count mono">{group.length}</span>
+            </button>
+          ))}
+        </nav>
+      )}
       <div
+        ref={board}
         className={view === "board" ? "board" : "issue-groups"}
-        onScroll={() => setMenu(null)}
+        onScroll={(event) => {
+          if (event.target !== event.currentTarget) return;
+          setMenu(null);
+          if (view !== "board") return;
+          const left = event.currentTarget.scrollLeft;
+          const columns = Array.from(
+            event.currentTarget.children,
+          ) as HTMLElement[];
+          const nearest = columns.reduce(
+            (best, column, index) =>
+              Math.abs(laneOffset(column) - left) <
+              Math.abs(laneOffset(columns[best]) - left)
+                ? index
+                : best,
+            0,
+          );
+          if (nearest !== lane) setLane(nearest);
+        }}
       >
-        {statuses.map((status) => {
-          const all = issues.filter((i) => i.status === status),
-            group = all.filter((i) =>
-              matchesFilter(columnFilters[status], i, now),
-            );
+        {lanes.map(({ status, all, group }) => {
           return (
             <section
               key={status}
@@ -259,7 +318,8 @@ export function IssueViews({
                         )}
                         {issue.estimate > 0 && (
                           <span className="estimate mono">
-                            {issue.estimate} pts
+                            {issue.estimate}{" "}
+                            {issue.estimate === 1 ? "pt" : "pts"}
                           </span>
                         )}
                         <Avatar name={issue.assignee} />

@@ -178,6 +178,30 @@ test("native-style views and themes fit desktop and mobile widths", async ({
   await page.screenshot({
     path: `test-results/${info.project.name}-board.png`,
   });
+  // A single-point estimate reads in the singular.
+  await expect(
+    page
+      .getByRole("button", { name: /Explore keyboard-first/ })
+      .locator(".estimate"),
+  ).toHaveText("1 pt");
+  const rail = page.getByRole("navigation", { name: "Board lanes" });
+  if (info.project.name === "iphone") {
+    // The lane rail jumps between lanes and follows the board's scroll.
+    const lanes = rail.getByRole("button");
+    await expect(lanes).toHaveCount(4);
+    await expect(lanes.first()).toHaveAttribute("aria-current", "true");
+    await lanes.nth(2).click();
+    await expect(lanes.nth(2)).toHaveAttribute("aria-current", "true");
+    await expect
+      .poll(() => page.locator(".board").evaluate((board) => board.scrollLeft))
+      .toBeGreaterThan(0);
+    await page
+      .locator(".board")
+      .evaluate((board) => board.scrollTo({ left: 0 }));
+    await expect(lanes.first()).toHaveAttribute("aria-current", "true");
+  } else {
+    await expect(rail).toBeHidden();
+  }
   await page.getByRole("button", { name: "List", exact: true }).click();
   await page.screenshot({ path: `test-results/${info.project.name}-list.png` });
   await navigate(page, "Projects");
