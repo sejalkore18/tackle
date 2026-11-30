@@ -107,6 +107,12 @@ function IssueProperty({
   );
 }
 
+/** Saved creation date in the local format; legacy issues may have none. */
+const createdDate = (createdAt: number | null) =>
+  createdAt === null
+    ? "Unknown"
+    : new Date(createdAt * 1000).toLocaleDateString();
+
 function GrowingTextarea({
   className,
   value,
@@ -502,6 +508,11 @@ export function IssueEditor({
                   maxLength={4000}
                 />
               </div>
+              {current && (
+                <p className="issue-created">
+                  Created {createdDate(current.createdAt)}
+                </p>
+              )}
               <div className="description-header">
                 <span>
                   <Icon name="list" size={14} /> Description
@@ -1085,11 +1096,7 @@ export function IssueEditor({
             {current && (
               <dl className="issue-date muted">
                 <dt>Created</dt>
-                <dd className="mono">
-                  {current.createdAt === null
-                    ? "Unknown"
-                    : new Date(current.createdAt * 1000).toLocaleDateString()}
-                </dd>
+                <dd className="mono">{createdDate(current.createdAt)}</dd>
               </dl>
             )}
           </aside>
