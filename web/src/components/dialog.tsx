@@ -64,21 +64,8 @@ export function Dialog({
       dialog.style.left = `${Math.max(inset, Math.min(x, right - width))}px`;
       dialog.style.top = `${Math.max(top, Math.min(y, bottom - height))}px`;
     };
-    // iOS Home Screen apps report a visual viewport (and 100dvh) shorter than
-    // the screen by the top safe area even without a keyboard, so there the
-    // dialog fills the large viewport unless a text field could have the
-    // keyboard open. Only visual viewport events re-evaluate this, so a blur
-    // alone never moves the footer under a pending tap while the keyboard is
-    // still closing.
-    const standalone = window.matchMedia("(display-mode: standalone)").matches;
     const updateViewport = () => {
-      if (!viewport || Math.abs(viewport.scale - 1) >= 0.01) {
-        dialog.style.removeProperty("--dialog-viewport-height");
-        dialog.style.removeProperty("--dialog-viewport-top");
-      } else if (standalone && !acceptsText(document.activeElement, dialog)) {
-        dialog.style.setProperty("--dialog-viewport-height", "100lvh");
-        dialog.style.setProperty("--dialog-viewport-top", "0px");
-      } else {
+      if (viewport && Math.abs(viewport.scale - 1) < 0.01) {
         dialog.style.setProperty(
           "--dialog-viewport-height",
           `${viewport.height}px`,
@@ -87,6 +74,9 @@ export function Dialog({
           "--dialog-viewport-top",
           `${viewport.offsetTop}px`,
         );
+      } else {
+        dialog.style.removeProperty("--dialog-viewport-height");
+        dialog.style.removeProperty("--dialog-viewport-top");
       }
       placeAtAnchor();
     };
@@ -199,27 +189,4 @@ export function Dialog({
       {children}
     </dialog>
   );
-}
-
-const nonTextInputs = new Set([
-  "button",
-  "checkbox",
-  "color",
-  "file",
-  "hidden",
-  "image",
-  "radio",
-  "range",
-  "reset",
-  "submit",
-]);
-
-/** Whether focus is on a field inside the dialog that opens a text keyboard. */
-function acceptsText(element: Element | null, dialog: HTMLDialogElement) {
-  if (!(element instanceof HTMLElement) || !dialog.contains(element))
-    return false;
-  if (element instanceof HTMLTextAreaElement) return !element.readOnly;
-  if (element instanceof HTMLInputElement)
-    return !element.readOnly && !nonTextInputs.has(element.type);
-  return element.isContentEditable;
 }
