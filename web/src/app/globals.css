@@ -120,6 +120,9 @@ body {
   font-size: 13px;
   font-synthesis: style;
   -webkit-font-smoothing: antialiased;
+  /* Keep the fixed mobile type scale when iOS rotates to landscape. */
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
 }
 button,
 input,
@@ -3506,7 +3509,8 @@ kbd {
   }
   .filter-toggle[aria-expanded="true"] {
     color: var(--accent);
-    background: var(--card);
+    border-color: color-mix(in srgb, var(--border), var(--accent) 35%);
+    background: var(--hover);
   }
   html,
   body {
@@ -3636,10 +3640,12 @@ kbd {
       max(4px, env(safe-area-inset-left));
     gap: 4px;
   }
+  /* Phone header and board toolbar share the mobile type scale. */
   .breadcrumb {
-    gap: 6px;
+    gap: 8px;
     flex: 1;
-    font-size: 12px;
+    font-size: 16px;
+    line-height: 22px;
   }
   .breadcrumb > .icon,
   .breadcrumb > .slash,
@@ -3652,26 +3658,45 @@ kbd {
   }
   .breadcrumb strong {
     max-width: 150px;
+    font-weight: 600;
+  }
+  .breadcrumb .id-tag {
+    --tag-height: 24px;
+    font-size: 13px;
+  }
+  .app-header .icon-button svg {
+    width: 20px;
+    height: 20px;
   }
   .header-actions {
-    gap: 2px;
+    gap: 4px;
   }
   .header-actions .primary {
+    width: 44px;
     min-width: 44px;
-    padding: 10px;
+    height: 44px;
+    padding: 0;
+    border-radius: 10px;
+    box-shadow: none;
+  }
+  .header-actions .primary svg {
+    width: 18px;
+    height: 18px;
   }
   .header-actions .primary span {
     display: none;
   }
   .toolbar {
-    padding: 10px max(12px, env(safe-area-inset-right)) 10px
-      max(12px, env(safe-area-inset-left));
-    gap: 10px;
+    --toolbar-gutter: max(16px, env(safe-area-inset-left));
+    padding: 12px max(16px, env(safe-area-inset-right)) 12px
+      var(--toolbar-gutter);
+    gap: 12px;
     flex-shrink: 0;
   }
   .view-controls {
     width: 100%;
     justify-content: space-between;
+    gap: 8px;
   }
   .segmented {
     padding: 2px;
@@ -3681,6 +3706,30 @@ kbd {
     font-size: 13px;
     padding: 7px 12px;
   }
+  .view-controls .segmented {
+    gap: 0;
+    padding: 0;
+    border-radius: 11px;
+  }
+  .view-controls .segmented button {
+    gap: 8px;
+    padding: 0 14px;
+    border-radius: 10px;
+    font-size: 15px;
+    font-weight: 500;
+  }
+  .view-controls .segmented svg,
+  .filter-toggle svg,
+  .advanced-filter svg,
+  .toolbar-filters .search-field > svg {
+    width: 18px;
+    height: 18px;
+  }
+  .filter-toggle {
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--card);
+  }
   .toolbar-filters {
     width: 100%;
     flex: 1;
@@ -3689,19 +3738,37 @@ kbd {
     margin: 0;
     gap: 8px;
   }
+  /* Same chevron as the app's other pickers, not the native arrows. */
   .toolbar-filters select {
+    appearance: none;
     font-size: 16px;
     max-width: none;
+    min-width: 0;
     min-height: 44px;
     height: 44px;
-    flex: 1;
-    padding: 6px;
+    flex: 1 1 0;
+    padding: 0 36px 0 12px;
+    border-radius: 10px;
+    background: var(--card)
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23827d9a' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 5.75 8 10.25l4.5-4.5'/%3E%3C/svg%3E")
+      no-repeat right 12px center / 16px;
+  }
+  .advanced-filter {
+    flex: 0 0 44px;
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+    padding: 0;
+    border-radius: 10px;
   }
   .toolbar-filters .search-field {
     order: -1;
     width: 100%;
     flex: 1 1 100%;
     height: 44px;
+    gap: 10px;
+    padding: 0 12px 0 14px;
+    border-radius: 10px;
   }
   .search-field input {
     font-size: 16px;
@@ -3714,22 +3781,45 @@ kbd {
     height: 32px;
     padding: 8px;
   }
+  /* Labels scroll edge to edge as 36-pixel pills inside 44-pixel hit areas. */
   .label-filters {
-    width: 100%;
-    flex-basis: 100%;
+    width: auto;
+    /* Fill the row including the gutters the negative margins reclaim. */
+    flex: 0 0 calc(100% + 2 * var(--toolbar-gutter));
     order: 2;
-    gap: 2px;
-    margin: 0 -2px;
+    gap: 4px;
+    margin: -4px calc(-1 * var(--toolbar-gutter));
+    padding: 0 var(--toolbar-gutter);
   }
-  .label-filters button {
+  .label-filters button,
+  .label-filters button.selected {
     flex-shrink: 0;
+    gap: 8px;
+    height: 44px;
     min-height: 44px;
     min-width: 44px;
-    font-size: 12px;
-    padding: 6px 10px;
+    padding: 0 14px;
+    border: solid transparent;
+    border-width: 4px 0;
+    border-radius: 22px;
+    background-clip: padding-box;
+    font-size: 15px;
+    font-weight: 500;
+  }
+  .label-filters button.selected {
+    background-color: var(--active);
+    box-shadow: inset 0 0 0 1px
+      color-mix(in srgb, var(--border), var(--accent) 35%);
+  }
+  .label-filters .label-dot {
+    width: 8px;
+    height: 8px;
+    min-width: 8px;
   }
   .toolbar .issue-count {
-    font-size: 11px;
+    color: var(--muted);
+    font-size: 13px;
+    line-height: 16px;
   }
   .board {
     display: flex;
