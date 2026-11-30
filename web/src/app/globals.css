@@ -3671,11 +3671,11 @@ kbd {
   .header-actions {
     gap: 4px;
   }
+  /* Icon-only New issue is a 44-pixel square; New project keeps its label. */
   .header-actions .primary {
-    width: 44px;
     min-width: 44px;
     height: 44px;
-    padding: 0;
+    padding: 0 13px;
     border-radius: 10px;
     box-shadow: none;
   }
