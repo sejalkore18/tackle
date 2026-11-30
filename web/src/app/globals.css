@@ -3856,10 +3856,13 @@ kbd {
     --mobile-bottom-inset: max(
       6px,
       var(--mobile-safe-area-bottom, env(safe-area-inset-bottom)) -
-        max(
-          0px,
-          100lvh - var(--dialog-viewport-height, 100dvh) -
-            var(--dialog-viewport-top, 0px)
+        var(
+          --dialog-keyboard-inset,
+          max(
+            0px,
+            100lvh - var(--dialog-viewport-height, 100dvh) -
+              var(--dialog-viewport-top, 0px)
+          )
         )
     );
     padding-bottom: var(--mobile-bottom-inset);

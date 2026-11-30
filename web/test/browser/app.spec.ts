@@ -1378,6 +1378,21 @@ test("issue editor opens without a title caret and fits the title and footer", a
       element.style.setProperty("--mobile-safe-area-bottom", "34px"),
     );
     await expect(footer).toHaveCSS("padding-bottom", "34px");
+    // Home Screen apps report 100lvh taller than the layout viewport even with
+    // the keyboard closed; that must not eat the home-indicator padding.
+    await page.evaluate(() => {
+      const viewport = window.visualViewport!;
+      Object.defineProperty(window, "innerHeight", {
+        configurable: true,
+        value: 641,
+      });
+      Object.defineProperties(viewport, {
+        height: { configurable: true, value: 641 },
+        offsetTop: { configurable: true, value: 0 },
+      });
+      viewport.dispatchEvent(new Event("resize"));
+    });
+    await expect(footer).toHaveCSS("padding-bottom", "34px");
     await page.evaluate(() => {
       const viewport = window.visualViewport!;
       Object.defineProperties(viewport, {

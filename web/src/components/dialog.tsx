@@ -74,9 +74,17 @@ export function Dialog({
           "--dialog-viewport-top",
           `${viewport.offsetTop}px`,
         );
+        // The keyboard covers the layout viewport below the visual one. iOS
+        // Home Screen apps report 100lvh taller than the layout viewport, so
+        // measure here instead of in CSS.
+        dialog.style.setProperty(
+          "--dialog-keyboard-inset",
+          `${Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop)}px`,
+        );
       } else {
         dialog.style.removeProperty("--dialog-viewport-height");
         dialog.style.removeProperty("--dialog-viewport-top");
+        dialog.style.removeProperty("--dialog-keyboard-inset");
       }
       placeAtAnchor();
     };
