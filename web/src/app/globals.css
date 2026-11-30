@@ -2200,6 +2200,9 @@ kbd {
   padding: 32px;
   min-width: 0;
 }
+.issue-created {
+  display: none;
+}
 .issue-title-field {
   position: relative;
   font-size: 24px;
@@ -3748,13 +3751,24 @@ kbd {
   .dialog-header h2 {
     font-size: 16px;
   }
-  .dialog-title-badge h2 {
-    font-size: 11px;
+  .dialog-title-badge {
+    height: 32px;
   }
+  .dialog-title-badge h2 {
+    font-size: 13px;
+  }
+  /* A 32-pixel chip whose copy button still has a 44-pixel hit area. */
   .dialog-title-badge .icon-button {
-    width: 44px;
-    min-width: 44px;
-    height: 44px;
+    position: relative;
+    width: 32px;
+    min-width: 32px;
+    height: 30px;
+    min-height: 30px;
+  }
+  .dialog-title-badge .icon-button::after {
+    content: "";
+    position: absolute;
+    inset: -7px -6px;
   }
   .dialog-close-hint {
     display: none;
@@ -3773,15 +3787,24 @@ kbd {
   .dialog button {
     min-height: 44px;
   }
+  /* Phone issue dialog: one scroll of heading-plus-card sections, 24 apart. */
   .editor-main {
-    padding: 20px var(--dialog-inline-end) 20px var(--dialog-inline-start);
+    padding: 20px var(--dialog-inline-end) 0 var(--dialog-inline-start);
   }
   .issue-title-field {
-    font-size: 20px;
+    font-size: 22px;
+    line-height: 28px;
+  }
+  .issue-created {
+    display: block;
+    margin-top: 6px;
+    color: var(--muted);
+    font-size: 13px;
+    line-height: 16px;
   }
   .description-input {
     min-height: 140px;
-    line-height: 1.7;
+    line-height: 24px;
   }
   .description-input,
   .markdown,
@@ -3792,25 +3815,45 @@ kbd {
   .dialog .growing-textarea textarea {
     font: inherit;
   }
+  .description-header,
+  .subtasks-header,
+  .editor-inspector > h3 {
+    min-height: 36px;
+    margin: 0 0 10px;
+    padding: 0;
+    border: 0;
+    color: var(--text);
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 20px;
+  }
   .description-header {
-    margin-top: 16px;
-    font-size: 13px;
+    margin-top: 24px;
+  }
+  .description-header > span > svg {
+    display: none;
   }
   .description-header .segmented button {
-    font-size: 12px;
-    min-height: 44px;
-    padding: 6px 12px;
+    min-height: 30px;
+    height: 30px;
+    padding: 0 12px;
+    font-size: 14px;
+    font-weight: 500;
   }
   .format-toolbar {
     gap: 0;
-    padding-inline: 4px;
+    padding: 0 4px;
   }
   /* Buttons share the row so every action fits at 320 points. */
   .format-toolbar button {
     flex: 1 1 44px;
     min-width: 0;
     max-width: 44px;
-    font-size: 11px;
+    font-size: 15px;
+  }
+  .format-toolbar svg {
+    width: 18px;
+    height: 18px;
   }
   .markdown h1 {
     font-size: 19px;
@@ -3830,50 +3873,136 @@ kbd {
   .markdown h6 {
     font-size: 12.5px;
   }
-  .markdown-editor-footer,
+  .markdown-editor-footer {
+    min-height: 36px;
+    padding: 0 14px;
+    font-size: 13px;
+  }
   .issue-estimate-unit {
-    font-size: 9px;
+    font-size: 13px;
+  }
+  .subtasks-section {
+    margin-top: 24px;
+  }
+  .subtasks-header {
+    display: flex;
+    align-items: center;
+    gap: 10px;
   }
   .subtasks-header h3 {
-    font-size: 13px;
+    color: inherit;
+    font-size: inherit;
+    font-weight: inherit;
   }
   .subtasks-count {
-    font-size: 11px;
+    padding: 2px 8px;
+    border: 0;
+    background: var(--hover);
+    color: var(--muted);
+    font-family: var(--font-ui);
+    font-size: 13px;
+    font-weight: 400;
+    line-height: 16px;
+  }
+  .add-subtask {
+    min-height: 48px;
+    font-size: 15px;
+    font-weight: 500;
   }
   .editor-inspector {
-    border-left: 0;
-    border-top: 1px solid var(--border);
-    padding: 16px var(--dialog-inline-end) 22px var(--dialog-inline-start);
+    border: 0;
+    background: transparent;
+    padding: 24px var(--dialog-inline-end) 24px var(--dialog-inline-start);
   }
-  .editor-inspector > h3 {
-    margin-bottom: 8px;
-    font-size: 13px;
-  }
+  /* Created moves under the title on phones. */
   .issue-date {
-    font-size: 13px;
-  }
-  .issue-date dd {
-    font-size: 12px;
+    display: none;
   }
   .issue-assignee-mark {
     font-size: 7px;
   }
+  /* Properties form one grouped card: label left, value right, 48-pixel rows. */
   .issue-property,
-  .issue-starred,
-  .add-subtask {
-    font-size: 11px;
-  }
-  /* Property names sit beside 16px values, so keep them readable. */
-  .issue-property > span:first-child,
-  .issue-starred > span {
-    font-size: 14px;
-  }
-  .issue-property {
-    grid-template-columns: 85px minmax(0, 1fr);
+  .issue-starred {
+    grid-template-columns: 84px minmax(0, 1fr);
+    gap: 10px;
     min-height: 48px;
+    margin: 0;
+    padding: 0 14px;
+    border: 1px solid var(--border);
+    border-top-width: 0;
+    border-radius: 0;
+    background: var(--card);
+    font-size: 16px;
+  }
+  .editor-inspector > h3 + .issue-property {
+    border-top-width: 1px;
+    border-radius: 12px 12px 0 0;
   }
   .issue-starred {
+    border-radius: 0 0 12px 12px;
+  }
+  .issue-property > span:first-child,
+  .issue-starred > span {
+    color: var(--muted);
+    font-size: 14px;
+    font-weight: 500;
+  }
+  .issue-property-value
+    > :is(
+      .icon,
+      .status-icon,
+      .priority,
+      .issue-project-mark,
+      .label-dot,
+      .issue-assignee-mark
+    ) {
+    left: 0;
+  }
+  .dialog .issue-property-value :is(input, select),
+  .issue-property-tinted :is(input, select) {
+    height: 46px;
     min-height: 44px;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+  }
+  .dialog .issue-property-value select {
+    padding-right: 20px;
+  }
+  .issue-property-value:has(select:enabled)::after {
+    right: 2px;
+  }
+  .dialog
+    .issue-property-value
+    :is(
+      .icon,
+      .status-icon,
+      .priority,
+      .issue-project-mark,
+      .label-dot,
+      .issue-assignee-mark
+    )
+    + :is(input, select) {
+    padding-left: 26px;
+  }
+  .dialog .issue-property-value input:not([type="number"]) {
+    field-sizing: content;
+    width: auto;
+    min-width: 0;
+    max-width: 100%;
+    text-align: right;
+  }
+  .dialog .issue-property-value input[type="number"] {
+    width: 84px;
+    height: 32px;
+    min-height: 32px;
+    padding: 0 34px 0 8px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--well);
+    text-align: right;
   }
   /* The whole row is the hit area, so keep the switch at its drawn size. */
   .issue-starred input[type="checkbox"] {
@@ -3906,29 +4035,37 @@ kbd {
     padding: 14px;
   }
   .dialog-footer {
-    padding: 8px var(--dialog-inline-end) 0 var(--dialog-inline-start);
+    padding: 12px var(--dialog-inline-end) 0 var(--dialog-inline-start);
     gap: 8px;
   }
   .dialog-actions {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
     flex: 1;
   }
   .dialog-actions > button {
     min-width: 0;
-    padding: 6px 8px;
-    line-height: 1.3;
+    height: 44px;
+    padding: 0 8px;
+    border-radius: 10px;
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 20px;
   }
   .dialog-actions kbd {
     display: none;
   }
   .editor-utilities {
-    gap: 2px;
+    gap: 8px;
     margin: 0;
   }
   .editor-utilities .icon-button {
     min-width: 44px;
     width: 44px;
+    height: 44px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
   }
   .editor-utilities .copy-feedback {
     position: absolute;

@@ -1357,6 +1357,9 @@ test("issue editor opens without a title caret and fits the title and footer", a
   baseURL,
 }, info) => {
   const phone = info.project.name === "iphone";
+  // Phones use the 22/28 mobile title; desktop keeps 24/30.
+  const oneLine = phone ? "29px" : "31px";
+  const twoLines = phone ? "57px" : "61px";
   await openFixtureWorkspace(page, baseURL!);
   if (phone) await page.setViewportSize({ width: 320, height: 700 });
   const issue = page.getByRole("button", { name: /Explore keyboard-first/ });
@@ -1383,18 +1386,18 @@ test("issue editor opens without a title caret and fits the title and footer", a
   }
   await title.fill("Short title");
   await expect(title).toBeFocused();
-  await expect(title).toHaveCSS("height", "31px");
+  await expect(title).toHaveCSS("height", oneLine);
   await expect(title).toHaveCSS("border-bottom-left-radius", "0px");
   await title.fill("First line\nSecond line");
-  await expect(title).toHaveCSS("height", "61px");
+  await expect(title).toHaveCSS("height", twoLines);
   if (phone) {
     await title.fill(
       "Make the number fallback safe without breaking seeded games",
     );
-    expect((await title.boundingBox())!.height).toBeGreaterThan(31);
+    expect((await title.boundingBox())!.height).toBeGreaterThan(29);
   }
   await title.fill("Short title");
-  await expect(title).toHaveCSS("height", "31px");
+  await expect(title).toHaveCSS("height", oneLine);
   await page.keyboard.press("Escape");
   await expect(issue).toBeFocused();
 
@@ -1406,7 +1409,7 @@ test("issue editor opens without a title caret and fits the title and footer", a
   await expect(dialog).toHaveCSS("outline-style", "none");
   await expect(preview).toHaveAttribute("aria-pressed", "true");
   await expect(dialog.getByText("Nothing to preview yet.")).toBeVisible();
-  await expect(title).toHaveCSS("height", "31px");
+  await expect(title).toHaveCSS("height", oneLine);
   await page.screenshot({
     path: `test-results/${info.project.name}-issue-layout.png`,
   });
@@ -1706,12 +1709,12 @@ test("narrow dialogs keep actions visible when the visual viewport shrinks", asy
     "font-size",
     "16px",
   );
-  await expect(write).toHaveCSS("font-size", "12px");
-  await expect(preview).toHaveCSS("font-size", "12px");
+  await expect(write).toHaveCSS("font-size", "14px");
+  await expect(preview).toHaveCSS("font-size", "14px");
   await preview.click();
   await expect(preview).toHaveAttribute("aria-pressed", "true");
-  await expect(preview).toHaveCSS("font-size", "12px");
-  await expect(write).toHaveCSS("font-size", "12px");
+  await expect(preview).toHaveCSS("font-size", "14px");
+  await expect(write).toHaveCSS("font-size", "14px");
   await expect(dialog.locator(".markdown p").first()).toHaveCSS(
     "font-size",
     "16px",
@@ -1726,7 +1729,7 @@ test("narrow dialogs keep actions visible when the visual viewport shrinks", asy
   const properties = dialog.getByRole("heading", { name: "Properties" });
   await properties.scrollIntoViewIfNeeded();
   await expect(properties).toBeInViewport();
-  await expect(properties).toHaveCSS("font-size", "13px");
+  await expect(properties).toHaveCSS("font-size", "15px");
   const propertyLabels = await dialog
     .locator(".issue-property > span:first-child, .issue-starred > span")
     .evaluateAll((elements) =>
@@ -1750,16 +1753,17 @@ test("narrow dialogs keep actions visible when the visual viewport shrinks", asy
     expect(label.fontSize, label.text).toBe(14);
     expect(label.height, label.text).toBeLessThan(label.fontSize * 2);
   }
+  // Section headings share one size; Created moves under the title on phones.
   await expect(dialog.locator(".description-header")).toHaveCSS(
     "font-size",
-    "13px",
+    "15px",
   );
   await expect(dialog.getByRole("heading", { name: "Sub-issues" })).toHaveCSS(
     "font-size",
-    "13px",
+    "15px",
   );
-  await expect(dialog.locator(".issue-date dt")).toHaveCSS("font-size", "13px");
-  await expect(dialog.locator(".issue-date dd")).toHaveCSS("font-size", "12px");
+  await expect(dialog.locator(".issue-created")).toHaveCSS("font-size", "13px");
+  await expect(dialog.locator(".issue-date")).toBeHidden();
   const status = dialog.getByRole("combobox", { name: "Status" });
   await expect(status).toHaveCSS("font-size", "16px");
   await expect(status).toHaveCSS("min-height", "44px");

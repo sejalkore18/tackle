@@ -890,6 +890,13 @@ compact badges. Sub-issues wrap within one card with dividers and a progress
 badge. The Edit button selects a sub-issue title, and Enter finishes the edit
 in the draft. Keep the Save and Cancel footer visible as the body scrolls.
 On phones, align the sub-issue checkbox and actions with the first line of the title.
+The phone issue dialog is one scroll between the fixed header and footer, built
+from heading-plus-card sections 24 pixels apart: a 22-pixel title with its
+13-pixel Created date beneath, then Description, Sub-issues and Properties, each
+with a 15-pixel heading. Properties form one grouped card of 48-pixel rows with
+14-pixel labels on the left and 16-pixel values on the right. The header ID chip
+is 32 pixels high, and the footer pairs 44-pixel bordered icon buttons with
+equal-width Cancel and Save.
 
 The web issue list keeps the reference, priority, and label alongside the
 assignee and wraps the title across its own row on phones. Project cards show
