@@ -858,6 +858,13 @@ On desktop, the main header has a sidebar toggle. Collapsing the sidebar gives
 its space to the active view. The browser remembers the desktop layout.
 On narrow screens, navigation uses a dismissible drawer, touch controls have
 larger hit regions, and board columns scroll horizontally inside the board.
+The phone header shows the page or project name at 16 pixels with a 13-pixel ID
+tag and 44-pixel actions (New issue is a flat primary square). The board toolbar
+uses 16-pixel gutters and 12 pixels between rows: a 44-pixel Board/List switch
+with 15-pixel labels, a 13-pixel issue count and bordered 44-pixel filter
+buttons; labels scroll edge to edge as 36-pixel pills inside 44-pixel hit areas;
+search and the priority and assignee selects are 44 pixels high with 16-pixel
+text, and the selects use the shared chevron instead of native arrows.
 Issue editors become full-screen, and project and workspace forms open as
 bottom sheets sized to their content. Each has a scrollable body between the
 title and persistent actions. Keep the close and footer controls at least 44
