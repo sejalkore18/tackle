@@ -21,6 +21,43 @@ async function navigate(page: Page, name: string) {
   if (await toggle.isVisible()) await toggle.click();
   await page.getByRole("button", { name, exact: true }).click();
 }
+const workspaceSwitcher = (page: Page) => page.locator(".workspace-trigger");
+async function expectCurrentWorkspace(page: Page, name: string | RegExp) {
+  await expect(workspaceSwitcher(page)).toHaveAttribute(
+    "aria-label",
+    typeof name === "string"
+      ? `Switch workspace: ${name}`
+      : new RegExp(`^Switch workspace: ${name.source.replace(/^\^/, "")}`),
+  );
+}
+/** Names in the workspace menu, opening and closing the phone drawer as needed. */
+async function listedWorkspaces(page: Page) {
+  const toggle = page.getByRole("button", { name: "Open navigation" });
+  const drawer = await toggle.isVisible();
+  if (drawer) await toggle.click();
+  await workspaceSwitcher(page).click();
+  const names = await page
+    .getByRole("menu", { name: "Workspaces" })
+    .locator(".workspace-choice")
+    .evaluateAll((items) =>
+      items.map((item) => item.getAttribute("aria-label")),
+    );
+  await page.keyboard.press("Escape");
+  if (drawer)
+    await page
+      .getByRole("button", { name: "Close navigation", exact: true })
+      .last()
+      .click();
+  return names;
+}
+async function chooseWorkspace(page: Page, name: string) {
+  await workspaceSwitcher(page).click();
+  await page.getByRole("menuitemradio", { name, exact: true }).click();
+}
+async function openWorkspaceCreator(page: Page) {
+  await workspaceSwitcher(page).click();
+  await page.getByRole("menuitem", { name: "Create workspace" }).click();
+}
 async function openDescriptionWriter(dialog: Locator) {
   await dialog.getByRole("button", { name: "Write", exact: true }).click();
   return dialog.getByRole("textbox", { name: "Description" });
@@ -1027,17 +1064,11 @@ test("only the owner can permanently delete a workspace, and every tab lets go",
     .getByRole("button", { name: "Create workspace", exact: true })
     .click();
   await expect(dialog).not.toBeVisible();
-  const option = (tab: Page) =>
-    tab.getByLabel("Workspace", { exact: true }).locator("option", {
-      hasText: name,
-    });
-  await expect(option(page)).toHaveCount(1);
+  await expect.poll(() => listedWorkspaces(page)).toContain(name);
 
   const other = await context.newPage();
   await other.goto("/");
-  await expect(
-    other.getByLabel("Workspace", { exact: true }).locator("option:checked"),
-  ).toHaveText(name);
+  await expectCurrentWorkspace(other, name);
 
   await navigate(page, "Settings");
   await page.getByRole("button", { name: "Delete workspace…" }).click();
@@ -1053,10 +1084,8 @@ test("only the owner can permanently delete a workspace, and every tab lets go",
   await remove.click();
 
   for (const tab of [page, other]) {
-    await expect(option(tab)).toHaveCount(0);
-    await expect(
-      tab.getByLabel("Workspace", { exact: true }).locator("option:checked"),
-    ).toHaveText(/^Studio/);
+    await expectCurrentWorkspace(tab, /^Studio/);
+    await expect.poll(() => listedWorkspaces(tab)).not.toContain(name);
   }
   const listed = await page.request.get("/api/workspaces");
   expect(
@@ -1066,7 +1095,7 @@ test("only the owner can permanently delete a workspace, and every tab lets go",
   await expect(
     other.getByRole("button", { name: /Explore keyboard-first/ }),
   ).toBeVisible();
-  await expect(option(other)).toHaveCount(0);
+  await expect.poll(() => listedWorkspaces(other)).not.toContain(name);
   await other.close();
 });
 test("the owner removes a collaborator, whose open tab then loses access", async ({
@@ -1115,9 +1144,7 @@ test("the owner removes a collaborator, whose open tab then loses access", async
     workspaceId,
   );
   await member.reload();
-  await expect(
-    member.getByLabel("Workspace", { exact: true }).locator("option:checked"),
-  ).toHaveText(name);
+  await expectCurrentWorkspace(member, name);
   await navigate(member, "Settings");
   // A collaborator has no remove action, and the server refuses one.
   await expect(member.getByRole("button", { name: /^Remove / })).toHaveCount(0);
@@ -1145,11 +1172,7 @@ test("the owner removes a collaborator, whose open tab then loses access", async
   await expect(page.locator(".access-row")).toHaveCount(0);
 
   await member.evaluate(() => window.dispatchEvent(new Event("focus")));
-  await expect(
-    member.getByLabel("Workspace", { exact: true }).locator("option", {
-      hasText: name,
-    }),
-  ).toHaveCount(0);
+  await expect.poll(() => listedWorkspaces(member)).not.toContain(name);
   await memberContext.close();
 });
 test("account creation stays usable in short viewports and preserves auth feedback", async ({
@@ -1762,9 +1785,7 @@ test("narrow dialogs keep actions visible when the visual viewport shrinks", asy
   await expect(issue).toBeInViewport();
 
   await page.getByRole("button", { name: "Open navigation" }).click();
-  await page
-    .getByRole("button", { name: "Create workspace", exact: true })
-    .click();
+  await openWorkspaceCreator(page);
   await expect(dialog).toHaveAccessibleName("Create workspace");
   if (info.project.name === "iphone") {
     await expect(dialog.getByRole("heading", { level: 2 })).toBeFocused();
@@ -1848,8 +1869,10 @@ test("phone fields avoid focus zoom and controls keep 44-pixel hit areas", async
       ".view-controls .segmented button, .label-filters button, .toolbar-filters select, .search-field",
     );
     await page.getByRole("button", { name: "Open navigation" }).click();
-    await expectNoZoom(".workspace-picker select");
-    await expectTargets(".workspace-picker select");
+    await expectTargets(".workspace-trigger");
+    await workspaceSwitcher(page).click();
+    await expectTargets(".workspace-choice, .workspace-create");
+    await page.keyboard.press("Escape");
     await page.getByRole("button", { name: "Close navigation" }).last().click();
 
     await page.getByRole("button", { name: /Explore keyboard-first/ }).click();
@@ -2121,9 +2144,29 @@ test("workspace and project creation persist through reload", async ({
   await signIn(page);
   const toggle = page.getByRole("button", { name: "Open navigation" });
   if (await toggle.isVisible()) await toggle.click();
-  await page
-    .getByRole("button", { name: "Create workspace", exact: true })
-    .click();
+  // The workspace menu works from the keyboard.
+  const trigger = workspaceSwitcher(page);
+  await trigger.focus();
+  await page.keyboard.press("ArrowDown");
+  const menu = page.getByRole("menu", { name: "Workspaces" });
+  await expect(
+    menu.getByRole("menuitemradio", { checked: true }),
+  ).toBeFocused();
+  await page.screenshot({
+    path: `test-results/${info.project.name}-workspace-menu.png`,
+    animations: "disabled",
+  });
+  // Escape closes only the menu, leaving the phone drawer open.
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+  await expect(page.locator("#workspace-navigation")).toBeVisible();
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("End");
+  await expect(
+    menu.getByRole("menuitem", { name: "Create workspace" }),
+  ).toBeFocused();
+  await page.keyboard.press("Enter");
   await page
     .getByRole("dialog")
     .getByLabel("Name", { exact: true })
@@ -2154,9 +2197,7 @@ test("workspace and project creation persist through reload", async ({
   // Explicitly select the newly created workspace after refresh.
   await expect(page.locator(".app-shell")).toBeVisible();
   if (await toggle.isVisible()) await toggle.click();
-  await page
-    .getByLabel("Workspace", { exact: true })
-    .selectOption({ label: `Web verification ${info.project.name}` });
+  await chooseWorkspace(page, `Web verification ${info.project.name}`);
   if (await close.count()) await close.last().click();
   await navigate(page, "Projects");
   await expect(

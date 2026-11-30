@@ -17,7 +17,7 @@ pub fn show(ui: &mut egui::Ui, workspace: &Workspace, current: u64) -> Option<Ac
         .position(|t| t.id == current)
         .unwrap_or(0);
     let color = colors.categories[index % colors.categories.len()];
-    let (_, rect) = ui.allocate_space(Vec2::new(ui.available_width(), 46.0));
+    let (_, rect) = ui.allocate_space(Vec2::new(ui.available_width(), 48.0));
     let response = ui.interact(rect, Id::new("workspace_switch"), Sense::click());
     response.widget_info(|| {
         egui::WidgetInfo::labeled(
@@ -30,7 +30,7 @@ pub fn show(ui: &mut egui::Ui, workspace: &Workspace, current: u64) -> Option<Ac
     let highlighted = response.hovered() || response.has_focus() || popup.is_open();
     ui.painter().rect_filled(
         rect,
-        8,
+        10,
         mix(
             colors.sidebar,
             colors.card,
@@ -39,7 +39,7 @@ pub fn show(ui: &mut egui::Ui, workspace: &Workspace, current: u64) -> Option<Ac
     );
     ui.painter().rect_stroke(
         rect,
-        8,
+        10,
         Stroke::new(
             1.0_f32,
             if highlighted {
@@ -52,21 +52,21 @@ pub fn show(ui: &mut egui::Ui, workspace: &Workspace, current: u64) -> Option<Ac
     );
     monogram(
         ui,
-        Rect::from_center_size(rect.left_center() + Vec2::new(23.0, 0.0), Vec2::splat(28.0)),
+        Rect::from_center_size(rect.left_center() + Vec2::new(24.0, 0.0), Vec2::splat(30.0)),
         name,
         color,
     );
-    let text_left = rect.left() + 47.0;
+    let text_left = rect.left() + 49.0;
     name_at(
         ui,
         name,
-        egui::pos2(text_left, rect.top() + 8.0),
+        egui::pos2(text_left, rect.top() + 9.0),
         rect.right() - 26.0,
         12.5,
         colors.text,
     );
     ui.painter().text(
-        egui::pos2(text_left, rect.top() + 25.0),
+        egui::pos2(text_left, rect.top() + 26.0),
         Align2::LEFT_TOP,
         match workspace
             .projects
@@ -89,10 +89,15 @@ pub fn show(ui: &mut egui::Ui, workspace: &Workspace, current: u64) -> Option<Ac
             colors.muted
         },
     );
-    ui.painter()
-        .line_segment([c + Vec2::new(-3.0, -1.5), c + Vec2::new(0.0, 1.5)], stroke);
-    ui.painter()
-        .line_segment([c + Vec2::new(0.0, 1.5), c + Vec2::new(3.0, -1.5)], stroke);
+    // Up/down chevrons mark the control as a list selector.
+    for direction in [-1.0_f32, 1.0] {
+        let tip = c + Vec2::new(0.0, 5.0 * direction);
+        let base = c + Vec2::new(0.0, 2.0 * direction);
+        ui.painter()
+            .line_segment([base + Vec2::new(-3.0, 0.0), tip], stroke);
+        ui.painter()
+            .line_segment([tip, base + Vec2::new(3.0, 0.0)], stroke);
+    }
     response
         .on_hover_cursor(egui::CursorIcon::PointingHand)
         .on_hover_text("Switch workspace");
@@ -120,7 +125,7 @@ pub fn show(ui: &mut egui::Ui, workspace: &Workspace, current: u64) -> Option<Ac
                 .max_height(264.0)
                 .show(ui, |ui| {
                     for (index, team) in workspace.teamspaces.iter().enumerate() {
-                        let (_, rect) = ui.allocate_space(Vec2::new(230.0, 48.0));
+                        let (_, rect) = ui.allocate_space(Vec2::new(230.0, 44.0));
                         let response = ui.interact(
                             rect,
                             Id::new(("workspace_choice", team.id)),
@@ -149,8 +154,8 @@ pub fn show(ui: &mut egui::Ui, workspace: &Workspace, current: u64) -> Option<Ac
                         monogram(
                             ui,
                             Rect::from_center_size(
-                                rect.left_center() + Vec2::new(22.0, 0.0),
-                                Vec2::splat(28.0),
+                                rect.left_center() + Vec2::new(21.0, 0.0),
+                                Vec2::splat(26.0),
                             ),
                             &team.name,
                             colors.categories[index % colors.categories.len()],
@@ -158,7 +163,7 @@ pub fn show(ui: &mut egui::Ui, workspace: &Workspace, current: u64) -> Option<Ac
                         name_at(
                             ui,
                             &team.name,
-                            rect.min + Vec2::new(44.0, 8.0),
+                            rect.min + Vec2::new(44.0, 6.0),
                             rect.right() - 30.0,
                             11.0,
                             colors.text,
@@ -169,7 +174,7 @@ pub fn show(ui: &mut egui::Ui, workspace: &Workspace, current: u64) -> Option<Ac
                             .filter(|p| p.teamspace_id == team.id)
                             .count();
                         ui.painter().text(
-                            rect.min + Vec2::new(44.0, 26.0),
+                            rect.min + Vec2::new(44.0, 24.0),
                             Align2::LEFT_TOP,
                             format!(
                                 "{count} {}",
