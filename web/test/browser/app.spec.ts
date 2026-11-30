@@ -113,6 +113,10 @@ test("native-style views and themes fit desktop and mobile widths", async ({
   });
   await page.getByRole("button", { name: "List", exact: true }).click();
   await page.screenshot({ path: `test-results/${info.project.name}-list.png` });
+  // List headings pin while their rows scroll and keep the group's filter.
+  const listHeading = page.locator(".issue-group .group-heading").first();
+  await expect(listHeading).toHaveCSS("position", "sticky");
+  await expect(listHeading.locator(".column-filter")).toHaveCount(1);
   await navigate(page, "Projects");
   await expect(
     page.getByRole("heading", { name: "Projects", exact: true, level: 1 }),

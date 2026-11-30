@@ -63,6 +63,18 @@ export function IssueViews({
           group = all.filter((i) =>
             matchesFilter(columnFilters[status], i, now),
           );
+        const filterRow = (
+          <div className="column-filter-row">
+            <ColumnFilterButton
+              status={status}
+              filter={columnFilters[status]}
+              workspace={workspace}
+              username={username}
+              hidden={all.length - group.length}
+              onChange={(filter) => onColumnFilter(status, filter)}
+            />
+          </div>
+        );
         return (
           <section
             key={status}
@@ -91,6 +103,8 @@ export function IssueViews({
               <StatusIcon status={status} />
               <h2>{statusLabels[status]}</h2>
               <span className="count mono">{group.length}</span>
+              {/* List groups keep their filter in the (sticky) heading. */}
+              {view === "list" && filterRow}
               <button
                 className="icon-button"
                 aria-label={`New issue in ${statusLabels[status]}`}
@@ -100,16 +114,7 @@ export function IssueViews({
                 <Icon name="plus" />
               </button>
             </header>
-            <div className="column-filter-row">
-              <ColumnFilterButton
-                status={status}
-                filter={columnFilters[status]}
-                workspace={workspace}
-                username={username}
-                hidden={all.length - group.length}
-                onChange={(filter) => onColumnFilter(status, filter)}
-              />
-            </div>
+            {view === "board" && filterRow}
             <div className="group-issues">
               {group.map((issue) => {
                 const project = workspace.projects.find(
