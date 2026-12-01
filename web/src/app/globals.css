@@ -3126,6 +3126,107 @@ kbd {
 .toast-viewport > .notice {
   pointer-events: auto;
 }
+/* Update toast: a raised card lit by a lane-style stroke (violet, or amber offline). */
+.update-notice {
+  --update-color: var(--accent);
+  position: relative;
+  pointer-events: auto;
+  padding: 14px 14px 12px;
+  border: 1px solid color-mix(in srgb, var(--border), var(--update-color) 22%);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--card), var(--text) 2%);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--border), var(--text) 12%),
+    0 6px 16px rgb(0 0 0 / 0.27),
+    0 18px 40px rgb(0 0 0 / 0.5);
+}
+.update-notice-offline {
+  --update-color: var(--amber);
+}
+.update-notice-stroke {
+  position: absolute;
+  top: -1px;
+  left: 18px;
+  width: 28px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--update-color);
+  opacity: 0.85;
+}
+.update-notice-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+.update-notice-icon {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+  border: 1px solid color-mix(in srgb, var(--update-color) 30%, var(--border));
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--update-color) 14%, var(--card));
+  box-shadow: inset 0 1px 0
+    color-mix(in srgb, var(--update-color) 22%, var(--border));
+  color: var(--update-color);
+}
+.update-notice-icon circle {
+  stroke: color-mix(in srgb, var(--update-color) 30%, var(--border));
+}
+.update-notice-icon path {
+  stroke: currentColor;
+}
+.update-notice-text {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.update-notice-text strong {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 18px;
+}
+.update-notice-text p {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 18px;
+}
+.update-notice-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+.update-notice-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: auto;
+  color: var(--subtle);
+  font-size: 11.5px;
+}
+.update-notice-later {
+  min-height: 30px;
+  padding: 0 10px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+.update-notice-actions .primary {
+  min-height: 30px;
+  padding: 0 13px;
+  font-size: 12.5px;
+}
+.update-notice-actions .primary:disabled {
+  opacity: 0.45;
+}
 .notice-warning {
   --notice-color: var(--amber);
   --notice-fill: color-mix(in srgb, var(--card) 96.5%, var(--amber));
@@ -4608,6 +4709,52 @@ kbd {
     --toast-start: max(12px, env(safe-area-inset-left));
     --toast-end: max(12px, env(safe-area-inset-right));
     --toast-bottom: max(12px, env(safe-area-inset-bottom));
+  }
+  .update-notice {
+    padding: 16px 16px 14px;
+    border-radius: 14px;
+  }
+  .update-notice-icon {
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
+  }
+  .update-notice-icon svg {
+    width: 18px;
+    height: 18px;
+  }
+  .update-notice-text strong {
+    font-size: 16px;
+    line-height: 22px;
+  }
+  .update-notice-text p {
+    font-size: 14px;
+    line-height: 19px;
+  }
+  /* Later and Update now share the row as equal 44-pixel buttons. */
+  .update-notice-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    margin-top: 14px;
+    padding-top: 0;
+    border-top: 0;
+  }
+  .update-notice-hint {
+    grid-column: 1 / -1;
+    font-size: 13px;
+  }
+  .update-notice-later,
+  .update-notice-actions .primary {
+    height: 44px;
+    border-radius: 10px;
+    font-size: 15px;
+    font-weight: 600;
+  }
+  .update-notice-later {
+    border: 1px solid var(--border);
+    background: var(--card);
+    color: var(--text);
   }
   .toast-viewport .notice-dismiss {
     min-width: 44px;

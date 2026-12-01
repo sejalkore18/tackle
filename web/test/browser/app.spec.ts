@@ -2181,9 +2181,17 @@ test("PWA recovers after reconnecting and waits for drafts before updating", asy
     });
   });
   await expect(toasts.getByText("An update is ready")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Update now" })).toHaveCount(0);
+  // While a draft is open the update waits, and says so.
+  const update = toasts.getByRole("button", { name: "Update now" });
+  await expect(update).toBeDisabled();
+  await expect(toasts.getByText("Waiting for your draft")).toBeVisible();
   await expect(draft).toHaveValue("Draft while the PWA update waits");
   await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(update).toBeEnabled();
+  await expect(toasts.getByRole("button", { name: "Later" })).toBeVisible();
+  await toasts.locator(".update-notice").screenshot({
+    path: `test-results/${test.info().project.name}-update-notice.png`,
+  });
   const reloaded = page.waitForEvent("framenavigated", {
     predicate: (frame) => frame === page.mainFrame(),
   });
