@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Dialog } from "./dialog";
+import { Icon } from "./icons";
 import { Notice } from "./notice";
 
 export function useHomeScreen() {
@@ -105,8 +106,13 @@ export function HomeScreenHelp({ disabled }: { disabled: boolean }) {
 
 export function Pwa({ editing }: { editing: boolean }) {
   const [waiting, setWaiting] = useState<ServiceWorker | null>(null),
-    [online, setOnline] = useState(true);
+    [online, setOnline] = useState(true),
+    // "Later" hides this worker's notice; a newer update shows it again.
+    [postponed, setPostponed] = useState<ServiceWorker | null>(null),
+    [updating, setUpdating] = useState(false);
   const activating = useRef(false);
+  // A new waiting worker starts a fresh notice, even after a stalled update.
+  useEffect(() => setUpdating(false), [waiting]);
   const finishRequestedUpdate = useEffectEvent(() => {
     const requested = activating.current;
     activating.current = false;
@@ -176,29 +182,94 @@ export function Pwa({ editing }: { editing: boolean }) {
           message="Changes sync when you reconnect."
         />
       )}
-      {waiting && (
-        <Notice
-          tone="info"
-          title="An update is ready"
-          message={
-            editing
-              ? "Finish your current changes to update."
-              : "Install the latest version when you’re ready."
-          }
-        >
-          {!editing && (
-            <button
-              disabled={!online}
-              onClick={() => {
-                activating.current = true;
-                waiting.postMessage({ type: "ACTIVATE" });
-              }}
-            >
-              Update now
-            </button>
-          )}
-        </Notice>
+      {waiting && waiting !== postponed && (
+        <UpdateNotice
+          editing={editing}
+          online={online}
+          updating={updating}
+          onLater={() => setPostponed(waiting)}
+          onUpdate={() => {
+            activating.current = true;
+            setUpdating(true);
+            waiting.postMessage({ type: "ACTIVATE" });
+          }}
+        />
       )}
     </>
+  );
+}
+
+/** Tackle's update toast: a raised card lit by a violet stroke, or amber offline. */
+function UpdateNotice({
+  editing,
+  online,
+  updating,
+  onLater,
+  onUpdate,
+}: {
+  editing: boolean;
+  online: boolean;
+  updating: boolean;
+  onLater: () => void;
+  onUpdate: () => void;
+}) {
+  const body = updating
+    ? "Reloading with the latest version."
+    : editing
+      ? "Finish your current changes to update."
+      : online
+        ? "Install the latest version of Tackle when you’re ready."
+        : "Reconnect to install it. Changes sync when you’re back online.";
+  return (
+    <section
+      className={`update-notice${online ? "" : " update-notice-offline"}`}
+      role="status"
+      aria-label="Update"
+    >
+      <span className="update-notice-stroke" aria-hidden="true" />
+      <div className="update-notice-row">
+        <span className="update-notice-icon" aria-hidden="true">
+          {updating ? (
+            <svg className="spin" viewBox="0 0 16 16" width="16" height="16">
+              <circle cx="8" cy="8" r="6" fill="none" strokeWidth="1.6" />
+              <path d="M8 2a6 6 0 0 1 6 6" fill="none" strokeWidth="1.6" />
+            </svg>
+          ) : (
+            <Icon name="upload" size={16} />
+          )}
+        </span>
+        <div className="update-notice-text">
+          <strong>
+            {updating ? "Updating Tackle…" : "An update is ready"}
+          </strong>
+          <p>{body}</p>
+        </div>
+      </div>
+      {!updating && (
+        <div className="update-notice-actions">
+          {editing && (
+            <span className="update-notice-hint">
+              <Icon name="compose" size={12} />
+              Waiting for your draft
+            </span>
+          )}
+          <button
+            type="button"
+            className="update-notice-later"
+            onClick={onLater}
+          >
+            Later
+          </button>
+          <button
+            type="button"
+            className="primary"
+            disabled={editing || !online}
+            onClick={onUpdate}
+          >
+            Update now
+          </button>
+        </div>
+      )}
+    </section>
   );
 }

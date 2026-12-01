@@ -833,7 +833,14 @@ the same bundled regular and semibold faces, cached by the service worker.
 
 Align the sidebar brand with its left-aligned workspace and navigation content.
 Global web errors, connectivity warnings, and update messages use the same
-bottom-corner toast treatment as native feedback. On phones, use 12-pixel
+bottom-corner toast treatment as native feedback. The web update notice is its own toast:
+a raised card with a lit top edge and a 28 × 2 violet stroke (amber while
+offline), an upload icon in a tinted tile, "An update is ready" with one line
+of guidance, and Later beside the primary Update now. While a draft is open,
+Update now stays disabled with a "Waiting for your draft" hint; offline it
+explains that reconnecting installs it; after Update now it shows a spinner
+and "Updating Tackle…". Later hides the notice until a newer update arrives.
+On phones the actions are equal 44-pixel buttons. On phones, use 12-pixel
 insets with room for device safe areas. Offline and update toasts follow their
 underlying conditions so reconnect and update actions stay available. Keep full
 long diagnostics in Details, and keep
