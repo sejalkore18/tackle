@@ -111,7 +111,7 @@ impl Columns<'_> {
         popup(
             ui,
             Id::new(("column_filter", self.scope, status.label())),
-            &label,
+            Trigger::Text(&label),
             filter,
             &self.options,
             Some(status),
@@ -119,56 +119,31 @@ impl Columns<'_> {
     }
 }
 
+/// What opens a filter panel: a labelled control or the toolbar's icon button.
+pub enum Trigger<'a> {
+    Text(&'a str),
+    /// The toolbar's advanced-filter button; it shows the page's active rule count.
+    Icon,
+}
+
 pub fn popup(
     ui: &mut egui::Ui,
     id: Id,
-    label: &str,
+    trigger: Trigger<'_>,
     current: &IssueFilter,
     options: &Options<'_>,
     column: Option<Status>,
 ) -> Option<IssueFilter> {
     let colors = crate::theme::palette(ui.ctx());
-    let button = ui.add(
-        egui::Button::new(
-            RichText::new(if column.is_some() {
-                format!("{label}    ")
-            } else {
-                format!("      {label}    ")
-            })
-            .size(11.5)
-            .color(if current.active_count() > 0 {
-                colors.accent
-            } else {
-                colors.muted
-            }),
-        )
-        .min_size(Vec2::new(0.0, 28.0)),
-    );
-    if column.is_none() {
-        design::draw(
-            ui.painter(),
-            Rect::from_center_size(
-                button.rect.left_center() + Vec2::new(12.0, 0.0),
-                Vec2::splat(12.0),
-            ),
-            design::Icon::Filter,
-            colors.muted,
-        );
-    }
-    design::draw(
-        ui.painter(),
-        Rect::from_center_size(
-            button.rect.right_center() - Vec2::new(10.0, 0.0),
-            Vec2::splat(10.0),
-        ),
-        design::Icon::ChevronDown,
-        colors.muted,
-    );
+    let button = match trigger {
+        Trigger::Text(label) => text_trigger(ui, label, current, column),
+        Trigger::Icon => icon_trigger(ui, current.active_count()),
+    };
     ui.interact(button.rect, id, egui::Sense::hover());
     button.clone().on_hover_text(if column.is_some() {
         "Filter this column. Changes are remembered for this view. Issues stay in your workspace."
     } else {
-        "Combine filters to narrow this page. Column filters also apply."
+        "Advanced filters: combine filters to narrow this page. Column filters also apply."
     });
     let draft_id = id.with("draft");
     let open_id = id.with("open");
@@ -308,6 +283,278 @@ pub fn popup(
     ui.ctx()
         .data_mut(|data| data.insert_temp(open_id, (open, frame, anchor)));
     result
+}
+
+fn text_trigger(
+    ui: &mut egui::Ui,
+    label: &str,
+    current: &IssueFilter,
+    column: Option<Status>,
+) -> egui::Response {
+    let colors = crate::theme::palette(ui.ctx());
+    let button = ui.add(
+        egui::Button::new(
+            RichText::new(if column.is_some() {
+                format!("{label}    ")
+            } else {
+                format!("      {label}    ")
+            })
+            .size(11.5)
+            .color(if current.active_count() > 0 {
+                colors.accent
+            } else {
+                colors.muted
+            }),
+        )
+        .min_size(Vec2::new(0.0, 28.0)),
+    );
+    if column.is_none() {
+        design::draw(
+            ui.painter(),
+            Rect::from_center_size(
+                button.rect.left_center() + Vec2::new(12.0, 0.0),
+                Vec2::splat(12.0),
+            ),
+            design::Icon::Filter,
+            colors.muted,
+        );
+    }
+    design::draw(
+        ui.painter(),
+        Rect::from_center_size(
+            button.rect.right_center() - Vec2::new(10.0, 0.0),
+            Vec2::splat(10.0),
+        ),
+        design::Icon::ChevronDown,
+        colors.muted,
+    );
+    button
+}
+
+/// Height shared by the toolbar's quick-filter dropdowns, filter button and search.
+pub const TOOLBAR_CONTROL_HEIGHT: f32 = 30.0;
+
+fn icon_trigger(ui: &mut egui::Ui, active: usize) -> egui::Response {
+    let colors = crate::theme::palette(ui.ctx());
+    let count = (active > 0).then(|| {
+        ui.painter().layout_no_wrap(
+            active.to_string(),
+            egui::FontId::monospace(10.5),
+            colors.accent,
+        )
+    });
+    let width = TOOLBAR_CONTROL_HEIGHT + count.as_ref().map_or(0.0, |g| g.size().x + 4.0);
+    let (rect, response) = ui.allocate_exact_size(
+        Vec2::new(width, TOOLBAR_CONTROL_HEIGHT),
+        egui::Sense::click(),
+    );
+    let fill = if response.hovered() {
+        colors.hover
+    } else {
+        colors.card
+    };
+    ui.painter().rect_filled(rect, 6, fill);
+    ui.painter().rect_stroke(
+        rect,
+        6,
+        Stroke::new(
+            1.0_f32,
+            if active > 0 {
+                design::mix(colors.border, colors.accent, 0.35)
+            } else {
+                colors.border
+            },
+        ),
+        egui::StrokeKind::Inside,
+    );
+    let icon_center = rect.left_center() + Vec2::new(TOOLBAR_CONTROL_HEIGHT / 2.0, 0.0);
+    design::draw(
+        ui.painter(),
+        Rect::from_center_size(icon_center, Vec2::splat(12.0)),
+        design::Icon::Filter,
+        if active > 0 {
+            colors.accent
+        } else {
+            colors.muted
+        },
+    );
+    if let Some(galley) = count {
+        let pos = egui::pos2(icon_center.x + 9.0, rect.center().y - galley.size().y / 2.0);
+        ui.painter().galley(pos, galley, colors.accent);
+    }
+    crate::keyboard::focus(ui, &response);
+    response.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Advanced filters")
+    });
+    response.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// The toolbar's quick priority and assignee filters, which edit the same page
+/// filter as the advanced panel. Returns the updated filter when one changes.
+pub fn quick_filters(
+    ui: &mut egui::Ui,
+    current: &IssueFilter,
+    options: &Options<'_>,
+) -> Option<IssueFilter> {
+    let mut filter = current.clone();
+    // Laid out right to left: the assignee sits nearer the advanced-filter button.
+    let assignee_text = match filter.assignee.as_deref() {
+        None => "All assignees".to_owned(),
+        Some("") => "Unassigned".to_owned(),
+        Some(name) => tackle::model::assignee_label(name).to_owned(),
+    };
+    let assignees = assignee_choices(options, filter.assignee.as_deref());
+    toolbar_picker(
+        ui,
+        "quick_assignee",
+        &assignee_text,
+        filter.assignee.is_some(),
+        |ui| {
+            ui.selectable_value(&mut filter.assignee, None, "All assignees");
+            ui.selectable_value(&mut filter.assignee, Some(String::new()), "Unassigned");
+            for name in &assignees {
+                ui.selectable_value(
+                    &mut filter.assignee,
+                    Some(name.clone()),
+                    tackle::model::assignee_label(name),
+                );
+            }
+        },
+    );
+    let priority_text = match filter.priorities.as_slice() {
+        [] => "All priorities".to_owned(),
+        [priority] => priority.label().to_owned(),
+        many => format!("{} priorities", many.len()),
+    };
+    toolbar_picker(
+        ui,
+        "quick_priority",
+        &priority_text,
+        !filter.priorities.is_empty(),
+        |ui| {
+            if ui
+                .selectable_label(filter.priorities.is_empty(), "All priorities")
+                .clicked()
+            {
+                filter.priorities.clear();
+            }
+            for priority in Priority::ALL {
+                if ui
+                    .selectable_label(filter.priorities == [priority], priority.label())
+                    .clicked()
+                {
+                    filter.priorities = vec![priority];
+                }
+            }
+        },
+    );
+    (filter != *current).then_some(filter)
+}
+
+/// AI first, then workspace members and anyone already assigned, without repeats.
+fn assignee_choices(options: &Options<'_>, current: Option<&str>) -> Vec<String> {
+    let project_ids: std::collections::HashSet<_> = options
+        .workspace
+        .projects
+        .iter()
+        .filter(|p| p.teamspace_id == options.teamspace)
+        .map(|p| p.id)
+        .collect();
+    let mut seen = std::collections::HashSet::new();
+    [AI_ASSIGNEE]
+        .into_iter()
+        .chain(collaborators::member_assignees(
+            options.username,
+            options.members,
+        ))
+        .chain(
+            options
+                .workspace
+                .issues
+                .iter()
+                .filter(|i| project_ids.contains(&i.project_id))
+                .map(|i| i.assignee.as_str()),
+        )
+        .chain(current)
+        .filter(|name| !name.is_empty() && seen.insert(*name))
+        .map(str::to_owned)
+        .collect()
+}
+
+fn toolbar_picker(
+    ui: &mut egui::Ui,
+    id: &str,
+    text: &str,
+    active: bool,
+    contents: impl FnOnce(&mut egui::Ui),
+) {
+    let colors = crate::theme::palette(ui.ctx());
+    let galley_width = ui
+        .painter()
+        .layout_no_wrap(text.into(), egui::FontId::proportional(11.0), colors.text)
+        .size()
+        .x;
+    // Like the web select, the control grows with its value up to 124 points.
+    let width = (galley_width + 34.0).min(124.0);
+    let response = ui
+        .scope(move |ui| {
+            let widgets = &mut ui.visuals_mut().widgets;
+            for state in [
+                &mut widgets.inactive,
+                &mut widgets.hovered,
+                &mut widgets.active,
+            ] {
+                state.corner_radius = egui::CornerRadius::same(6);
+            }
+            widgets.inactive.weak_bg_fill = colors.card;
+            widgets.inactive.bg_fill = colors.card;
+            widgets.inactive.bg_stroke = Stroke::new(
+                1.0_f32,
+                if active {
+                    design::mix(colors.border, colors.accent, 0.35)
+                } else {
+                    colors.border
+                },
+            );
+            widgets.hovered.weak_bg_fill = colors.hover;
+            widgets.hovered.bg_stroke =
+                Stroke::new(1.0_f32, design::mix(colors.border, colors.accent, 0.5));
+            ui.spacing_mut().button_padding = Vec2::new(8.0, 0.0);
+            ui.spacing_mut().interact_size.y = TOOLBAR_CONTROL_HEIGHT;
+            egui::ComboBox::from_id_salt(id)
+                .selected_text(RichText::new(text).size(11.0).color(if active {
+                    colors.accent
+                } else {
+                    colors.text
+                }))
+                .width(width)
+                .height(280.0)
+                .truncate()
+                .icon(move |ui, rect, _, _| {
+                    design::draw(
+                        ui.painter(),
+                        rect.shrink(2.0),
+                        design::Icon::ChevronDown,
+                        colors.muted,
+                    )
+                })
+                .popup_style(egui::style::StyleModifier::from(
+                    move |style: &mut egui::Style| menu_style(style, colors, 1.0),
+                ))
+                .show_ui(ui, |ui| {
+                    ui.set_min_width(150.0);
+                    ui.set_max_width(240.0);
+                    ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
+                    contents(ui);
+                })
+                .response
+        })
+        .inner;
+    ui.interact(
+        response.rect,
+        Id::new(("toolbar_filter", id)),
+        egui::Sense::hover(),
+    );
 }
 
 fn panel_header(ui: &mut egui::Ui, id: Id, column: Option<Status>, active: usize) {
@@ -657,15 +904,21 @@ fn picker(
 }
 
 fn picker_style(style: &mut egui::Style, colors: crate::theme::Palette) {
+    menu_style(style, colors, SCALE);
+}
+
+/// The shared dropdown menu at `scale`: 1.0 for toolbar menus, `SCALE` inside the panel.
+fn menu_style(style: &mut egui::Style, colors: crate::theme::Palette, scale: f32) {
     design::dropdown_style(style, colors);
-    scale_style(style);
+    if scale != 1.0 {
+        scale_style(style);
+    }
     let frame = design::dropdown_frame(colors);
-    style.spacing.menu_margin = margin(
-        f32::from(frame.inner_margin.left),
-        f32::from(frame.inner_margin.top),
-    );
+    let px = |value: i8| (f32::from(value) * scale).round() as i8;
+    style.spacing.menu_margin =
+        Margin::symmetric(px(frame.inner_margin.left), px(frame.inner_margin.top));
     style.visuals.menu_corner_radius =
-        egui::CornerRadius::same(radius(f32::from(frame.corner_radius.nw)));
+        egui::CornerRadius::same((f32::from(frame.corner_radius.nw) * scale).round() as u8);
     style.visuals.popup_shadow = frame.shadow;
     style.visuals.window_fill = frame.fill;
     style.visuals.window_stroke = frame.stroke;

@@ -348,8 +348,13 @@ and description content where their existing components do.
   the shared muted icon treatment and “Reload data” tooltip. A 15-point spinner
   replaces it during manual reload. Leave the header stable during automatic
   checks and keep controls available during network reads.
-- Toolbar height: 56, with 20-point horizontal inset. It holds view tabs, filters,
-  issue count, and search without becoming another page heading.
+- Toolbar height: 56, with 20-point horizontal inset. It holds view tabs, the
+  issue count, label tabs (11-point text, 2-point gaps, including Bug), and at the
+  right the All priorities and All assignees dropdowns, the advanced-filter icon
+  button (with its active-rule count), and search. Those right-hand controls share
+  a 30-point height; dropdowns grow with their value up to 124 points, and search
+  follows the web width, `clamp(144, window − 1178, 230)`. The quick dropdowns
+  edit the same page filter as the advanced panel.
 - Sidebar navigation rows: 32 high, 5-point radius, 3 × 20 accent selection marker.
   Drag a project row above or below another project in the same workspace to
   change its saved order. The lifted row follows the pointer within the sidebar

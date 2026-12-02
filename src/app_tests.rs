@@ -5801,3 +5801,42 @@ fn board_cards_stay_inside_minimum_width_lanes() {
     assert!(checked > 0, "the board rendered no cards");
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn toolbar_quick_filters_set_the_page_priority_and_assignee() {
+    let (mut app, ctx, dir) = fixture("quick_filters");
+    app.view = View::Board;
+    let click = |app: &mut Tackle, pos: egui::Pos2| {
+        frame(
+            app,
+            &ctx,
+            vec![egui::Event::PointerMoved(pos), pointer(pos, true)],
+        );
+        frame(app, &ctx, vec![pointer(pos, false)]);
+        frame(app, &ctx, vec![]);
+    };
+    click_control(
+        &mut app,
+        &ctx,
+        Id::new(("toolbar_filter", "quick_priority")),
+    );
+    let high = rendered_text_center(&mut app, &ctx, "High");
+    click(&mut app, high);
+    assert_eq!(app.filters.priorities, vec![Priority::High]);
+    click_control(
+        &mut app,
+        &ctx,
+        Id::new(("toolbar_filter", "quick_assignee")),
+    );
+    let unassigned = rendered_text_center(&mut app, &ctx, "Unassigned");
+    click(&mut app, unassigned);
+    assert_eq!(app.filters.assignee.as_deref(), Some(""));
+    // The advanced button still opens the full panel over the same page filter.
+    click_control(&mut app, &ctx, Id::new("issue_filter"));
+    assert!(
+        ctx.read_response(Id::new("issue_filter").with("apply"))
+            .is_some(),
+        "advanced filter panel did not open"
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
