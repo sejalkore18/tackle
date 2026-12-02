@@ -7,7 +7,36 @@ use tackle::model::{
 mod badges;
 pub use badges::{BadgeAction, Scope, badge_row};
 
-const PANEL_WIDTH: f32 = 520.0;
+/// The web filter panel mirrors this popup at 90%; at the app's 1:1 scale the
+/// panel keeps that geometry so both clients match (470 points outside its border).
+const SCALE: f32 = 0.9;
+const PANEL_WIDTH: f32 = 520.0 * SCALE;
+
+fn s(value: f32) -> f32 {
+    value * SCALE
+}
+
+fn margin(x: f32, y: f32) -> Margin {
+    Margin::symmetric(s(x).round() as i8, s(y).round() as i8)
+}
+
+fn radius(value: f32) -> u8 {
+    s(value).round() as u8
+}
+
+/// Scales the shared dropdown style's text and spacing to the panel's geometry.
+fn scale_style(style: &mut egui::Style) {
+    for font in style.text_styles.values_mut() {
+        font.size = s(font.size);
+    }
+    let spacing = &mut style.spacing;
+    spacing.item_spacing *= SCALE;
+    spacing.button_padding *= SCALE;
+    spacing.interact_size *= SCALE;
+    spacing.icon_width = s(spacing.icon_width);
+    spacing.icon_width_inner = s(spacing.icon_width_inner);
+    spacing.icon_spacing = s(spacing.icon_spacing);
+}
 const DATE_WINDOWS: [(DateWindow, &str); 7] = [
     (DateWindow::Any, "All time"),
     (DateWindow::Today, "Today"),
@@ -182,9 +211,12 @@ pub fn popup(
         .frame(
             design::dropdown_frame(colors)
                 .inner_margin(0)
-                .corner_radius(12),
+                .corner_radius(radius(12.0)),
         )
-        .style(move |style: &mut egui::Style| design::dropdown_style(style, colors))
+        .style(move |style: &mut egui::Style| {
+            design::dropdown_style(style, colors);
+            scale_style(style);
+        })
         .show(|ui| {
             options.request_members.set(true);
             ui.set_width(PANEL_WIDTH);
@@ -193,17 +225,21 @@ pub fn popup(
                 .ctx()
                 .data_mut(|data| data.get_temp::<Draft>(draft_id))
                 .unwrap_or_else(|| Draft::new(current.clone()));
-            let error_space = if draft.validate().is_err() { 60.0 } else { 0.0 };
+            let error_space = if draft.validate().is_err() {
+                s(60.0)
+            } else {
+                0.0
+            };
             panel_header(ui, id, column, draft.filter.active_count());
             divider(ui);
             Frame::new()
-                .inner_margin(Margin::symmetric(16, 14))
+                .inner_margin(margin(16.0, 14.0))
                 .show(ui, |ui| {
                     egui::ScrollArea::vertical()
                         .id_salt(id.with("scroll"))
                         .max_height(
-                            (ui.ctx().content_rect().height() - 280.0 - error_space)
-                                .clamp(120.0, 520.0),
+                            (ui.ctx().content_rect().height() - s(280.0) - error_space)
+                                .clamp(s(120.0), s(520.0)),
                         )
                         .auto_shrink([false, true])
                         .show(ui, |ui| {
@@ -220,9 +256,9 @@ pub fn popup(
                 });
             divider(ui);
             Frame::new()
-                .inner_margin(Margin::symmetric(16, 12))
+                .inner_margin(margin(16.0, 12.0))
                 .show(ui, |ui| {
-                    ui.spacing_mut().item_spacing.y = 8.0;
+                    ui.spacing_mut().item_spacing.y = s(8.0);
                     if let Err(error) = draft.validate() {
                         crate::feedback::error(
                             ui,
@@ -240,7 +276,7 @@ pub fn popup(
                                     } else {
                                         "Clear"
                                     })
-                                    .size(11.5)
+                                    .size(s(11.5))
                                     .color(colors.muted),
                                 )
                                 .frame(false),
@@ -252,7 +288,7 @@ pub fn popup(
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             let apply = ui
                                 .add_enabled_ui(draft.validate().is_ok(), |ui| {
-                                    crate::primary(ui, "Apply")
+                                    crate::primary_scaled(ui, "Apply", SCALE)
                                 })
                                 .inner;
                             ui.interact(apply.rect, id.with("apply"), egui::Sense::hover());
@@ -276,60 +312,75 @@ pub fn popup(
 
 fn panel_header(ui: &mut egui::Ui, id: Id, column: Option<Status>, active: usize) {
     let colors = crate::theme::palette(ui.ctx());
-    Frame::new().inner_margin(16).show(ui, |ui| {
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 12.0;
-            let (mark, _) = ui.allocate_exact_size(Vec2::splat(34.0), egui::Sense::hover());
-            ui.painter()
-                .rect_filled(mark, 8, design::mix(colors.card, colors.accent, 0.10));
-            if let Some(status) = column {
-                crate::draw_status(ui.painter(), mark.shrink(9.0), status);
-            } else {
-                design::draw(
-                    ui.painter(),
-                    mark.shrink(9.0),
-                    design::Icon::Filter,
-                    colors.accent,
+    Frame::new()
+        .inner_margin(margin(16.0, 16.0))
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = s(12.0);
+                let (mark, _) = ui.allocate_exact_size(Vec2::splat(s(34.0)), egui::Sense::hover());
+                ui.painter().rect_filled(
+                    mark,
+                    radius(8.0),
+                    design::mix(colors.card, colors.accent, 0.10),
                 );
-            }
-            let title_width =
-                (ui.available_width() - if active > 0 { 118.0 } else { 43.0 }).max(200.0);
-            ui.allocate_ui_with_layout(
-                Vec2::new(title_width, 34.0),
-                Layout::top_down(Align::Min),
-                |ui| {
-                    ui.spacing_mut().item_spacing.y = 4.0;
-                    ui.label(
-                        RichText::new(column.map_or_else(
-                            || "Advanced filters".into(),
-                            |status| format!("{} filters", status.label()),
-                        ))
-                        .font(design::semibold(15.0))
-                        .color(colors.text),
+                if let Some(status) = column {
+                    crate::draw_status(ui.painter(), mark.shrink(s(9.0)), status);
+                } else {
+                    design::draw(
+                        ui.painter(),
+                        mark.shrink(s(9.0)),
+                        design::Icon::Filter,
+                        colors.accent,
                     );
-                    ui.label(
-                        RichText::new(if column.is_some() {
-                            "Saved for this column in the current view"
-                        } else {
-                            "A focused view of your issues"
-                        })
-                        .size(11.0)
-                        .color(colors.muted),
+                }
+                let title_width =
+                    (ui.available_width() - s(if active > 0 { 118.0 } else { 43.0 })).max(s(200.0));
+                ui.allocate_ui_with_layout(
+                    Vec2::new(title_width, s(34.0)),
+                    Layout::top_down(Align::Min),
+                    |ui| {
+                        ui.spacing_mut().item_spacing.y = s(4.0);
+                        ui.label(
+                            RichText::new(column.map_or_else(
+                                || "Advanced filters".into(),
+                                |status| format!("{} filters", status.label()),
+                            ))
+                            .font(design::semibold(s(15.0)))
+                            .color(colors.text),
+                        );
+                        ui.label(
+                            RichText::new(if column.is_some() {
+                                "Saved for this column in the current view"
+                            } else {
+                                "A focused view of your issues"
+                            })
+                            .size(s(11.0))
+                            .color(colors.muted),
+                        );
+                    },
+                );
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    let close = design::icon_button_sized(
+                        ui,
+                        design::Icon::Close,
+                        "Discard filter changes",
+                        s(25.0),
                     );
-                },
-            );
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let close = design::icon_button(ui, design::Icon::Close, "Discard filter changes");
-                ui.interact(close.rect, id.with("cancel"), egui::Sense::hover());
-                if close.clicked() {
-                    ui.close();
-                }
-                if active > 0 {
-                    design::mono_pill(ui, &format!("{active} active"), colors.accent);
-                }
+                    ui.interact(close.rect, id.with("cancel"), egui::Sense::hover());
+                    if close.clicked() {
+                        ui.close();
+                    }
+                    if active > 0 {
+                        design::mono_pill_sized(
+                            ui,
+                            &format!("{active} active"),
+                            colors.accent,
+                            s(10.5),
+                        );
+                    }
+                });
             });
         });
-    });
 }
 
 fn divider(ui: &mut egui::Ui) {
@@ -341,17 +392,21 @@ fn divider(ui: &mut egui::Ui) {
 fn section(ui: &mut egui::Ui, label: &str) {
     let colors = crate::theme::palette(ui.ctx());
     ui.horizontal(|ui| {
-        design::section_label(ui, label);
+        ui.label(
+            RichText::new(label)
+                .font(design::semibold(s(11.5)))
+                .color(colors.muted),
+        );
         let hint = match label { "Workflow" => Some("Match any selected option"), "Dates" => Some("Local timezone"), _ => None };
         if let Some(hint) = hint {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                ui.label(RichText::new(hint).size(10.0).color(colors.subtle)).on_hover_text(if label == "Dates" {
+                ui.label(RichText::new(hint).size(s(10.0)).color(colors.subtle)).on_hover_text(if label == "Dates" {
                     "Weeks begin Monday. Dated windows exclude unknown dates. Date ranges include both endpoints."
                 } else { "Select multiple statuses or priorities to match any of them. All other conditions must match." });
             });
         }
     });
-    ui.add_space(6.0);
+    ui.add_space(s(6.0));
 }
 
 fn fields(
@@ -362,7 +417,7 @@ fn fields(
     estimates: &mut [String; 2],
 ) {
     let colors = crate::theme::palette(ui.ctx());
-    ui.spacing_mut().item_spacing = Vec2::new(6.0, 4.0);
+    ui.spacing_mut().item_spacing = Vec2::new(s(6.0), s(4.0));
     section(ui, "Workflow");
     if !column {
         caption(ui, "Status", !filter.statuses.is_empty());
@@ -374,7 +429,7 @@ fn fields(
                 }
             }
         });
-        ui.add_space(8.0);
+        ui.add_space(s(8.0));
     }
     caption(ui, "Priority", !filter.priorities.is_empty());
     ui.horizontal_wrapped(|ui| {
@@ -385,13 +440,13 @@ fn fields(
             }
         }
     });
-    ui.add_space(14.0);
+    ui.add_space(s(14.0));
     section(ui, "Dates");
     ui.columns(2, |columns| {
         date_picker(&mut columns[0], "Created", &mut filter.created);
         date_picker(&mut columns[1], "Completed", &mut filter.completed);
     });
-    ui.add_space(14.0);
+    ui.add_space(s(14.0));
     section(ui, "People & organization");
     let projects: Vec<_> = options
         .workspace
@@ -424,7 +479,7 @@ fn fields(
             issues.iter().map(|i| i.label.as_str()),
         );
     });
-    ui.add_space(8.0);
+    ui.add_space(s(8.0));
     ui.columns(2, |columns| {
         let cycles = options
             .workspace
@@ -457,7 +512,7 @@ fn fields(
             });
         });
     });
-    ui.add_space(14.0);
+    ui.add_space(s(14.0));
     section(ui, "Details");
     ui.columns(2, |columns| {
         bool_picker(
@@ -475,7 +530,7 @@ fn fields(
             "No pictures",
         );
     });
-    ui.add_space(8.0);
+    ui.add_space(s(8.0));
     ui.columns(2, |columns| {
         field(
             &mut columns[0],
@@ -511,8 +566,8 @@ fn fields(
             filter.estimate_min.is_some() || filter.estimate_max.is_some(),
             |ui| {
                 ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 6.0;
-                    let width = (ui.available_width() - 20.0) / 2.0;
+                    ui.spacing_mut().item_spacing.x = s(6.0);
+                    let width = (ui.available_width() - s(20.0)) / 2.0;
                     estimate(ui, &mut estimates[0], "Min", width);
                     ui.label(RichText::new("–").color(colors.subtle));
                     estimate(ui, &mut estimates[1], "Max", width);
@@ -526,7 +581,7 @@ fn caption(ui: &mut egui::Ui, label: &str, active: bool) {
     let colors = crate::theme::palette(ui.ctx());
     ui.label(
         RichText::new(label)
-            .font(design::medium(11.0))
+            .font(design::medium(s(11.0)))
             .color(if active { colors.text } else { colors.muted }),
     );
 }
@@ -534,7 +589,7 @@ fn caption(ui: &mut egui::Ui, label: &str, active: bool) {
 fn field(ui: &mut egui::Ui, label: &str, active: bool, contents: impl FnOnce(&mut egui::Ui)) {
     ui.push_id(label, |ui| {
         ui.vertical(|ui| {
-            ui.spacing_mut().item_spacing.y = 5.0;
+            ui.spacing_mut().item_spacing.y = s(5.0);
             caption(ui, label, active);
             contents(ui);
         });
@@ -562,23 +617,23 @@ fn picker(
                     colors.border
                 },
             );
-            widgets.inactive.corner_radius = egui::CornerRadius::same(6);
+            widgets.inactive.corner_radius = egui::CornerRadius::same(radius(6.0));
             widgets.hovered.bg_stroke =
                 Stroke::new(1.0_f32, design::mix(colors.border, colors.accent, 0.5));
-            ui.spacing_mut().button_padding = Vec2::new(10.0, 8.0);
+            ui.spacing_mut().button_padding = Vec2::new(s(10.0), s(8.0));
             egui::ComboBox::from_id_salt(label)
-                .selected_text(RichText::new(text).size(11.5).color(if active {
+                .selected_text(RichText::new(text).size(s(11.5)).color(if active {
                     colors.text
                 } else {
                     colors.muted
                 }))
                 .width(ui.available_width())
-                .height(240.0)
+                .height(s(240.0))
                 .truncate()
                 .icon(move |ui, rect, _, _| {
                     design::draw(
                         ui.painter(),
-                        rect.shrink(2.0),
+                        rect.shrink(s(2.0)),
                         design::Icon::ChevronDown,
                         colors.muted,
                     )
@@ -587,7 +642,7 @@ fn picker(
                     move |style: &mut egui::Style| picker_style(style, colors),
                 ))
                 .show_ui(ui, |ui| {
-                    ui.set_max_width(280.0);
+                    ui.set_max_width(s(280.0));
                     ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
                     contents(ui);
                 })
@@ -603,9 +658,14 @@ fn picker(
 
 fn picker_style(style: &mut egui::Style, colors: crate::theme::Palette) {
     design::dropdown_style(style, colors);
+    scale_style(style);
     let frame = design::dropdown_frame(colors);
-    style.spacing.menu_margin = frame.inner_margin;
-    style.visuals.menu_corner_radius = frame.corner_radius;
+    style.spacing.menu_margin = margin(
+        f32::from(frame.inner_margin.left),
+        f32::from(frame.inner_margin.top),
+    );
+    style.visuals.menu_corner_radius =
+        egui::CornerRadius::same(radius(f32::from(frame.corner_radius.nw)));
     style.visuals.popup_shadow = frame.shadow;
     style.visuals.window_fill = frame.fill;
     style.visuals.window_stroke = frame.stroke;
@@ -623,11 +683,11 @@ fn choice(ui: &mut egui::Ui, label: &str, selected: bool, kind: Choice) -> egui:
     };
     let galley = ui.painter().layout_no_wrap(
         label.into(),
-        design::medium(11.0),
+        design::medium(s(11.0)),
         if selected { colors.text } else { colors.muted },
     );
     let (rect, _) = ui.allocate_exact_size(
-        Vec2::new(galley.size().x + 34.0, 28.0),
+        Vec2::new(galley.size().x + s(34.0), s(28.0)),
         egui::Sense::hover(),
     );
     let field = match kind {
@@ -646,10 +706,10 @@ fn choice(ui: &mut egui::Ui, label: &str, selected: bool, kind: Choice) -> egui:
     } else {
         colors.bg
     };
-    ui.painter().rect_filled(rect, 6, fill);
+    ui.painter().rect_filled(rect, radius(6.0), fill);
     ui.painter().rect_stroke(
         rect,
-        6,
+        radius(6.0),
         Stroke::new(
             1.0_f32,
             if selected || response.has_focus() {
@@ -660,13 +720,16 @@ fn choice(ui: &mut egui::Ui, label: &str, selected: bool, kind: Choice) -> egui:
         ),
         egui::StrokeKind::Inside,
     );
-    let mark = Rect::from_center_size(rect.left_center() + Vec2::new(13.0, 0.0), Vec2::splat(13.0));
+    let mark = Rect::from_center_size(
+        rect.left_center() + Vec2::new(s(13.0), 0.0),
+        Vec2::splat(s(13.0)),
+    );
     match kind {
         Choice::Status(status) => crate::draw_status(ui.painter(), mark, status),
         Choice::Priority(priority) => design::draw_priority(ui.painter(), mark, priority),
     }
     ui.painter().galley(
-        rect.left_center() + Vec2::new(25.0, -galley.size().y / 2.0),
+        rect.left_center() + Vec2::new(s(25.0), -galley.size().y / 2.0),
         galley,
         colors.text,
     );
@@ -767,13 +830,13 @@ fn bool_picker(ui: &mut egui::Ui, label: &str, value: &mut Option<bool>, yes: &s
 
 fn estimate(ui: &mut egui::Ui, text: &mut String, label: &str, width: f32) {
     let response = ui.add_sized(
-        [width, 31.0],
+        [width, s(31.0)],
         crate::design::text_field(
             egui::TextEdit::singleline(text)
                 .id_salt(label)
                 .hint_text(label)
-                .font(egui::FontId::proportional(11.5))
-                .margin(Vec2::new(9.0, 8.0)),
+                .font(egui::FontId::proportional(s(11.5)))
+                .margin(Vec2::new(s(9.0), s(8.0))),
         ),
     );
     ui.interact(
@@ -809,8 +872,8 @@ fn date_picker(ui: &mut egui::Ui, label: &str, value: &mut DateFilter) {
                         .id_salt(endpoint)
                         .hint_text(format!("{endpoint} YYYY-MM-DD"))
                         .desired_width(ui.available_width())
-                        .font(egui::FontId::proportional(11.0))
-                        .margin(Vec2::new(9.0, 8.0)),
+                        .font(egui::FontId::proportional(s(11.0)))
+                        .margin(Vec2::new(s(9.0), s(8.0))),
                 ));
             }
         }

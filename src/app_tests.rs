@@ -642,7 +642,7 @@ fn shortcut_reference_sections_and_scrolling_work_with_the_keyboard_at_minimum_s
             egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(
                     egui::Pos2::ZERO,
-                    egui::vec2(1000.0, 600.0),
+                    egui::vec2(MIN_WINDOW_WIDTH, MIN_WINDOW_HEIGHT),
                 )),
                 events,
                 ..Default::default()
@@ -1000,8 +1000,9 @@ fn losing_focus_cancels_drag_without_committing_on_return() {
 }
 
 #[test]
-fn dragging_at_horizontal_edge_reveals_columns_at_minimum_window_width() {
+fn dragging_at_horizontal_edge_reveals_columns_when_lanes_exceed_the_viewport() {
     let (mut app, ctx, dir) = fixture("horizontal_scroll");
+    // Four lanes fit the minimum window; a narrower viewport still needs edge scrolling.
     let small = |app: &mut Tackle, events: Vec<egui::Event>| {
         let _ = ctx.run(
             egui::RawInput {
@@ -1129,7 +1130,10 @@ fn dialog_flow_creates_teamspace_project_and_issue() {
 #[test]
 fn issue_editor_keeps_content_and_properties_visible_at_small_window_sizes() {
     let (mut app, ctx, dir) = fixture("editor_layout");
-    for size in [Vec2::new(1000.0, 600.0), Vec2::new(1480.0, 940.0)] {
+    for size in [
+        Vec2::new(MIN_WINDOW_WIDTH, MIN_WINDOW_HEIGHT),
+        Vec2::new(1480.0, 940.0),
+    ] {
         for is_new in [false, true] {
             if is_new {
                 app.new_issue(Status::Backlog);
@@ -1166,7 +1170,7 @@ fn issue_editor_keeps_content_and_properties_visible_at_small_window_sizes() {
             if !is_new {
                 let created = ctx.read_response(Id::new("issue_created_at")).unwrap();
                 assert!(created.rect.top() > label.bottom());
-                if size.y > 600.0 {
+                if size.y > MIN_WINDOW_HEIGHT {
                     assert!(created.interact_rect.is_positive());
                 }
             }
@@ -1533,7 +1537,10 @@ fn welcome_fits_minimum_window_and_retains_read_only_storage_error() {
     app.view = View::Settings;
     click_control(&mut app, &ctx, Id::new("settings_logout"));
     assert!(app.view == View::SignIn);
-    for size in [Vec2::new(1000.0, 600.0), Vec2::new(1480.0, 940.0)] {
+    for size in [
+        Vec2::new(MIN_WINDOW_WIDTH, MIN_WINDOW_HEIGHT),
+        Vec2::new(1480.0, 940.0),
+    ] {
         for _ in 0..3 {
             let _ = ctx.run(
                 egui::RawInput {
@@ -1629,7 +1636,10 @@ fn long_project_and_label_badges_stay_inside_their_modal_columns() {
     let (mut app, ctx, dir) = fixture("long_badges");
     Arc::make_mut(&mut app.state).projects[0].name =
         "Platform infrastructure and developer experience ".repeat(6);
-    for size in [Vec2::new(1000.0, 600.0), Vec2::new(1480.0, 940.0)] {
+    for size in [
+        Vec2::new(MIN_WINDOW_WIDTH, MIN_WINDOW_HEIGHT),
+        Vec2::new(1480.0, 940.0),
+    ] {
         for is_new in [false, true] {
             let mut draft = app.state.issues[0].clone();
             draft.label = "Developer experience improvements ".repeat(4);
@@ -1856,7 +1866,10 @@ fn deletion_dialog_actions_remain_near_the_confirmation_field() {
         "Platform infrastructure and developer experience ".repeat(2);
     Arc::make_mut(&mut app.state).teamspaces[0].name =
         "Design and engineering workspace ".repeat(3);
-    for size in [Vec2::new(1000.0, 600.0), Vec2::new(1480.0, 940.0)] {
+    for size in [
+        Vec2::new(MIN_WINDOW_WIDTH, MIN_WINDOW_HEIGHT),
+        Vec2::new(1480.0, 940.0),
+    ] {
         for kind in ["project", "workspace"] {
             for show_error in [false, true] {
                 // Reuse the editor's modal after a taller issue dialog has been
@@ -1958,7 +1971,7 @@ fn settings_scroll_stays_below_the_fixed_header() {
             egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(
                     egui::Pos2::ZERO,
-                    Vec2::new(1000.0, 600.0),
+                    Vec2::new(MIN_WINDOW_WIDTH, MIN_WINDOW_HEIGHT),
                 )),
                 events,
                 ..Default::default()
@@ -3179,7 +3192,7 @@ fn open_assignee_menu_grows_when_workspace_members_load() {
             egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(
                     egui::Pos2::ZERO,
-                    Vec2::new(1000.0, 600.0),
+                    Vec2::new(MIN_WINDOW_WIDTH, MIN_WINDOW_HEIGHT),
                 )),
                 ..Default::default()
             },
@@ -3490,7 +3503,10 @@ fn project_edit_is_keyboard_reachable_and_long_details_fit_minimum_window() {
     assert!(
         matches!(&app.dialog, Some(Dialog::EditProject { id: draft_id, .. }) if *draft_id == id)
     );
-    for size in [Vec2::new(1000.0, 600.0), Vec2::new(1480.0, 940.0)] {
+    for size in [
+        Vec2::new(MIN_WINDOW_WIDTH, MIN_WINDOW_HEIGHT),
+        Vec2::new(1480.0, 940.0),
+    ] {
         app.edit_project(id);
         if let Some(Dialog::EditProject {
             name, description, ..
@@ -4040,7 +4056,7 @@ fn filter_fields_and_actions_fit_minimum_window_with_long_selected_values() {
             egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(
                     egui::Pos2::ZERO,
-                    Vec2::new(1000.0, 600.0),
+                    Vec2::new(MIN_WINDOW_WIDTH, MIN_WINDOW_HEIGHT),
                 )),
                 events,
                 ..Default::default()
@@ -4053,7 +4069,7 @@ fn filter_fields_and_actions_fit_minimum_window_with_long_selected_values() {
     }
     let row = ctx.read_response(Id::new("filter_badge_row")).unwrap().rect;
     assert!(
-        row.right() <= 1000.0 && row.height() <= 50.0,
+        row.right() <= MIN_WINDOW_WIDTH && row.height() <= 50.0,
         "overflowing badges changed layout: {row:?}"
     );
     let pos = ctx
@@ -4078,7 +4094,9 @@ fn filter_fields_and_actions_fit_minimum_window_with_long_selected_values() {
         .unwrap()
         .rect;
     assert!(
-        popup.left() >= 0.0 && popup.right() <= 1000.0 && popup.bottom() <= 600.0,
+        popup.left() >= 0.0
+            && popup.right() <= MIN_WINDOW_WIDTH
+            && popup.bottom() <= MIN_WINDOW_HEIGHT,
         "{popup:?}"
     );
     assert!(
@@ -4315,7 +4333,10 @@ fn sidebar_shows_current_username_and_keeps_settings_reachable() {
         assert!((center.y - settings.center().y).abs() < 0.5);
     }
     app.auth.username = Some("a_very_long_username_that_should_not_cover_settings".into());
-    for size in [Vec2::new(1000.0, 600.0), Vec2::new(1480.0, 940.0)] {
+    for size in [
+        Vec2::new(MIN_WINDOW_WIDTH, MIN_WINDOW_HEIGHT),
+        Vec2::new(1480.0, 940.0),
+    ] {
         for _ in 0..3 {
             let _ = ctx.run(
                 egui::RawInput {
@@ -4642,7 +4663,7 @@ fn reload_handles_removed_selection_and_header_button_fits_minimum_window() {
             let input = egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(
                     egui::Pos2::ZERO,
-                    Vec2::new(1000.0, 600.0),
+                    Vec2::new(MIN_WINDOW_WIDTH, MIN_WINDOW_HEIGHT),
                 )),
                 ..Default::default()
             };
@@ -4794,7 +4815,10 @@ fn workspace_owner_removes_the_selected_collaborator_and_failed_removal_keeps_th
         frame(&mut app, &ctx, vec![]);
     }
     rendered_text_center(&mut app, &ctx, "Owner");
-    for size in [Vec2::new(1000.0, 600.0), Vec2::new(1480.0, 940.0)] {
+    for size in [
+        Vec2::new(MIN_WINDOW_WIDTH, MIN_WINDOW_HEIGHT),
+        Vec2::new(1480.0, 940.0),
+    ] {
         for _ in 0..3 {
             let _ = ctx.run(
                 egui::RawInput {
@@ -4860,7 +4884,10 @@ fn collaborator_list_hides_removal_for_non_owners_and_fits_small_windows() {
             "A very long collaborator username ".repeat(6),
         ],
     });
-    for size in [Vec2::new(1000.0, 600.0), Vec2::new(1480.0, 940.0)] {
+    for size in [
+        Vec2::new(MIN_WINDOW_WIDTH, MIN_WINDOW_HEIGHT),
+        Vec2::new(1480.0, 940.0),
+    ] {
         for _ in 0..4 {
             let _ = ctx.run(
                 egui::RawInput {
@@ -4985,7 +5012,7 @@ fn appearance_picker_is_keyboard_reachable_and_fits_the_minimum_window() {
     let input = || egui::RawInput {
         screen_rect: Some(egui::Rect::from_min_size(
             egui::Pos2::ZERO,
-            Vec2::new(1000.0, 600.0),
+            Vec2::new(MIN_WINDOW_WIDTH, MIN_WINDOW_HEIGHT),
         )),
         ..Default::default()
     };
@@ -5000,7 +5027,7 @@ fn appearance_picker_is_keyboard_reachable_and_fits_the_minimum_window() {
         .unwrap()
         .rect;
     assert!(dark.right() <= sejal.left());
-    assert!(sejal.right() <= 1000.0 && sejal.bottom() <= 600.0);
+    assert!(sejal.right() <= MIN_WINDOW_WIDTH && sejal.bottom() <= MIN_WINDOW_HEIGHT);
     for removed in ["Light", "Violet"] {
         assert!(
             ctx.read_response(Id::new(("appearance_theme", removed)))
@@ -5385,7 +5412,7 @@ fn global_toasts_leave_the_toolbar_in_place_and_only_confirmations_expire() {
                 egui::RawInput {
                     screen_rect: Some(egui::Rect::from_min_size(
                         egui::Pos2::ZERO,
-                        Vec2::new(1000.0, 600.0),
+                        Vec2::new(MIN_WINDOW_WIDTH, MIN_WINDOW_HEIGHT),
                     )),
                     time: Some(time),
                     ..Default::default()
@@ -5431,7 +5458,7 @@ fn error_details_preserve_the_draft_fit_small_windows_and_support_keyboard_copy(
             egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(
                     egui::Pos2::ZERO,
-                    Vec2::new(1000.0, 600.0),
+                    Vec2::new(MIN_WINDOW_WIDTH, MIN_WINDOW_HEIGHT),
                 )),
                 events,
                 ..Default::default()
@@ -5539,7 +5566,7 @@ fn long_sign_in_errors_and_protected_storage_notices_keep_recovery_controls_visi
             egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(
                     egui::Pos2::ZERO,
-                    Vec2::new(1000.0, 600.0),
+                    Vec2::new(MIN_WINDOW_WIDTH, MIN_WINDOW_HEIGHT),
                 )),
                 ..Default::default()
             },
@@ -5728,5 +5755,49 @@ fn issue_cycle_picker_lists_cycles_and_keeps_unmatched_saved_text() {
         panic!("issue editor closed");
     };
     assert_eq!(draft.cycle, "");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn board_cards_stay_inside_minimum_width_lanes() {
+    let (mut app, ctx, dir) = fixture("minimum_board_lanes");
+    app.view = View::Board;
+    // Subtask progress and a long label once forced cards wider than a 180-point lane.
+    for issue in &mut Arc::make_mut(&mut app.state).issues {
+        issue.label = "Improvement".into();
+        issue.subtasks = vec![
+            tackle::model::Subtask {
+                text: "First".into(),
+                done: true,
+            },
+            tackle::model::Subtask {
+                text: "Second".into(),
+                done: false,
+            },
+        ];
+    }
+    let size = Vec2::new(MIN_WINDOW_WIDTH, MIN_WINDOW_HEIGHT);
+    for _ in 0..3 {
+        let _ = ctx.run(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+                ..Default::default()
+            },
+            |ctx| app.render(ctx),
+        );
+    }
+    let mut checked = 0;
+    for issue in &app.state.issues {
+        if let Some(response) = ctx.read_response(Id::new(("issue_click", issue.id))) {
+            assert!(
+                response.rect.max.x <= size.x - 20.0,
+                "card {} ends at {} beyond the board inset",
+                issue.id,
+                response.rect.max.x
+            );
+            checked += 1;
+        }
+    }
+    assert!(checked > 0, "the board rendered no cards");
     std::fs::remove_dir_all(dir).unwrap();
 }
