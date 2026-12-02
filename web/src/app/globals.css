@@ -2459,6 +2459,13 @@ kbd {
   display: none;
 }
 @media (width > 900px) {
+  .dialog-editor {
+    /* Focus mode resizes from the centre; margin: auto keeps it centred. */
+    transition:
+      width 0.18s var(--ease),
+      height 0.18s var(--ease),
+      max-height 0.18s var(--ease);
+  }
   .dialog-editor:has(.editor-focus-mode) {
     width: 96vw;
     height: 96dvh;

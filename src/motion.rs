@@ -7,6 +7,18 @@ pub const DRAG_SCALE: f32 = 0.96;
 pub const DRAG_ANGLE: f32 = -std::f32::consts::PI / 180.0;
 pub const SOURCE_OPACITY: f32 = 0.35;
 
+/// Honors the system's reduced-motion preference; only macOS exposes one here.
+pub fn reduced() -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        super::window_chrome::reduce_motion()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        false
+    }
+}
+
 /// CSS cubic-bezier(0.16, 1, 0.3, 1). Solve x first: time is not the curve parameter.
 pub fn card_ease(progress: f32) -> f32 {
     cubic_bezier(progress, 0.16, 1.0, 0.3, 1.0)

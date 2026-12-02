@@ -1,7 +1,7 @@
 use super::{
     Issue, Priority, Status, Workspace,
     design::{self, Icon, icon, icon_button},
-    issue_date, keyboard, mix, status_dot,
+    issue_date, keyboard, mix, motion, status_dot,
 };
 use eframe::egui::{
     self, Align, Color32, FontId, Frame, Id, Layout, Margin, RichText, Stroke, Vec2,
@@ -15,12 +15,21 @@ const FOOTER_HEIGHT: f32 = 64.0;
 #[derive(Default)]
 pub struct State {
     focus_mode: bool,
+    focus_motion: Option<FocusMotion>,
     title_scrolled_away: bool,
     copied: Option<(CopyTarget, Instant)>,
     delete_reference: String,
     focus_delete_reference: bool,
     clipboard_error: String,
     estimate_input: Option<String>,
+}
+
+/// An interruptible resize toward the current `focus_mode`, from `from`
+/// (0 = normal size, 1 = focused) starting at UI time `started`.
+#[derive(Clone, Copy)]
+struct FocusMotion {
+    from: f32,
+    started: f64,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -50,15 +59,35 @@ impl State {
             .is_none_or(|input| parse_estimate(input).is_some())
     }
 
-    pub fn size(&self, viewport: Vec2) -> Vec2 {
-        if self.focus_mode {
-            viewport * 0.96 - Vec2::splat(2.0)
-        } else {
-            Vec2::new(
-                1060.0_f32.min(viewport.x - 48.0),
-                860.0_f32.min(viewport.y * 0.90).min(viewport.y - 48.0),
-            ) - Vec2::splat(2.0)
-        }
+    /// The modal's inner size at UI time `now`, easing between the normal and
+    /// focused sizes while Focus mode changes.
+    pub fn size(&self, viewport: Vec2, now: f64) -> Vec2 {
+        let normal = Vec2::new(
+            1060.0_f32.min(viewport.x - 48.0),
+            860.0_f32.min(viewport.y * 0.90).min(viewport.y - 48.0),
+        );
+        egui::lerp(normal..=viewport * 0.96, self.focus_amount(now)) - Vec2::splat(2.0)
+    }
+
+    pub fn resizing(&self, now: f64) -> bool {
+        self.focus_motion
+            .is_some_and(|motion| now - motion.started < motion::CARD_DURATION)
+    }
+
+    fn focus_amount(&self, now: f64) -> f32 {
+        let target = if self.focus_mode { 1.0 } else { 0.0 };
+        self.focus_motion.map_or(target, |motion| {
+            let progress =
+                motion::card_ease(((now - motion.started) / motion::CARD_DURATION) as f32);
+            motion.from + (target - motion.from) * progress
+        })
+    }
+
+    /// Reversing mid-resize continues from the current size rather than jumping.
+    fn toggle_focus(&mut self, now: f64, animate: bool) {
+        let from = self.focus_amount(now);
+        self.focus_mode = !self.focus_mode;
+        self.focus_motion = animate.then_some(FocusMotion { from, started: now });
     }
 
     fn copied(&self, target: CopyTarget) -> bool {
@@ -386,7 +415,8 @@ impl IssueEditor<'_> {
                                     .on_hover_cursor(egui::CursorIcon::PointingHand)
                                     .clicked()
                                 {
-                                    self.state.focus_mode = !self.state.focus_mode;
+                                    let now = ui.input(|input| input.time);
+                                    self.state.toggle_focus(now, !motion::reduced());
                                     ui.ctx().request_repaint();
                                 }
                             });
@@ -1674,4 +1704,61 @@ fn finish_subtask_edit(ui: &egui::Ui) -> bool {
         input.events.remove(index);
         true
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const VIEWPORT: Vec2 = Vec2::new(1440.0, 900.0);
+
+    #[test]
+    fn focus_resize_eases_between_sizes() {
+        let mut state = State::default();
+        let normal = state.size(VIEWPORT, 0.0);
+        state.toggle_focus(0.0, true);
+        assert_eq!(state.size(VIEWPORT, 0.0), normal);
+        let middle = state.size(VIEWPORT, motion::CARD_DURATION / 2.0);
+        let focused = VIEWPORT * 0.96 - Vec2::splat(2.0);
+        assert!(normal.x < middle.x && middle.x < focused.x);
+        assert!(normal.y < middle.y && middle.y < focused.y);
+        assert!(state.resizing(motion::CARD_DURATION / 2.0));
+        assert_eq!(state.size(VIEWPORT, motion::CARD_DURATION), focused);
+        assert!(!state.resizing(motion::CARD_DURATION));
+    }
+
+    #[test]
+    fn reversing_mid_resize_continues_from_the_current_size() {
+        let mut state = State::default();
+        state.toggle_focus(0.0, true);
+        let reversed_at = motion::CARD_DURATION / 3.0;
+        let current = state.size(VIEWPORT, reversed_at);
+        state.toggle_focus(reversed_at, true);
+        assert_eq!(state.size(VIEWPORT, reversed_at), current);
+        let normal = State::default().size(VIEWPORT, 0.0);
+        assert_eq!(
+            state.size(VIEWPORT, reversed_at + motion::CARD_DURATION),
+            normal
+        );
+    }
+
+    #[test]
+    fn reduced_motion_resizes_immediately() {
+        let mut state = State::default();
+        state.toggle_focus(0.0, false);
+        assert_eq!(
+            state.size(VIEWPORT, 0.0),
+            VIEWPORT * 0.96 - Vec2::splat(2.0)
+        );
+        assert!(!state.resizing(0.0));
+    }
+
+    #[test]
+    fn focused_editor_fits_the_minimum_window() {
+        let mut state = State::default();
+        state.toggle_focus(0.0, false);
+        let minimum = Vec2::new(1060.0, 660.0);
+        let size = state.size(minimum, 0.0);
+        assert!(size.x < minimum.x && size.y < minimum.y);
+    }
 }

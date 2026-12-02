@@ -1576,11 +1576,27 @@ test("issue editor opens without a title caret and fits the title and footer", a
     expect((await inspector.boundingBox())!.y).toBe(inspectorTop);
     const focus = dialog.getByRole("button", { name: "Focus", exact: true });
     const regularWidth = (await dialog.boundingBox())!.width;
+    // Focus resizes with a short transition, staying centred throughout.
+    const centred = async () => {
+      const box = (await dialog.boundingBox())!;
+      const viewport = page.viewportSize()!;
+      return (
+        Math.abs(box.x + box.width / 2 - viewport.width / 2) < 1 &&
+        Math.abs(box.y + box.height / 2 - viewport.height / 2) < 1
+      );
+    };
     await focus.click();
-    expect((await dialog.boundingBox())!.width).toBeGreaterThan(regularWidth);
+    expect(await centred()).toBe(true);
+    await expect
+      .poll(async () => (await dialog.boundingBox())!.width)
+      .toBeCloseTo(page.viewportSize()!.width * 0.96, 0);
+    expect(await centred()).toBe(true);
     await expect(inspector).toBeVisible();
     await focus.click();
-    expect((await dialog.boundingBox())!.width).toBe(regularWidth);
+    await expect
+      .poll(async () => (await dialog.boundingBox())!.width)
+      .toBe(regularWidth);
+    expect(await centred()).toBe(true);
   }
 
   await dialog.getByRole("button", { name: "Add sub-issue" }).click();

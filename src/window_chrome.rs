@@ -149,3 +149,10 @@ pub fn layout(frame: &eframe::Frame, ctx: &egui::Context) {
         ctx.data_mut(|data| data.insert_temp(egui::Id::new("native_header_hit_verified"), true));
     }
 }
+
+/// Whether macOS's Accessibility > Display > Reduce motion setting is on.
+pub fn reduce_motion() -> bool {
+    // NSWorkspace's shared instance is process-wide and safe to query from the
+    // UI thread, which is where egui calls this.
+    objc2_app_kit::NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion()
+}

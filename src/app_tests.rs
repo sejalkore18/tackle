@@ -1215,7 +1215,8 @@ fn issue_focus_expands_the_document_and_keeps_footer_actions_reachable() {
     let focus = Id::new("issue_focus_mode");
     let normal_width = ctx.read_response(title).unwrap().rect.width();
     click_control(&mut app, &ctx, focus);
-    for _ in 0..4 {
+    // Headless frames advance 1/60 s; let the 180 ms resize settle.
+    for _ in 0..14 {
         frame(&mut app, &ctx, vec![]);
     }
     let expanded = ctx.read_response(title).unwrap().rect.width();
@@ -1223,12 +1224,14 @@ fn issue_focus_expands_the_document_and_keeps_footer_actions_reachable() {
         expanded > normal_width + 100.0,
         "normal {normal_width} expanded {expanded}; focus {:?}; requested modal {:?}",
         ctx.read_response(focus),
-        app.issue_editor.size(ctx.content_rect().size())
+        app.issue_editor
+            .size(ctx.content_rect().size(), ctx.input(|input| input.time))
     );
 
     assert!(ctx.read_response(save).unwrap().interact_rect.is_positive());
     click_control(&mut app, &ctx, focus);
-    for _ in 0..4 {
+    // Headless frames advance 1/60 s; let the 180 ms resize settle.
+    for _ in 0..14 {
         frame(&mut app, &ctx, vec![]);
     }
     assert!((ctx.read_response(title).unwrap().rect.width() - normal_width).abs() < 1.0);
