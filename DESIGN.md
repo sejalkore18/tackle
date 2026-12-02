@@ -5,9 +5,10 @@ it. Read it before adding or modifying UI. Preserve the current visual identity,
 interaction behavior, and information hierarchy unless a redesign is explicitly
 requested. Pair this guide with [AGENTS.md](AGENTS.md) for code and data-safety rules.
 
-Measurements below are **egui logical points**, not screenshot pixels or CSS
-pixels. Production applies `ctx.set_zoom_factor(0.9)`; headless tests deliberately
-omit that adjustment. Display scale and zoom affect the final rasterization.
+Measurements below are **egui logical points**. Native renders at a zoom factor of
+1.0, so one point equals one CSS pixel in the [web application](web/) and both
+clients show the same sizes on the same display. Display scale affects only the
+final rasterization.
 
 ## 1. Design direction
 
@@ -325,8 +326,9 @@ and description content where their existing components do.
 
 ### Application shell
 
-- Initial native viewport: 1280 × 800; minimum: 1000 × 600. These are viewport
-  settings, distinct from logical layout dimensions after zoom.
+- Initial native viewport: 1280 × 800; minimum: 1060 × 660. The minimum keeps
+  four board lanes at their 180-point minimum beside the sidebar. Board cards
+  shrink their subtask track and truncate long label chips rather than widen.
 - Sidebar width: 244. Keep workspace switching and creation actions at the top,
   navigation/projects in the middle, and account identity/settings at the bottom.
   Show the signed-in username on one line, vertically centered beside its avatar,
@@ -426,7 +428,8 @@ primary text. Inactive navigation uses muted text/icons. A hover is lighter than
 resting chrome but does not look like a primary action. Reuse `nav`, `design::tab`,
 and `design::filter_tab`; retain their padding, icon alignment, and selected states.
 
-Issue filters use a 520-point panel with a 12-point radius, the shared charcoal
+Issue filters use a panel laid out at 520 points and drawn at 0.9 (468 points)
+with an 11-point radius, the shared charcoal
 dropdown surface, a framed identity header, and a fixed action footer. The body
 uses 16-point insets, compact semantic status/priority chips, and paired fields
 with captions above recessed, outlined controls. Group fields into Workflow,
@@ -850,7 +853,8 @@ The desktop issue toolbar keeps the view switch, label tabs, dropdowns, and
 search on one row when they fit. When the dropdowns and search wrap, align
 their row with the view switch. The dropdowns and search share a control height.
 
-The page and column filter panels follow the Rust popup at the app’s 90% zoom.
+The page and column filter panels share one geometry in both clients: the
+native layout scaled by 0.9 (`SCALE` in `src/issue_filters.rs`).
 Use a 470-pixel outer width on desktop, anchor it to its trigger, and keep the
 surrounding workspace visible at full brightness. Keep the identity header and
 action footer in place while the paired fields scroll. On phones, the panel

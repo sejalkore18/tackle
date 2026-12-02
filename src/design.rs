@@ -342,7 +342,12 @@ pub fn icon(ui: &mut egui::Ui, glyph: Icon, color: Color32, size: f32) {
 }
 
 pub fn icon_button(ui: &mut egui::Ui, glyph: Icon, label: &str) -> egui::Response {
-    let (_, response) = ui.allocate_exact_size(Vec2::splat(25.0), egui::Sense::click());
+    icon_button_sized(ui, glyph, label, 25.0)
+}
+
+/// An icon button with a custom square hit size; the glyph keeps its 1/5 inset.
+pub fn icon_button_sized(ui: &mut egui::Ui, glyph: Icon, label: &str, size: f32) -> egui::Response {
+    let (_, response) = ui.allocate_exact_size(Vec2::splat(size), egui::Sense::click());
     paint_icon_button(ui, response, glyph, label)
 }
 
@@ -366,11 +371,12 @@ fn paint_icon_button(
     let colors = crate::theme::palette(ui.ctx());
     let rect = response.rect;
     if response.hovered() {
-        ui.painter().rect_filled(rect, 6, colors.hover);
+        ui.painter()
+            .rect_filled(rect, (rect.width() * 0.24).round() as u8, colors.hover);
     }
     draw(
         ui.painter(),
-        rect.shrink(5.0),
+        rect.shrink(rect.width() / 5.0),
         glyph,
         if response.hovered() {
             colors.text
@@ -714,17 +720,25 @@ pub fn paint_keys(
 }
 
 pub fn mono_pill(ui: &mut egui::Ui, text: &str, color: Color32) {
+    mono_pill_sized(ui, text, color, 10.5);
+}
+
+/// A keycap pill whose padding follows its monospace text size.
+pub fn mono_pill_sized(ui: &mut egui::Ui, text: &str, color: Color32, size: f32) {
     let colors = crate::theme::palette(ui.ctx());
-    let width = paint_keys(ui.painter(), None, text, 10.5, color);
-    let height = ui.fonts_mut(|fonts| fonts.row_height(&FontId::monospace(10.5)));
-    let (rect, _) =
-        ui.allocate_exact_size(Vec2::new(width + 12.0, height + 7.0), egui::Sense::hover());
+    let scale = size / 10.5;
+    let width = paint_keys(ui.painter(), None, text, size, color);
+    let height = ui.fonts_mut(|fonts| fonts.row_height(&FontId::monospace(size)));
+    let (rect, _) = ui.allocate_exact_size(
+        Vec2::new(width + 12.0 * scale, height + 7.0 * scale),
+        egui::Sense::hover(),
+    );
     keycap(ui.painter(), rect, colors);
     paint_keys(
         ui.painter(),
-        Some(rect.left_center() + Vec2::new(6.0, -0.5)),
+        Some(rect.left_center() + Vec2::new(6.0 * scale, -0.5)),
         text,
-        10.5,
+        size,
         color,
     );
 }
@@ -747,8 +761,13 @@ pub fn chip(
     dot: bool,
 ) -> Rect {
     let colors = crate::theme::palette(ui.ctx());
-    let galley = ui.painter().layout_no_wrap(text.into(), font, color);
-    let size = galley.size() + Vec2::new(if dot { 24.0 } else { 14.0 }, 7.0);
+    let padding = if dot { 24.0 } else { 14.0 };
+    // Like the web chip, text that cannot fit the available width ends in an ellipsis.
+    let mut job = egui::text::LayoutJob::simple_singleline(text.into(), font, color);
+    job.wrap =
+        egui::text::TextWrapping::truncate_at_width((ui.available_width() - padding).max(0.0));
+    let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
+    let size = galley.size() + Vec2::new(padding, 7.0);
     let (r, _) = ui.allocate_exact_size(size, egui::Sense::hover());
     // Chips are fully rounded so they read as tokens, distinct from square controls.
     let radius = (r.height() / 2.0).round() as u8;

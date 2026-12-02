@@ -56,6 +56,10 @@ use tackle::{
 
 const HEADER_HEIGHT: f32 = 48.0;
 const NATIVE_CONTROL_CENTER_Y: f32 = 23.0;
+/// The UI renders at 1:1 like the web app; this minimum keeps four board
+/// lanes at their 180-point minimum beside the 244-point sidebar.
+const MIN_WINDOW_WIDTH: f32 = 1060.0;
+const MIN_WINDOW_HEIGHT: f32 = 660.0;
 
 #[derive(Clone, Copy, PartialEq)]
 enum View {
@@ -2948,8 +2952,6 @@ impl eframe::App for Tackle {
 }
 
 fn configure(ctx: &egui::Context) {
-    #[cfg(not(test))]
-    ctx.set_zoom_factor(0.9);
     let mut fonts = egui::FontDefinitions::default();
     for (name, data) in [
         (
@@ -3024,12 +3026,20 @@ fn configure(ctx: &egui::Context) {
     theme::apply(ctx, theme::Theme::Dark);
 }
 fn primary(ui: &mut egui::Ui, text: &str) -> egui::Response {
+    primary_scaled(ui, text, 1.0)
+}
+/// The primary action drawn at `scale`, for surfaces that mirror the web's
+/// scaled filter panel.
+fn primary_scaled(ui: &mut egui::Ui, text: &str, scale: f32) -> egui::Response {
     let colors = crate::theme::palette(ui.ctx());
-    let galley = ui
-        .painter()
-        .layout_no_wrap(text.into(), design::medium(12.5), Color32::WHITE);
-    let (rect, response) =
-        ui.allocate_exact_size(galley.size() + Vec2::new(30.0, 16.0), egui::Sense::click());
+    let galley =
+        ui.painter()
+            .layout_no_wrap(text.into(), design::medium(12.5 * scale), Color32::WHITE);
+    let (rect, response) = ui.allocate_exact_size(
+        galley.size() + Vec2::new(30.0, 16.0) * scale,
+        egui::Sense::click(),
+    );
+    let radius = (8.0 * scale).round() as u8;
     let pressed = response.is_pointer_button_down_on();
     let fill = if pressed {
         colors.primary_pressed
@@ -3043,11 +3053,11 @@ fn primary(ui: &mut egui::Ui, text: &str) -> egui::Response {
         ui.painter().rect_filled(
             rect.translate(Vec2::new(0.0, 2.0))
                 .expand2(Vec2::new(-2.0, 0.0)),
-            8,
+            radius,
             mix(colors.bg, colors.primary, 0.35),
         );
     }
-    ui.painter().rect_filled(rect, 8, fill);
+    ui.painter().rect_filled(rect, radius, fill);
     ui.painter().line_segment(
         [
             rect.left_top() + Vec2::new(7.0, 0.5),
@@ -3537,13 +3547,19 @@ fn issue_card_with_id(
                             .size(10.5)
                             .color(colors.muted),
                     );
-                    ui.add_space(2.0);
-                    let (r, _) = ui.allocate_exact_size(Vec2::new(36.0, 3.0), egui::Sense::hover());
-                    ui.painter()
-                        .rect_filled(r, 2, mix(colors.card, colors.text, 0.08));
-                    let mut f = r;
-                    f.max.x = f.min.x + r.width() * done as f32 / issue.subtasks.len() as f32;
-                    ui.painter().rect_filled(f, 2, colors.accent);
+                    // The track shrinks in minimum-width lanes rather than widening the card.
+                    let track =
+                        (ui.available_width() - 2.0 - ui.spacing().item_spacing.x).min(36.0);
+                    if track >= 12.0 {
+                        ui.add_space(2.0);
+                        let (r, _) =
+                            ui.allocate_exact_size(Vec2::new(track, 3.0), egui::Sense::hover());
+                        ui.painter()
+                            .rect_filled(r, 2, mix(colors.card, colors.text, 0.08));
+                        let mut f = r;
+                        f.max.x = f.min.x + r.width() * done as f32 / issue.subtasks.len() as f32;
+                        ui.painter().rect_filled(f, 2, colors.accent);
+                    }
                 });
             } else if !issue.description.is_empty() {
                 ui.add_space(5.0);
@@ -3559,7 +3575,12 @@ fn issue_card_with_id(
             ui.add_space(14.0);
             ui.horizontal(|ui| {
                 if !issue.label.is_empty() {
-                    badge(ui, &issue.label);
+                    // Leave the assignee avatar its slot; a long label truncates instead.
+                    let room = (ui.available_width() - 20.0 - ui.spacing().item_spacing.x).max(0.0);
+                    ui.scope(|ui| {
+                        ui.set_max_width(room);
+                        badge(ui, &issue.label);
+                    });
                 }
                 // Narrow cards drop the estimate before it can collide with the assignee.
                 let estimate = format!("{} pts", issue.estimate);
@@ -3605,7 +3626,7 @@ fn main() -> eframe::Result {
             .with_title_shown(false)
             .with_titlebar_shown(!cfg!(target_os = "macos"))
             .with_titlebar_buttons_shown(true)
-            .with_min_inner_size([1000.0, 600.0])
+            .with_min_inner_size([MIN_WINDOW_WIDTH, MIN_WINDOW_HEIGHT])
             .with_app_id("app.tackle.desktop"),
         ..Default::default()
     };
@@ -3613,7 +3634,9 @@ fn main() -> eframe::Result {
     let options = {
         let mut options = options;
         if std::env::var_os("TACKLE_SNAPSHOT_SMALL").is_some() {
-            options.viewport = options.viewport.with_inner_size([1000.0, 600.0]);
+            options.viewport = options
+                .viewport
+                .with_inner_size([MIN_WINDOW_WIDTH, MIN_WINDOW_HEIGHT]);
         }
         options
     };
