@@ -348,8 +348,13 @@ and description content where their existing components do.
   the shared muted icon treatment and “Reload data” tooltip. A 15-point spinner
   replaces it during manual reload. Leave the header stable during automatic
   checks and keep controls available during network reads.
-- Toolbar height: 56, with 20-point horizontal inset. It holds view tabs, filters,
-  issue count, and search without becoming another page heading.
+- Toolbar height: 56, with 20-point horizontal inset. It holds view tabs, the
+  issue count, label tabs (11-point text, 2-point gaps, including Bug), and at the
+  right the All priorities and All assignees dropdowns, the advanced-filter icon
+  button (with its active-rule count), and search. Those right-hand controls share
+  a 30-point height; dropdowns grow with their value up to 124 points, and search
+  follows the web width, `clamp(144, window − 1178, 230)`. The quick dropdowns
+  edit the same page filter as the advanced panel.
 - Sidebar navigation rows: 32 high, 5-point radius, 3 × 20 accent selection marker.
   Drag a project row above or below another project in the same workspace to
   change its saved order. The lifted row follows the pointer within the sidebar
@@ -434,8 +439,10 @@ dropdown surface, a framed identity header, and a fixed action footer. The body
 uses 16-point insets, compact semantic status/priority chips, and paired fields
 with captions above recessed, outlined controls. Group fields into Workflow,
 Dates, People & organization, and Details; keep date windows easy to reach in
-column filters. Secondary sections scroll while Apply, Cancel, and Clear/Show all
-remain visible. Estimate bounds use optional numeric inputs; invalid input keeps
+column filters. Secondary sections scroll, with no scrollbar drawn as on the web,
+while Apply, Cancel, and Clear/Show all remain visible on one 29-point footer line:
+Clear is muted text at the left, Cancel a borderless text button with a hover fill,
+and Apply the scaled primary action. Estimate bounds use optional numeric inputs; invalid input keeps
 the draft open. Use shared status symbols, priority bars, and a vector filter icon.
 Column panels identify the affected status in their header. Fields form a draft
 until Apply; close/Cancel/Escape/outside click discards the draft.
@@ -451,8 +458,11 @@ show a quiet “No additional filters” caption.
 
 Board column controls occupy a compact row below the status heading so minimum-width
 columns retain their heading, count, and add action. List groups place the same
-control in their heading. A control shows its active window/count and the number
-hidden after page filters. Keep filtered-empty groups reachable for recovery.
+control in their heading. The control is the web's quiet pill: 24 points high,
+fully rounded, a `mix(well, text, 0.04)` fill with no border, a 12-point filter
+glyph and 11-point muted text. Active rules turn it accent with a faint accent
+outline. It shows its active window/count and, in subtle text, the number hidden
+after page filters; long summaries end in an ellipsis. Keep filtered-empty groups reachable for recovery.
 Done defaults to the last seven local calendar dates; Show all then Apply reveals
 history. Date filters use local dates, Monday-based calendar weeks, inclusive
 custom endpoints, and explicit unknown-date handling. Column preferences are scoped

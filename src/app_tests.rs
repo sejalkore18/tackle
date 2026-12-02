@@ -2837,6 +2837,40 @@ fn text_center(output: &egui::FullOutput, label: &str) -> egui::Pos2 {
         .unwrap_or_else(|| panic!("text not rendered: {label}"))
 }
 
+#[test]
+fn filter_panel_footer_actions_share_one_line() {
+    let (mut app, ctx, dir) = fixture("filter_footer_alignment");
+    app.view = View::Board;
+    click_control(&mut app, &ctx, Id::new("issue_filter"));
+    let id = Id::new("issue_filter");
+    let center = |name: &str| {
+        ctx.read_response(id.with(name))
+            .unwrap_or_else(|| panic!("{name} rendered"))
+            .rect
+            .center()
+            .y
+    };
+    let apply = center("apply");
+    for name in ["clear", "footer_cancel"] {
+        assert!(
+            (center(name) - apply).abs() < 0.5,
+            "{name} is off the Apply line by {}",
+            center(name) - apply
+        );
+    }
+    // Cancel discards the draft: a picked priority is gone after reopening.
+    click_control(
+        &mut app,
+        &ctx,
+        Id::new(("filter_option", "Priority", "High")),
+    );
+    click_control(&mut app, &ctx, id.with("footer_cancel"));
+    click_control(&mut app, &ctx, id);
+    click_control(&mut app, &ctx, id.with("apply"));
+    assert!(app.filters.priorities.is_empty(), "Cancel kept the draft");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 fn rendered_text_center(app: &mut Tackle, ctx: &egui::Context, label: &str) -> egui::Pos2 {
     let output = ctx.run(
         egui::RawInput {
@@ -5799,5 +5833,44 @@ fn board_cards_stay_inside_minimum_width_lanes() {
         }
     }
     assert!(checked > 0, "the board rendered no cards");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn toolbar_quick_filters_set_the_page_priority_and_assignee() {
+    let (mut app, ctx, dir) = fixture("quick_filters");
+    app.view = View::Board;
+    let click = |app: &mut Tackle, pos: egui::Pos2| {
+        frame(
+            app,
+            &ctx,
+            vec![egui::Event::PointerMoved(pos), pointer(pos, true)],
+        );
+        frame(app, &ctx, vec![pointer(pos, false)]);
+        frame(app, &ctx, vec![]);
+    };
+    click_control(
+        &mut app,
+        &ctx,
+        Id::new(("toolbar_filter", "quick_priority")),
+    );
+    let high = rendered_text_center(&mut app, &ctx, "High");
+    click(&mut app, high);
+    assert_eq!(app.filters.priorities, vec![Priority::High]);
+    click_control(
+        &mut app,
+        &ctx,
+        Id::new(("toolbar_filter", "quick_assignee")),
+    );
+    let unassigned = rendered_text_center(&mut app, &ctx, "Unassigned");
+    click(&mut app, unassigned);
+    assert_eq!(app.filters.assignee.as_deref(), Some(""));
+    // The advanced button still opens the full panel over the same page filter.
+    click_control(&mut app, &ctx, Id::new("issue_filter"));
+    assert!(
+        ctx.read_response(Id::new("issue_filter").with("apply"))
+            .is_some(),
+        "advanced filter panel did not open"
+    );
     std::fs::remove_dir_all(dir).unwrap();
 }
