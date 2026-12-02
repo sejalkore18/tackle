@@ -456,8 +456,11 @@ show a quiet “No additional filters” caption.
 
 Board column controls occupy a compact row below the status heading so minimum-width
 columns retain their heading, count, and add action. List groups place the same
-control in their heading. A control shows its active window/count and the number
-hidden after page filters. Keep filtered-empty groups reachable for recovery.
+control in their heading. The control is the web's quiet pill: 24 points high,
+fully rounded, a `mix(well, text, 0.04)` fill with no border, a 12-point filter
+glyph and 11-point muted text. Active rules turn it accent with a faint accent
+outline. It shows its active window/count and, in subtle text, the number hidden
+after page filters; long summaries end in an ellipsis. Keep filtered-empty groups reachable for recovery.
 Done defaults to the last seven local calendar dates; Show all then Apply reveals
 history. Date filters use local dates, Monday-based calendar weeks, inclusive
 custom endpoints, and explicit unknown-date handling. Column preferences are scoped

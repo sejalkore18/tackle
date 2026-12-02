@@ -98,20 +98,20 @@ impl Columns<'_> {
         let index = status_index(status);
         let filter = &self.filters[index];
         let hidden = self.totals[index].saturating_sub(visible);
-        let mut label = if filter.completed.window != DateWindow::Any {
+        let summary = if filter.completed.window != DateWindow::Any {
             date_label(filter.completed.window).to_owned()
         } else if filter.active_count() > 0 {
             format!("{} filters", filter.active_count())
         } else {
             "All time".into()
         };
-        if hidden > 0 {
-            label.push_str(&format!(" · {hidden} hidden"));
-        }
         popup(
             ui,
             Id::new(("column_filter", self.scope, status.label())),
-            Trigger::Text(&label),
+            Trigger::Column {
+                summary: &summary,
+                hidden,
+            },
             filter,
             &self.options,
             Some(status),
@@ -119,9 +119,10 @@ impl Columns<'_> {
     }
 }
 
-/// What opens a filter panel: a labelled control or the toolbar's icon button.
+/// What opens a filter panel: a column's quiet pill or the toolbar's icon button.
 pub enum Trigger<'a> {
-    Text(&'a str),
+    /// A board lane's or list group's window summary, plus how many issues it hides.
+    Column { summary: &'a str, hidden: usize },
     /// The toolbar's advanced-filter button; it shows the page's active rule count.
     Icon,
 }
@@ -136,7 +137,7 @@ pub fn popup(
 ) -> Option<IssueFilter> {
     let colors = crate::theme::palette(ui.ctx());
     let button = match trigger {
-        Trigger::Text(label) => text_trigger(ui, label, current, column),
+        Trigger::Column { summary, hidden } => column_trigger(ui, summary, hidden, current),
         Trigger::Icon => icon_trigger(ui, current.active_count()),
     };
     ui.interact(button.rect, id, egui::Sense::hover());
@@ -285,50 +286,66 @@ pub fn popup(
     result
 }
 
-fn text_trigger(
+/// The web's quiet column filter: a borderless pill with a filter glyph, the
+/// window summary, and any hidden count; accent colored while rules apply.
+fn column_trigger(
     ui: &mut egui::Ui,
-    label: &str,
+    summary: &str,
+    hidden: usize,
     current: &IssueFilter,
-    column: Option<Status>,
 ) -> egui::Response {
     let colors = crate::theme::palette(ui.ctx());
-    let button = ui.add(
-        egui::Button::new(
-            RichText::new(if column.is_some() {
-                format!("{label}    ")
-            } else {
-                format!("      {label}    ")
-            })
-            .size(11.5)
-            .color(if current.active_count() > 0 {
-                colors.accent
-            } else {
-                colors.muted
-            }),
-        )
-        .min_size(Vec2::new(0.0, 28.0)),
+    let active = current.active_count() > 0;
+    let font = egui::FontId::proportional(11.0);
+    let mut job = egui::text::LayoutJob::default();
+    let text = if active { colors.accent } else { colors.muted };
+    job.append(summary, 0.0, egui::TextFormat::simple(font.clone(), text));
+    if hidden > 0 {
+        job.append(
+            &format!(" · {hidden} hidden"),
+            0.0,
+            egui::TextFormat::simple(font, colors.subtle),
+        );
+    }
+    // Padding 8, a 12-point glyph and a 5-point gap; long summaries end in an ellipsis.
+    let chrome = 8.0 + 12.0 + 5.0 + 8.0;
+    job.wrap =
+        egui::text::TextWrapping::truncate_at_width((ui.available_width() - chrome).max(0.0));
+    let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
+    let (rect, response) = ui.allocate_exact_size(
+        Vec2::new(galley.size().x + chrome, 24.0),
+        egui::Sense::click(),
     );
-    if column.is_none() {
-        design::draw(
-            ui.painter(),
-            Rect::from_center_size(
-                button.rect.left_center() + Vec2::new(12.0, 0.0),
-                Vec2::splat(12.0),
-            ),
-            design::Icon::Filter,
-            colors.muted,
+    let fill = design::mix(
+        colors.well,
+        colors.text,
+        if response.hovered() { 0.07 } else { 0.04 },
+    );
+    ui.painter().rect_filled(rect, 12, fill);
+    if active {
+        ui.painter().rect_stroke(
+            rect,
+            12,
+            Stroke::new(1.0_f32, design::mix(colors.border, colors.accent, 0.3)),
+            egui::StrokeKind::Inside,
         );
     }
     design::draw(
         ui.painter(),
-        Rect::from_center_size(
-            button.rect.right_center() - Vec2::new(10.0, 0.0),
-            Vec2::splat(10.0),
-        ),
-        design::Icon::ChevronDown,
-        colors.muted,
+        Rect::from_center_size(rect.left_center() + Vec2::new(14.0, 0.0), Vec2::splat(12.0)),
+        design::Icon::Filter,
+        text,
     );
-    button
+    ui.painter().galley(
+        rect.left_center() + Vec2::new(25.0, -galley.size().y / 2.0),
+        galley,
+        text,
+    );
+    crate::keyboard::focus(ui, &response);
+    response.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Column filters")
+    });
+    response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
 /// Height shared by the toolbar's quick-filter dropdowns, filter button and search.
