@@ -1,5 +1,5 @@
 use super::design::{self, Icon};
-use eframe::egui::{self, Align2, FontId, Id, Stroke, Vec2};
+use eframe::egui::{self, FontId, Id, Vec2};
 use tackle::model::{Issue, Workspace};
 
 fn build(issue: &Issue, workspace: &Workspace, is_new: bool) -> String {
@@ -102,49 +102,38 @@ fn show_with(
         .filter(|feedback| {
             feedback.result.is_err() || feedback.at.elapsed() < std::time::Duration::from_secs(3)
         });
-    let (label, color) = match feedback.as_ref().map(|feedback| &feedback.result) {
-        Some(Ok(())) => ("Prompt copied", colors.categories[1]),
-        Some(Err(_)) => ("Retry copy", colors.danger),
-        None => ("Copy agent prompt", colors.muted),
+    // An icon action like the web editor's; the result shows as short status text.
+    let (status, color) = match feedback.as_ref().map(|feedback| &feedback.result) {
+        Some(Ok(())) => (Some("Prompt copied"), colors.categories[1]),
+        Some(Err(_)) => (Some("Retry copy"), colors.danger),
+        None => (None, colors.muted),
     };
-    let (_, rect) = ui.allocate_space(Vec2::new(145.0, 32.0));
+    let (rect, _) = ui.allocate_exact_size(Vec2::splat(32.0), egui::Sense::hover());
     let response = ui.interact(
         rect,
         Id::new("issue_copy_agent_prompt"),
         egui::Sense::click(),
     );
-    ui.painter().rect_filled(
-        rect,
-        6,
-        if response.hovered() {
-            super::mix(colors.card, colors.text, 0.035)
-        } else {
-            colors.card
-        },
-    );
-    ui.painter().rect_stroke(
-        rect,
-        6,
-        Stroke::new(1.0_f32, colors.border),
-        egui::StrokeKind::Inside,
-    );
+    if response.hovered() {
+        ui.painter().rect_filled(rect, 7, colors.hover);
+    }
     design::draw(
         ui.painter(),
-        egui::Rect::from_center_size(rect.left_center() + Vec2::new(15.0, 0.0), Vec2::splat(13.0)),
+        egui::Rect::from_center_size(rect.center(), Vec2::splat(15.0)),
         Icon::Copy,
-        color,
-    );
-    ui.painter().text(
-        rect.left_center() + Vec2::new(29.0, 0.0),
-        Align2::LEFT_CENTER,
-        label,
-        FontId::proportional(11.5),
         if response.hovered() && feedback.is_none() {
             colors.text
         } else {
             color
         },
     );
+    if let Some(status) = status {
+        let galley = ui
+            .painter()
+            .layout_no_wrap(status.into(), FontId::proportional(11.0), color);
+        let (text, _) = ui.allocate_exact_size(galley.size(), egui::Sense::hover());
+        ui.painter().galley(text.min, galley, color);
+    }
     super::keyboard::focus(ui, &response);
     response.widget_info(|| {
         egui::WidgetInfo::labeled(
@@ -161,7 +150,7 @@ fn show_with(
         )
     });
     let tooltip = feedback.as_ref().and_then(|feedback| feedback.result.as_ref().err()).map_or(
-        "Copy the current draft as a prompt for your AI agent. Includes the description, subtasks, priority, estimate, and issue context. Images must be attached separately. This does not save the issue.",
+        "Copy agent prompt: copies the current draft as a prompt for your AI agent. Includes the description, subtasks, priority, estimate, and issue context. Images must be attached separately. This does not save the issue.",
         String::as_str,
     );
     if response

@@ -548,8 +548,11 @@ suggestions. Estimate is an editable field. Cycle is a property menu listing
 No cycle, then the workspace's cycles by start date with an Upcoming (muted),
 Active (amber) or Completed (green) caption. A saved value that matches no
 cycle stays selected and unchanged until another choice is made. The footer has Cancel,
-Save or Create issue, and labeled Delete issue and Copy
-agent prompt actions. Delete issue opens a confirmation below the document and
+Save or Create issue, and on the left the web's icon-only actions: a 32-point
+danger-colored Delete issue trash button and a 32-point Copy agent prompt button.
+Both name themselves in tooltips and accessibility labels; the copy result shows
+as short status text beside its icon ("Prompt copied" for three seconds, or
+"Retry copy"). Delete issue opens a confirmation below the document and
 requires the exact issue reference.
 
 Use the existing offline Markdown renderer. Preserve source text, inline style,
