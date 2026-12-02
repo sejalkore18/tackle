@@ -5874,3 +5874,20 @@ fn estimates_use_the_web_singular_and_plural_wording() {
     assert_eq!(estimate_label(5), "5 pts");
     assert_eq!(estimate_label(0), "0 pts");
 }
+
+#[test]
+fn lane_add_row_opens_a_new_issue_in_that_lane() {
+    let (mut app, ctx, dir) = fixture("lane_add_row");
+    app.view = View::Board;
+    click_control(
+        &mut app,
+        &ctx,
+        Id::new(("lane_add", Status::InReview.label())),
+    );
+    let Some(Dialog::Issue { draft, is_new, .. }) = app.dialog.as_ref() else {
+        panic!("the add row did not open an issue draft")
+    };
+    assert!(is_new);
+    assert_eq!(draft.status, Status::InReview);
+    std::fs::remove_dir_all(dir).unwrap();
+}

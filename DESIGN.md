@@ -491,7 +491,10 @@ Unassigned. They also retain historical assignees on issues in that workspace.
 
 A board card has an identifier-tag/star/priority row, title, supporting description
 or subtask progress, and a label/estimate/assignee footer without a divider. The
-lane already shows status, so cards do not repeat the status symbol. Narrow cards
+lane already shows status, so cards do not repeat the status symbol. Each lane
+ends with a quiet 32-point "New issue" row (plus glyph, subtle 12-point text,
+lit on hover or focus) that opens a draft in that lane's status; it is hidden
+while a card is being dragged. Narrow cards
 drop the estimate before it can collide with the assignee. Keep identifier/priority
 metadata subordinate to the title. Hover moves the fill toward `CARD_HOVER`, tints
 the outline toward the hover outline, and increases elevation; every card keeps a
