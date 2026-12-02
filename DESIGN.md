@@ -442,8 +442,10 @@ dropdown surface, a framed identity header, and a fixed action footer. The body
 uses 16-point insets, compact semantic status/priority chips, and paired fields
 with captions above recessed, outlined controls. Group fields into Workflow,
 Dates, People & organization, and Details; keep date windows easy to reach in
-column filters. Secondary sections scroll while Apply, Cancel, and Clear/Show all
-remain visible. Estimate bounds use optional numeric inputs; invalid input keeps
+column filters. Secondary sections scroll, with no scrollbar drawn as on the web,
+while Apply, Cancel, and Clear/Show all remain visible on one 29-point footer line:
+Clear is muted text at the left, Cancel a borderless text button with a hover fill,
+and Apply the scaled primary action. Estimate bounds use optional numeric inputs; invalid input keeps
 the draft open. Use shared status symbols, priority bars, and a vector filter icon.
 Column panels identify the affected status in their header. Fields form a draft
 until Apply; close/Cancel/Escape/outside click discards the draft.

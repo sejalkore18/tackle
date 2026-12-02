@@ -218,6 +218,8 @@ pub fn popup(
                                 .clamp(s(120.0), s(520.0)),
                         )
                         .auto_shrink([false, true])
+                        // The fields still scroll, but like the web panel no bar is drawn.
+                        .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
                         .show(ui, |ui| {
                             ui.push_id(id, |ui| {
                                 fields(
@@ -243,40 +245,49 @@ pub fn popup(
                             &error,
                         );
                     }
-                    ui.horizontal(|ui| {
-                        if ui
-                            .add(
-                                egui::Button::new(
-                                    RichText::new(if column.is_some() {
-                                        "Show all"
-                                    } else {
-                                        "Clear"
+                    // Clear, Cancel and Apply share one 29-point line, as on the web.
+                    let actions = Vec2::new(ui.available_width(), FOOTER_ACTION_HEIGHT);
+                    ui.allocate_ui_with_layout(
+                        actions,
+                        Layout::left_to_right(Align::Center),
+                        |ui| {
+                            let clear = if column.is_some() {
+                                "Show all"
+                            } else {
+                                "Clear"
+                            };
+                            if text_action(ui, id.with("clear"), clear, s(11.5), colors.muted, 0.0)
+                                .clicked()
+                            {
+                                draft = Draft::new(IssueFilter::default());
+                            }
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                ui.spacing_mut().item_spacing.x = 6.3;
+                                let apply = ui
+                                    .add_enabled_ui(draft.validate().is_ok(), |ui| {
+                                        crate::primary_scaled(ui, "Apply", SCALE)
                                     })
-                                    .size(s(11.5))
-                                    .color(colors.muted),
+                                    .inner;
+                                ui.interact(apply.rect, id.with("apply"), egui::Sense::hover());
+                                if apply.clicked() {
+                                    result = Some(draft.filter.clone());
+                                    ui.close();
+                                }
+                                if text_action(
+                                    ui,
+                                    id.with("footer_cancel"),
+                                    "Cancel",
+                                    10.8,
+                                    colors.text,
+                                    8.0,
                                 )
-                                .frame(false),
-                            )
-                            .clicked()
-                        {
-                            draft = Draft::new(IssueFilter::default());
-                        }
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            let apply = ui
-                                .add_enabled_ui(draft.validate().is_ok(), |ui| {
-                                    crate::primary_scaled(ui, "Apply", SCALE)
-                                })
-                                .inner;
-                            ui.interact(apply.rect, id.with("apply"), egui::Sense::hover());
-                            if apply.clicked() {
-                                result = Some(draft.filter.clone());
-                                ui.close();
-                            }
-                            if ui.button("Cancel").clicked() {
-                                ui.close();
-                            }
-                        });
-                    });
+                                .clicked()
+                                {
+                                    ui.close();
+                                }
+                            });
+                        },
+                    );
                 });
             ui.interact(ui.min_rect(), id.with("bounds"), egui::Sense::hover());
             ui.ctx().data_mut(|data| data.insert_temp(draft_id, draft));
@@ -284,6 +295,47 @@ pub fn popup(
     ui.ctx()
         .data_mut(|data| data.insert_temp(open_id, (open, frame, anchor)));
     result
+}
+
+/// The height of the panel's footer actions.
+const FOOTER_ACTION_HEIGHT: f32 = 29.0;
+
+/// A borderless footer action: its text centered in a 29-point row with
+/// `padding` on each side and a hover fill only.
+fn text_action(
+    ui: &mut egui::Ui,
+    id: Id,
+    text: &str,
+    size: f32,
+    color: egui::Color32,
+    padding: f32,
+) -> egui::Response {
+    let colors = crate::theme::palette(ui.ctx());
+    let galley = ui
+        .painter()
+        .layout_no_wrap(text.into(), egui::FontId::proportional(size), color);
+    let (rect, _) = ui.allocate_exact_size(
+        Vec2::new(galley.size().x + padding * 2.0, FOOTER_ACTION_HEIGHT),
+        egui::Sense::hover(),
+    );
+    let response = ui.interact(rect, id, egui::Sense::click());
+    if response.hovered() && padding > 0.0 {
+        ui.painter().rect_filled(rect, radius(6.0), colors.hover);
+    }
+    ui.painter().text(
+        rect.center(),
+        egui::Align2::CENTER_CENTER,
+        text,
+        egui::FontId::proportional(size),
+        if response.hovered() {
+            colors.text
+        } else {
+            color
+        },
+    );
+    crate::keyboard::focus(ui, &response);
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, text));
+    response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
 /// The web's quiet column filter: a borderless pill with a filter glyph, the

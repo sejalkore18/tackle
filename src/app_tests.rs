@@ -2910,6 +2910,40 @@ fn empty_list_group_lines_up_with_rows() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+#[test]
+fn filter_panel_footer_actions_share_one_line() {
+    let (mut app, ctx, dir) = fixture("filter_footer_alignment");
+    app.view = View::Board;
+    click_control(&mut app, &ctx, Id::new("issue_filter"));
+    let id = Id::new("issue_filter");
+    let center = |name: &str| {
+        ctx.read_response(id.with(name))
+            .unwrap_or_else(|| panic!("{name} rendered"))
+            .rect
+            .center()
+            .y
+    };
+    let apply = center("apply");
+    for name in ["clear", "footer_cancel"] {
+        assert!(
+            (center(name) - apply).abs() < 0.5,
+            "{name} is off the Apply line by {}",
+            center(name) - apply
+        );
+    }
+    // Cancel discards the draft: a picked priority is gone after reopening.
+    click_control(
+        &mut app,
+        &ctx,
+        Id::new(("filter_option", "Priority", "High")),
+    );
+    click_control(&mut app, &ctx, id.with("footer_cancel"));
+    click_control(&mut app, &ctx, id);
+    click_control(&mut app, &ctx, id.with("apply"));
+    assert!(app.filters.priorities.is_empty(), "Cancel kept the draft");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 fn rendered_text_center(app: &mut Tackle, ctx: &egui::Context, label: &str) -> egui::Pos2 {
     let output = ctx.run(
         egui::RawInput {
