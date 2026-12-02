@@ -5,7 +5,7 @@ use super::{
     motion::{self, PaintCapture, Pose, Transition, WellTransition},
     status_color, status_dot,
 };
-use eframe::egui::{self, Align, Frame, Id, Layout, Pos2, Rect, RichText, Stroke, Vec2};
+use eframe::egui::{self, Align, Align2, Frame, Id, Layout, Pos2, Rect, RichText, Stroke, Vec2};
 use std::collections::HashMap;
 use tackle::model::Project;
 
@@ -548,6 +548,11 @@ fn column(
                         cards.push((issue.id, response.rect));
                         ui.add_space(10.0);
                     }
+                    // Like the web lane, a quiet add row follows the last card. It stays
+                    // out of the way while a card is being dragged.
+                    if state.drag.is_none() && add_row(ui, status) {
+                        actions.push(Action::New(status));
+                    }
                 });
             state.scroll_y[index] = scrolling.state.offset.y;
             viewport = scrolling.inner_rect;
@@ -602,4 +607,47 @@ fn floating(
             );
             capture.apply(ctx, response.rect, pose);
         });
+}
+
+/// A quiet "New issue" row at the end of a lane: 32 points high, subtle 12-point
+/// text with a plus glyph, brightening on hover or focus.
+fn add_row(ui: &mut egui::Ui, status: Status) -> bool {
+    let colors = crate::theme::palette(ui.ctx());
+    let (rect, _) =
+        ui.allocate_exact_size(Vec2::new(ui.available_width(), 32.0), egui::Sense::hover());
+    let response = ui.interact(
+        rect,
+        Id::new(("lane_add", status.label())),
+        egui::Sense::click(),
+    );
+    let lit = response.hovered() || response.has_focus();
+    if lit {
+        ui.painter()
+            .rect_filled(rect, 7, mix(colors.well, colors.text, 0.035));
+    }
+    let color = if lit { colors.text } else { colors.subtle };
+    design::draw(
+        ui.painter(),
+        Rect::from_center_size(rect.left_center() + Vec2::new(10.0, 0.0), Vec2::splat(12.0)),
+        Icon::Plus,
+        color,
+    );
+    ui.painter().text(
+        rect.left_center() + Vec2::new(22.0, 0.0),
+        Align2::LEFT_CENTER,
+        "New issue",
+        egui::FontId::proportional(12.0),
+        color,
+    );
+    crate::keyboard::focus(ui, &response);
+    response.widget_info(|| {
+        egui::WidgetInfo::labeled(
+            egui::WidgetType::Button,
+            true,
+            format!("New issue in {}", status.label()),
+        )
+    });
+    response
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .clicked()
 }

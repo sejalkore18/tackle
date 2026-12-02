@@ -985,13 +985,37 @@ pub fn action_button(
 }
 
 pub fn filter_tab(ui: &mut egui::Ui, text: &str, dot: Option<Color32>, selected: bool) -> bool {
+    filter_tab_sized(ui, text, dot, selected, 11.5, 18.0)
+}
+
+/// The toolbar's label tabs, matching the web's 11-point text and 4 × 6 padding.
+pub fn label_tab(ui: &mut egui::Ui, text: &str, dot: Option<Color32>, selected: bool) -> bool {
+    filter_tab_sized(ui, text, dot, selected, 11.0, 14.0)
+}
+
+fn filter_tab_sized(
+    ui: &mut egui::Ui,
+    text: &str,
+    dot: Option<Color32>,
+    selected: bool,
+    size: f32,
+    padding: f32,
+) -> bool {
     let colors = crate::theme::palette(ui.ctx());
     let color = if selected { colors.text } else { colors.muted };
     let galley = ui
         .painter()
-        .layout_no_wrap(text.into(), FontId::proportional(11.5), color);
+        .layout_no_wrap(text.into(), FontId::proportional(size), color);
     let (r, response) = ui.allocate_exact_size(
-        galley.size() + Vec2::new(if dot.is_some() { 24.0 } else { 18.0 }, 10.0),
+        galley.size()
+            + Vec2::new(
+                if dot.is_some() {
+                    padding + 6.0
+                } else {
+                    padding
+                },
+                10.0,
+            ),
         egui::Sense::click(),
     );
     if selected || response.hovered() {
@@ -1010,14 +1034,15 @@ pub fn filter_tab(ui: &mut egui::Ui, text: &str, dot: Option<Color32>, selected:
             );
         }
     }
+    let inset = padding / 2.0;
     if let Some(dot) = dot {
         ui.painter()
-            .circle_filled(r.left_center() + Vec2::new(8.0, 0.0), 2.75, dot);
+            .circle_filled(r.left_center() + Vec2::new(inset - 1.0, 0.0), 2.75, dot);
     }
     ui.painter().galley(
         r.left_center()
             + Vec2::new(
-                if dot.is_some() { 16.0 } else { 9.0 },
+                if dot.is_some() { inset + 7.0 } else { inset },
                 -galley.size().y / 2.0,
             ),
         galley,
@@ -1063,7 +1088,8 @@ pub fn id_tag(ui: &mut egui::Ui, text: &str, hole: Color32, size: f32) -> Rect {
     id_tag_at(ui.painter(), rect.left_center(), text, hole, size)
 }
 
-fn id_tag_size(p: &egui::Painter, text: &str, size: f32) -> (f32, f32) {
+/// The width and height an identifier tag will occupy.
+pub fn id_tag_size(p: &egui::Painter, text: &str, size: f32) -> (f32, f32) {
     let galley = p.layout_no_wrap(text.into(), FontId::monospace(size), Color32::WHITE);
     let height = (galley.size().y + 5.0).round();
     (galley.size().x + (height * 0.42).round() + 14.0, height)

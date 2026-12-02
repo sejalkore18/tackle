@@ -330,7 +330,9 @@ and description content where their existing components do.
   four board lanes at their 180-point minimum beside the sidebar. Board cards
   shrink their subtask track and truncate long label chips rather than widen.
 - Sidebar width: 244. Keep workspace switching and creation actions at the top,
-  navigation/projects in the middle, and account identity/settings at the bottom.
+  navigation/projects in the middle, and account identity/settings at the bottom
+  under one hairline. As on the web there is no shortcut hint strip; `N` and `⌘F`
+  live in the keyboard reference.
   Show the signed-in username on one line, vertically centered beside its avatar,
   with its uppercase initial in the avatar and no subtitle. Truncate
   long usernames with a full-name tooltip, reserving room for the Settings button.
@@ -342,14 +344,20 @@ and description content where their existing components do.
   26-point monograms, the current workspace highlighted with an accent check,
   and Create workspace last, after a separator. There is no separate create button.
 - Shared header height: 48. Sidebar and main-content header baselines/borders align.
-  The main-content header shows workspace/project breadcrumbs. The Projects view
-  also provides the New project action. A shared 25-point reload icon button sits
+  The main-content header shows workspace/project breadcrumbs. Like the web
+  header, Board, List and Today lead with a primary “+ New issue” action and the
+  Projects view with “+ New project”; Settings has none. A shared 25-point reload icon button sits
   at the far right of this header, after New project in the Projects view. It uses
   the shared muted icon treatment and “Reload data” tooltip. A 15-point spinner
   replaces it during manual reload. Leave the header stable during automatic
   checks and keep controls available during network reads.
-- Toolbar height: 56, with 20-point horizontal inset. It holds view tabs, filters,
-  issue count, and search without becoming another page heading.
+- Toolbar height: 56, with 20-point horizontal inset. It holds view tabs, the
+  issue count, label tabs (11-point text, 2-point gaps, including Bug), and at the
+  right the All priorities and All assignees dropdowns, the advanced-filter icon
+  button (with its active-rule count), and search. Those right-hand controls share
+  a 30-point height; dropdowns grow with their value up to 124 points, and search
+  follows the web width, `clamp(144, window − 1178, 230)`. The quick dropdowns
+  edit the same page filter as the advanced panel.
 - Sidebar navigation rows: 32 high, 5-point radius, 3 × 20 accent selection marker.
   Drag a project row above or below another project in the same workspace to
   change its saved order. The lifted row follows the pointer within the sidebar
@@ -389,7 +397,7 @@ the whole UI to a new spacing system.
 | Dropdown | 10-point radius; 6-point inner margin; 26-point interaction height |
 | Board lane | 14-point radius; 12-point inner margin; 14-point column gap |
 | Board issue card | 10-point radius; 14 horizontal / 12 vertical margin |
-| Grouped list | 14-point outer radius; 40-point status heading; 44-point issue rows |
+| Grouped list | 14-point outer radius; 44-point status heading; 46-point issue rows with a 14-point inset |
 | Roadmap project card | 14-point radius; 20 horizontal / 18 vertical padding |
 | Shared editor modal | 14-point radius; 1-point inner margin |
 | Issue property row | 44 high with a 68-point caption and 32-point control |
@@ -434,8 +442,10 @@ dropdown surface, a framed identity header, and a fixed action footer. The body
 uses 16-point insets, compact semantic status/priority chips, and paired fields
 with captions above recessed, outlined controls. Group fields into Workflow,
 Dates, People & organization, and Details; keep date windows easy to reach in
-column filters. Secondary sections scroll while Apply, Cancel, and Clear/Show all
-remain visible. Estimate bounds use optional numeric inputs; invalid input keeps
+column filters. Secondary sections scroll, with no scrollbar drawn as on the web,
+while Apply, Cancel, and Clear/Show all remain visible on one 29-point footer line:
+Clear is muted text at the left, Cancel a borderless text button with a hover fill,
+and Apply the scaled primary action. Estimate bounds use optional numeric inputs; invalid input keeps
 the draft open. Use shared status symbols, priority bars, and a vector filter icon.
 Column panels identify the affected status in their header. Fields form a draft
 until Apply; close/Cancel/Escape/outside click discards the draft.
@@ -451,8 +461,11 @@ show a quiet “No additional filters” caption.
 
 Board column controls occupy a compact row below the status heading so minimum-width
 columns retain their heading, count, and add action. List groups place the same
-control in their heading. A control shows its active window/count and the number
-hidden after page filters. Keep filtered-empty groups reachable for recovery.
+control in their heading. The control is the web's quiet pill: 24 points high,
+fully rounded, a `mix(well, text, 0.04)` fill with no border, a 12-point filter
+glyph and 11-point muted text. Active rules turn it accent with a faint accent
+outline. It shows its active window/count and, in subtle text, the number hidden
+after page filters; long summaries end in an ellipsis. Keep filtered-empty groups reachable for recovery.
 Done defaults to the last seven local calendar dates; Show all then Apply reveals
 history. Date filters use local dates, Monday-based calendar weeks, inclusive
 custom endpoints, and explicit unknown-date handling. Column preferences are scoped
@@ -483,7 +496,10 @@ Unassigned. They also retain historical assignees on issues in that workspace.
 
 A board card has an identifier-tag/star/priority row, title, supporting description
 or subtask progress, and a label/estimate/assignee footer without a divider. The
-lane already shows status, so cards do not repeat the status symbol. Narrow cards
+lane already shows status, so cards do not repeat the status symbol. Each lane
+ends with a quiet 32-point "New issue" row (plus glyph, subtle 12-point text,
+lit on hover or focus) that opens a draft in that lane's status; it is hidden
+while a card is being dragged. Narrow cards
 drop the estimate before it can collide with the assignee. Keep identifier/priority
 metadata subordinate to the title. Hover moves the fill toward `CARD_HOVER`, tints
 the outline toward the hover outline, and increases elevation; every card keeps a
@@ -493,8 +509,15 @@ Grouped lists preserve the same issue identity and semantic colors in a denser
 row presentation. Each group heading holds its status symbol, name, count,
 column filter and add action, and stays pinned to the top of the list while its
 rows scroll beneath it. On phones the heading is 48 pixels with a 15-pixel name,
-meets the toolbar edge when pinned, and the group shows its status stroke. Keep priorities, identifiers, title, labels, dates, and avatars
-aligned; hide optional metadata when space is constrained.
+meets the toolbar edge when pinned, and the group shows its status stroke. Rows
+match the web: a lead column holds the identifier tag, star and priority, then
+a 14-point gap, the title, and a trailing label chip, estimate ("1 pt", otherwise
+"N pts") and avatar. The lead is at least 100 points and grows to the widest identifier
+in the list, so the star slot, priority bars and titles align across rows whatever
+the key or number length. Below 800 points the estimate is hidden before the title
+shrinks. Cards and rows share the same estimate wording.
+A group emptied by its filters shows its recovery message as a 40-point row under
+a hairline, inset like row content, rather than flush against the group edge.
 
 The roadmap opens with a 26-point title and a one-sentence workspace summary
 (projects, issues and completion) instead of a metric strip. Roadmap cards show
@@ -532,8 +555,11 @@ suggestions. Estimate is an editable field. Cycle is a property menu listing
 No cycle, then the workspace's cycles by start date with an Upcoming (muted),
 Active (amber) or Completed (green) caption. A saved value that matches no
 cycle stays selected and unchanged until another choice is made. The footer has Cancel,
-Save or Create issue, and labeled Delete issue and Copy
-agent prompt actions. Delete issue opens a confirmation below the document and
+Save or Create issue, and on the left the web's icon-only actions: a 32-point
+danger-colored Delete issue trash button and a 32-point Copy agent prompt button.
+Both name themselves in tooltips and accessibility labels; the copy result shows
+as short status text beside its icon ("Prompt copied" for three seconds, or
+"Retry copy"). Delete issue opens a confirmation below the document and
 requires the exact issue reference.
 
 Use the existing offline Markdown renderer. Preserve source text, inline style,

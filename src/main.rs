@@ -514,7 +514,16 @@ impl Tackle {
                     app.auth.username = Some("preview".into());
                     app.collaborators = collaborators::Form::preview(app.teamspace, false);
                 }
-                Ok("filtered-history") | Ok("column-filter") => {
+                Ok(scene @ ("filtered-history" | "filtered-history-list" | "column-filter")) => {
+                    if scene == "filtered-history-list" {
+                        // Keep one live group above the emptied Done group, both on screen.
+                        app.view = View::List;
+                        for issue in Arc::make_mut(&mut app.state).issues.iter_mut() {
+                            if issue.status != Status::InReview {
+                                issue.status = Status::Done;
+                            }
+                        }
+                    }
                     for issue in Arc::make_mut(&mut app.state)
                         .issues
                         .iter_mut()
@@ -1323,43 +1332,8 @@ impl Tackle {
                                 });
                             });
                         });
-                    ui.separator();
-                    Frame::new()
-                        .inner_margin(Margin::symmetric(16, 10))
-                        .show(ui, |ui| {
-                            ui.horizontal(|ui| {
-                                design::mono_pill(ui, "N", colors.muted);
-                                if ui
-                                    .add(
-                                        egui::Button::new(
-                                            RichText::new("New issue")
-                                                .size(11.0)
-                                                .color(colors.muted),
-                                        )
-                                        .frame(false),
-                                    )
-                                    .clicked()
-                                {
-                                    self.new_issue(self.new_issue_status());
-                                }
-                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                    if ui
-                                        .add(
-                                            egui::Button::new(
-                                                RichText::new("Search")
-                                                    .size(11.0)
-                                                    .color(colors.muted),
-                                            )
-                                            .frame(false),
-                                        )
-                                        .clicked()
-                                    {
-                                        self.focus_search = true;
-                                    }
-                                    design::mono_pill(ui, "⌘F", colors.muted);
-                                });
-                            });
-                        });
+                    // Like the web sidebar, the account row sits under one hairline; the
+                    // N / ⌘F shortcuts stay in the keyboard reference rather than a hint strip.
                     ui.separator();
                 });
             });
@@ -1477,6 +1451,14 @@ impl Tackle {
                             ui.ctx().request_repaint();
                         }
                     }
+                    // Like the web header, issue views lead with a primary New issue.
+                    if matches!(self.view, View::Board | View::List | View::Today) {
+                        let action = primary(ui, "+  New issue");
+                        ui.interact(action.rect, Id::new("header_action"), egui::Sense::hover());
+                        if action.clicked() {
+                            self.new_issue(self.new_issue_status());
+                        }
+                    }
                     if self.view == View::Projects {
                         let action = primary(ui, "+  New project");
                         ui.interact(action.rect, Id::new("header_action"), egui::Sense::hover());
@@ -1554,17 +1536,18 @@ impl Tackle {
                     } else {
                         format!("{count} issues")
                     })
-                    .size(12.0)
+                    .size(11.5)
                     .color(colors.subtle),
                 );
                 ui.add_space(4.0);
                 if rect.width() > 1000.0 {
-                    ui.add_space(6.0);
-                    if design::filter_tab(ui, "All", None, self.filters.label.is_none()) {
+                    ui.add_space(2.0);
+                    ui.spacing_mut().item_spacing.x = 2.0;
+                    if design::label_tab(ui, "All", None, self.filters.label.is_none()) {
                         self.filters.label = None;
                     }
-                    for label in ["Design", "Feature", "Improvement", "Docs"] {
-                        if design::filter_tab(
+                    for label in ["Design", "Feature", "Improvement", "Docs", "Bug"] {
+                        if design::label_tab(
                             ui,
                             label,
                             Some(label_color(label, colors)),
@@ -1573,11 +1556,15 @@ impl Tackle {
                             self.filters.label = Some(label.into());
                         }
                     }
+                    ui.spacing_mut().item_spacing.x = 6.0;
                 }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    let width = if rect.width() > 1000.0 { 255.0 } else { 190.0 };
-                    let (search_rect, _) =
-                        ui.allocate_exact_size(Vec2::new(width, 28.0), egui::Sense::hover());
+                    // The web's search width: clamp(144px, 100vw - 1178px, 230px).
+                    let width = (ui.ctx().content_rect().width() - 1178.0).clamp(144.0, 230.0);
+                    let (search_rect, _) = ui.allocate_exact_size(
+                        Vec2::new(width, issue_filters::TOOLBAR_CONTROL_HEIGHT),
+                        egui::Sense::hover(),
+                    );
                     ui.painter().rect_filled(search_rect, 6, colors.recessed);
                     ui.painter().rect_stroke(
                         search_rect,
@@ -1585,51 +1572,49 @@ impl Tackle {
                         Stroke::new(1.0_f32, colors.border),
                         egui::StrokeKind::Inside,
                     );
-                    ui.scope_builder(
+                    // A detached child keeps the field's contents from moving the row's cursor.
+                    let mut search_ui = ui.new_child(
                         egui::UiBuilder::new()
                             .max_rect(search_rect.shrink2(Vec2::new(10.0, 3.0)))
                             .layout(Layout::left_to_right(Align::Center)),
-                        |ui| {
-                            icon(ui, Icon::Search, colors.subtle, 14.0);
-                            let response = ui.add(crate::design::text_field(
-                                egui::TextEdit::singleline(&mut self.search)
-                                    .id(Id::new("search"))
-                                    .font(FontId::proportional(12.0))
-                                    .hint_text(
-                                        RichText::new("Search issues...").color(colors.subtle),
-                                    )
-                                    .desired_width(width - 40.0)
-                                    .frame(false)
-                                    .margin(Vec2::ZERO),
-                            ));
-                            if self.focus_search {
-                                response.request_focus();
-                                self.focus_search = false;
-                            }
-                        },
                     );
-                    ui.add_space(8.0);
-                    let active = self.filters.active_count();
-                    let label = if active == 0 {
-                        "Filters".into()
-                    } else {
-                        format!("Filters · {active}")
-                    };
+                    {
+                        let ui = &mut search_ui;
+                        icon(ui, Icon::Search, colors.subtle, 14.0);
+                        let response = ui.add(crate::design::text_field(
+                            egui::TextEdit::singleline(&mut self.search)
+                                .id(Id::new("search"))
+                                .font(FontId::proportional(12.0))
+                                .hint_text(RichText::new("Search issues...").color(colors.subtle))
+                                .desired_width(width - 40.0)
+                                .frame(false)
+                                .margin(Vec2::ZERO),
+                        ));
+                        if self.focus_search {
+                            response.request_focus();
+                            self.focus_search = false;
+                        }
+                    }
                     let username = self.auth.username.as_deref().unwrap_or_default();
-                    if let Some(filters) = issue_filters::popup(
+                    let options = issue_filters::Options {
+                        workspace: &self.state,
+                        teamspace: self.teamspace,
+                        username,
+                        members: self.collaborators.members_for(self.teamspace, username),
+                        request_members,
+                    };
+                    let mut changed = issue_filters::popup(
                         ui,
                         Id::new("issue_filter"),
-                        &label,
+                        issue_filters::Trigger::Icon,
                         &self.filters,
-                        &issue_filters::Options {
-                            workspace: &self.state,
-                            teamspace: self.teamspace,
-                            username,
-                            members: self.collaborators.members_for(self.teamspace, username),
-                            request_members,
-                        },
+                        &options,
                         None,
-                    ) {
+                    );
+                    if changed.is_none() {
+                        changed = issue_filters::quick_filters(ui, &self.filters, &options);
+                    }
+                    if let Some(filters) = changed {
                         self.filters = filters;
                         self.board_state.cancel();
                     }
@@ -3424,6 +3409,14 @@ fn badge(ui: &mut egui::Ui, text: &str) {
         true,
     );
 }
+/// The web's estimate wording: "1 pt", otherwise "N pts".
+fn estimate_label(points: u32) -> String {
+    if points == 1 {
+        "1 pt".to_owned()
+    } else {
+        format!("{points} pts")
+    }
+}
 fn issue_date(issue: &Issue) -> String {
     issue
         .created_at
@@ -3583,7 +3576,7 @@ fn issue_card_with_id(
                     });
                 }
                 // Narrow cards drop the estimate before it can collide with the assignee.
-                let estimate = format!("{} pts", issue.estimate);
+                let estimate = estimate_label(issue.estimate);
                 let estimate_width = ui
                     .painter()
                     .layout_no_wrap(estimate.clone(), FontId::monospace(10.5), colors.subtle)
