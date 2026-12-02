@@ -514,6 +514,8 @@ a 14-point gap, the title, and a trailing label chip, estimate ("1 pt", otherwis
 in the list, so the star slot, priority bars and titles align across rows whatever
 the key or number length. Below 800 points the estimate is hidden before the title
 shrinks. Cards and rows share the same estimate wording.
+A group emptied by its filters shows its recovery message as a 40-point row under
+a hairline, inset like row content, rather than flush against the group edge.
 
 The roadmap opens with a 26-point title and a one-sentence workspace summary
 (projects, issues and completion) instead of a metric strip. Roadmap cards show

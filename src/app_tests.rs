@@ -2873,6 +2873,43 @@ fn list_priorities_align_across_identifiers_of_different_widths() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+#[test]
+fn empty_list_group_lines_up_with_rows() {
+    let (mut app, ctx, dir) = fixture("list_empty_group");
+    app.view = View::List;
+    app.project = None;
+    let filter = IssueFilter {
+        label: Some("No issue has this label".into()),
+        ..IssueFilter::default()
+    };
+    app.set_column_filter(Status::Backlog, filter).unwrap();
+    for _ in 0..3 {
+        frame(&mut app, &ctx, vec![]);
+    }
+    let empty = ctx
+        .read_response(Id::new("issue_list_empty_group"))
+        .expect("empty group rendered")
+        .rect;
+    let row = app
+        .state
+        .issues
+        .iter()
+        .find(|issue| issue.status == Status::InProgress)
+        .and_then(|issue| ctx.read_response(Id::new(("issue_list", issue.id))))
+        .expect("an in-progress row rendered")
+        .rect;
+    // The message occupies a row's frame, so its inset text lines up with row content.
+    assert!(
+        (empty.left() - row.left()).abs() < 0.5,
+        "{empty:?} vs {row:?}"
+    );
+    assert!(
+        (empty.width() - row.width()).abs() < 0.5,
+        "{empty:?} vs {row:?}"
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 fn rendered_text_center(app: &mut Tackle, ctx: &egui::Context, label: &str) -> egui::Pos2 {
     let output = ctx.run(
         egui::RawInput {

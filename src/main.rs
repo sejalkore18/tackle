@@ -514,7 +514,16 @@ impl Tackle {
                     app.auth.username = Some("preview".into());
                     app.collaborators = collaborators::Form::preview(app.teamspace, false);
                 }
-                Ok("filtered-history") | Ok("column-filter") => {
+                Ok(scene @ ("filtered-history" | "filtered-history-list" | "column-filter")) => {
+                    if scene == "filtered-history-list" {
+                        // Keep one live group above the emptied Done group, both on screen.
+                        app.view = View::List;
+                        for issue in Arc::make_mut(&mut app.state).issues.iter_mut() {
+                            if issue.status != Status::InReview {
+                                issue.status = Status::Done;
+                            }
+                        }
+                    }
                     for issue in Arc::make_mut(&mut app.state)
                         .issues
                         .iter_mut()

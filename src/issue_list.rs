@@ -71,14 +71,7 @@ pub fn show(
                         },
                     );
                     if group.is_empty() {
-                        ui.label(
-                            RichText::new(
-                                "No matching issues. Adjust this group's filters to see more.",
-                            )
-                            .size(12.0)
-                            .color(colors.muted),
-                        );
-                        ui.add_space(12.0);
+                        empty_group(ui);
                     }
                     for i in group {
                         let (_, rect) = ui.allocate_space(Vec2::new(ui.available_width(), 46.0));
@@ -91,7 +84,7 @@ pub fn show(
                         }
                         ui.scope_builder(
                             egui::UiBuilder::new()
-                                .max_rect(rect.shrink2(Vec2::new(14.0, 0.0)))
+                                .max_rect(rect.shrink2(Vec2::new(ROW_INSET, 0.0)))
                                 .layout(Layout::left_to_right(Align::Center)),
                             |ui| row(ui, i, projects, lead, rect.width() > 800.0),
                         );
@@ -237,4 +230,35 @@ fn row(ui: &mut egui::Ui, issue: &Issue, projects: &[Project], lead: Lead, wide:
             badge(ui, &issue.label);
         }
     });
+}
+
+/// Rows and the empty-group message share this horizontal inset.
+const ROW_INSET: f32 = 14.0;
+
+/// Like the web's empty group: a row-height line under a hairline, inset to the
+/// row text, so it aligns with the rows it stands in for.
+fn empty_group(ui: &mut egui::Ui) {
+    let colors = crate::theme::palette(ui.ctx());
+    let (rect, _) =
+        ui.allocate_exact_size(Vec2::new(ui.available_width(), 40.0), egui::Sense::hover());
+    design::hairline(ui.painter(), rect.left_top(), rect.right_top());
+    let text = ui.painter().layout(
+        "No matching issues. Adjust this group's filters to see more.".into(),
+        FontId::proportional(12.0),
+        colors.muted,
+        rect.width() - ROW_INSET * 2.0,
+    );
+    ui.painter().galley(
+        egui::pos2(
+            rect.left() + ROW_INSET,
+            rect.center().y - text.size().y / 2.0,
+        ),
+        text,
+        colors.muted,
+    );
+    ui.interact(
+        rect,
+        Id::new("issue_list_empty_group"),
+        egui::Sense::hover(),
+    );
 }
