@@ -514,7 +514,16 @@ impl Tackle {
                     app.auth.username = Some("preview".into());
                     app.collaborators = collaborators::Form::preview(app.teamspace, false);
                 }
-                Ok("filtered-history") | Ok("column-filter") => {
+                Ok(scene @ ("filtered-history" | "filtered-history-list" | "column-filter")) => {
+                    if scene == "filtered-history-list" {
+                        // Keep one live group above the emptied Done group, both on screen.
+                        app.view = View::List;
+                        for issue in Arc::make_mut(&mut app.state).issues.iter_mut() {
+                            if issue.status != Status::InReview {
+                                issue.status = Status::Done;
+                            }
+                        }
+                    }
                     for issue in Arc::make_mut(&mut app.state)
                         .issues
                         .iter_mut()
@@ -3427,6 +3436,14 @@ fn badge(ui: &mut egui::Ui, text: &str) {
         true,
     );
 }
+/// The web's estimate wording: "1 pt", otherwise "N pts".
+fn estimate_label(points: u32) -> String {
+    if points == 1 {
+        "1 pt".to_owned()
+    } else {
+        format!("{points} pts")
+    }
+}
 fn issue_date(issue: &Issue) -> String {
     issue
         .created_at
@@ -3586,7 +3603,7 @@ fn issue_card_with_id(
                     });
                 }
                 // Narrow cards drop the estimate before it can collide with the assignee.
-                let estimate = format!("{} pts", issue.estimate);
+                let estimate = estimate_label(issue.estimate);
                 let estimate_width = ui
                     .painter()
                     .layout_no_wrap(estimate.clone(), FontId::monospace(10.5), colors.subtle)

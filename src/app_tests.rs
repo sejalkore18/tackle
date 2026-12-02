@@ -2871,6 +2871,70 @@ fn filter_panel_footer_actions_share_one_line() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+#[test]
+fn list_priorities_align_across_identifiers_of_different_widths() {
+    let (mut app, ctx, dir) = fixture("list_priority_alignment");
+    app.view = View::List;
+    app.project = None;
+    let state = Arc::make_mut(&mut app.state);
+    state.issues[0].number = 3;
+    state.issues[1].number = 1015;
+    let (short, long) = (state.issues[0].id, state.issues[1].id);
+    for _ in 0..3 {
+        frame(&mut app, &ctx, vec![]);
+    }
+    let left = |id: u64| {
+        ctx.read_response(Id::new(("issue_list_priority", id)))
+            .expect("list row rendered")
+            .rect
+            .left()
+    };
+    assert!(
+        (left(short) - left(long)).abs() < 0.5,
+        "priority columns differ: {} vs {}",
+        left(short),
+        left(long)
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn empty_list_group_lines_up_with_rows() {
+    let (mut app, ctx, dir) = fixture("list_empty_group");
+    app.view = View::List;
+    app.project = None;
+    let filter = IssueFilter {
+        label: Some("No issue has this label".into()),
+        ..IssueFilter::default()
+    };
+    app.set_column_filter(Status::Backlog, filter).unwrap();
+    for _ in 0..3 {
+        frame(&mut app, &ctx, vec![]);
+    }
+    let empty = ctx
+        .read_response(Id::new("issue_list_empty_group"))
+        .expect("empty group rendered")
+        .rect;
+    let row = app
+        .state
+        .issues
+        .iter()
+        .find(|issue| issue.status == Status::InProgress)
+        .and_then(|issue| ctx.read_response(Id::new(("issue_list", issue.id))))
+        .expect("an in-progress row rendered")
+        .rect;
+    // The message occupies a row's frame, so its inset text lines up with row content.
+    assert!(
+        (empty.left() - row.left()).abs() < 0.5,
+        "{empty:?} vs {row:?}"
+    );
+    assert!(
+        (empty.width() - row.width()).abs() < 0.5,
+        "{empty:?} vs {row:?}"
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 fn rendered_text_center(app: &mut Tackle, ctx: &egui::Context, label: &str) -> egui::Pos2 {
     let output = ctx.run(
         egui::RawInput {
@@ -5872,5 +5936,29 @@ fn toolbar_quick_filters_set_the_page_priority_and_assignee() {
             .is_some(),
         "advanced filter panel did not open"
     );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn estimates_use_the_web_singular_and_plural_wording() {
+    assert_eq!(estimate_label(1), "1 pt");
+    assert_eq!(estimate_label(5), "5 pts");
+    assert_eq!(estimate_label(0), "0 pts");
+}
+
+#[test]
+fn lane_add_row_opens_a_new_issue_in_that_lane() {
+    let (mut app, ctx, dir) = fixture("lane_add_row");
+    app.view = View::Board;
+    click_control(
+        &mut app,
+        &ctx,
+        Id::new(("lane_add", Status::InReview.label())),
+    );
+    let Some(Dialog::Issue { draft, is_new, .. }) = app.dialog.as_ref() else {
+        panic!("the add row did not open an issue draft")
+    };
+    assert!(is_new);
+    assert_eq!(draft.status, Status::InReview);
     std::fs::remove_dir_all(dir).unwrap();
 }
