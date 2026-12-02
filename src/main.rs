@@ -1477,6 +1477,14 @@ impl Tackle {
                             ui.ctx().request_repaint();
                         }
                     }
+                    // Like the web header, issue views lead with a primary New issue.
+                    if matches!(self.view, View::Board | View::List | View::Today) {
+                        let action = primary(ui, "+  New issue");
+                        ui.interact(action.rect, Id::new("header_action"), egui::Sense::hover());
+                        if action.clicked() {
+                            self.new_issue(self.new_issue_status());
+                        }
+                    }
                     if self.view == View::Projects {
                         let action = primary(ui, "+  New project");
                         ui.interact(action.rect, Id::new("header_action"), egui::Sense::hover());

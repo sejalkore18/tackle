@@ -342,8 +342,9 @@ and description content where their existing components do.
   26-point monograms, the current workspace highlighted with an accent check,
   and Create workspace last, after a separator. There is no separate create button.
 - Shared header height: 48. Sidebar and main-content header baselines/borders align.
-  The main-content header shows workspace/project breadcrumbs. The Projects view
-  also provides the New project action. A shared 25-point reload icon button sits
+  The main-content header shows workspace/project breadcrumbs. Like the web
+  header, Board, List and Today lead with a primary “+ New issue” action and the
+  Projects view with “+ New project”; Settings has none. A shared 25-point reload icon button sits
   at the far right of this header, after New project in the Projects view. It uses
   the shared muted icon treatment and “Reload data” tooltip. A 15-point spinner
   replaces it during manual reload. Leave the header stable during automatic
