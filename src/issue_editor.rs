@@ -794,8 +794,14 @@ fn editor_icon(
 fn save_button(ui: &mut egui::Ui, is_new: bool, enabled: bool) -> egui::Response {
     let colors = crate::theme::palette(ui.ctx());
     let label = if is_new { "Create issue" } else { "Save" };
-    let width = if is_new { 140.0 } else { 104.0 };
-    let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 38.0), egui::Sense::hover());
+    let font = FontId::proportional(12.5);
+    // A plain label with the web button's 15-point side padding; ⌘↵ is listed
+    // in the keyboard shortcuts reference rather than on the button.
+    let text = ui
+        .painter()
+        .layout_no_wrap(label.to_owned(), font, Color32::WHITE);
+    let (rect, _) =
+        ui.allocate_exact_size(Vec2::new(text.size().x + 30.0, 38.0), egui::Sense::hover());
     let response = ui
         .add_enabled_ui(enabled, |ui| {
             ui.interact(rect, Id::new("issue_save"), egui::Sense::click())
@@ -812,32 +818,7 @@ fn save_button(ui: &mut egui::Ui, is_new: bool, enabled: bool) -> egui::Response
     };
     let painter = ui.painter();
     painter.rect_filled(rect, 8, fill);
-    painter.text(
-        rect.left_center() + Vec2::new(15.0, 0.0),
-        egui::Align2::LEFT_CENTER,
-        label,
-        FontId::proportional(12.5),
-        Color32::WHITE,
-    );
-    let key = egui::Rect::from_center_size(
-        rect.right_center() - Vec2::new(28.0, 0.0),
-        Vec2::new(28.0, 18.0),
-    );
-    painter.rect(
-        key,
-        4,
-        Color32::from_black_alpha(51),
-        Stroke::new(1.0_f32, Color32::from_white_alpha(51)),
-        egui::StrokeKind::Inside,
-    );
-    let keys_width = design::paint_keys(painter, None, "⌘↵", 10.5, Color32::WHITE);
-    design::paint_keys(
-        painter,
-        Some(key.center() - Vec2::new(keys_width / 2.0, 0.0)),
-        "⌘↵",
-        10.5,
-        Color32::WHITE,
-    );
+    painter.galley(rect.center() - text.size() / 2.0, text, Color32::WHITE);
     keyboard::focus(ui, &response);
     response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, label));
     response
