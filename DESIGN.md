@@ -330,7 +330,9 @@ and description content where their existing components do.
   four board lanes at their 180-point minimum beside the sidebar. Board cards
   shrink their subtask track and truncate long label chips rather than widen.
 - Sidebar width: 244. Keep workspace switching and creation actions at the top,
-  navigation/projects in the middle, and account identity/settings at the bottom.
+  navigation/projects in the middle, and account identity/settings at the bottom
+  under one hairline. As on the web there is no shortcut hint strip; `N` and `⌘F`
+  live in the keyboard reference.
   Show the signed-in username on one line, vertically centered beside its avatar,
   with its uppercase initial in the avatar and no subtitle. Truncate
   long usernames with a full-name tooltip, reserving room for the Settings button.
