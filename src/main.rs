@@ -663,6 +663,10 @@ impl Tackle {
     fn show_dialog(&mut self, dialog: Dialog) {
         self.dialog_error.clear();
         self.picture_editor.reset();
+        // A new issue starts ready to type; saved issues open as rendered Markdown.
+        if matches!(dialog, Dialog::Issue { is_new: true, .. }) {
+            self.picture_editor.markdown_preview = false;
+        }
         self.issue_editor = issue_editor::State::default();
         self.dialog_base = match &dialog {
             Dialog::Issue {

@@ -519,7 +519,8 @@ The issue header shows the project, the copyable reference for saved issues,
 and the title when it has scrolled out of the document. The document contains
 the wrapping title, description, pictures, and Sub-issues. Description has a
 Focus control, Write/Preview buttons, and a Markdown card with live word and
-character counts. The dialog opens in Preview with no field focused. Write
+character counts. A saved issue opens in Preview and a new issue opens in Write,
+both with no field focused. Write
 shows the formatting toolbar. Formatting returns focus to the description and
 supports undo.
 
