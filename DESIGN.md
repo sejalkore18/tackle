@@ -394,7 +394,7 @@ the whole UI to a new spacing system.
 | Dropdown | 10-point radius; 6-point inner margin; 26-point interaction height |
 | Board lane | 14-point radius; 12-point inner margin; 14-point column gap |
 | Board issue card | 10-point radius; 14 horizontal / 12 vertical margin |
-| Grouped list | 14-point outer radius; 40-point status heading; 44-point issue rows |
+| Grouped list | 14-point outer radius; 44-point status heading; 46-point issue rows with a 14-point inset |
 | Roadmap project card | 14-point radius; 20 horizontal / 18 vertical padding |
 | Shared editor modal | 14-point radius; 1-point inner margin |
 | Issue property row | 44 high with a 68-point caption and 32-point control |
@@ -501,8 +501,13 @@ Grouped lists preserve the same issue identity and semantic colors in a denser
 row presentation. Each group heading holds its status symbol, name, count,
 column filter and add action, and stays pinned to the top of the list while its
 rows scroll beneath it. On phones the heading is 48 pixels with a 15-pixel name,
-meets the toolbar edge when pinned, and the group shows its status stroke. Keep priorities, identifiers, title, labels, dates, and avatars
-aligned; hide optional metadata when space is constrained.
+meets the toolbar edge when pinned, and the group shows its status stroke. Rows
+match the web: a lead column holds the identifier tag, star and priority, then
+a 14-point gap, the title, and a trailing label chip, estimate ("1 pt", otherwise
+"N pts") and avatar. The lead is at least 100 points and grows to the widest identifier
+in the list, so the star slot, priority bars and titles align across rows whatever
+the key or number length. Below 800 points the estimate is hidden before the title
+shrinks. Cards and rows share the same estimate wording.
 
 The roadmap opens with a 26-point title and a one-sentence workspace summary
 (projects, issues and completion) instead of a metric strip. Roadmap cards show

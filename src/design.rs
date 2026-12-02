@@ -1088,7 +1088,8 @@ pub fn id_tag(ui: &mut egui::Ui, text: &str, hole: Color32, size: f32) -> Rect {
     id_tag_at(ui.painter(), rect.left_center(), text, hole, size)
 }
 
-fn id_tag_size(p: &egui::Painter, text: &str, size: f32) -> (f32, f32) {
+/// The width and height an identifier tag will occupy.
+pub fn id_tag_size(p: &egui::Painter, text: &str, size: f32) -> (f32, f32) {
     let galley = p.layout_no_wrap(text.into(), FontId::monospace(size), Color32::WHITE);
     let height = (galley.size().y + 5.0).round();
     (galley.size().x + (height * 0.42).round() + 14.0, height)

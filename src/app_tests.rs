@@ -2837,6 +2837,33 @@ fn text_center(output: &egui::FullOutput, label: &str) -> egui::Pos2 {
         .unwrap_or_else(|| panic!("text not rendered: {label}"))
 }
 
+#[test]
+fn list_priorities_align_across_identifiers_of_different_widths() {
+    let (mut app, ctx, dir) = fixture("list_priority_alignment");
+    app.view = View::List;
+    app.project = None;
+    let state = Arc::make_mut(&mut app.state);
+    state.issues[0].number = 3;
+    state.issues[1].number = 1015;
+    let (short, long) = (state.issues[0].id, state.issues[1].id);
+    for _ in 0..3 {
+        frame(&mut app, &ctx, vec![]);
+    }
+    let left = |id: u64| {
+        ctx.read_response(Id::new(("issue_list_priority", id)))
+            .expect("list row rendered")
+            .rect
+            .left()
+    };
+    assert!(
+        (left(short) - left(long)).abs() < 0.5,
+        "priority columns differ: {} vs {}",
+        left(short),
+        left(long)
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 fn rendered_text_center(app: &mut Tackle, ctx: &egui::Context, label: &str) -> egui::Pos2 {
     let output = ctx.run(
         egui::RawInput {
@@ -5839,4 +5866,11 @@ fn toolbar_quick_filters_set_the_page_priority_and_assignee() {
         "advanced filter panel did not open"
     );
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn estimates_use_the_web_singular_and_plural_wording() {
+    assert_eq!(estimate_label(1), "1 pt");
+    assert_eq!(estimate_label(5), "5 pts");
+    assert_eq!(estimate_label(0), "0 pts");
 }
