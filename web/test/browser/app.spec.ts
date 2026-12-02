@@ -1507,8 +1507,13 @@ test("issue editor opens without a title caret and fits the title and footer", a
   await expect(dialog).toHaveAccessibleName("New issue");
   await expect(dialog).toBeFocused();
   await expect(dialog).toHaveCSS("outline-style", "none");
-  await expect(preview).toHaveAttribute("aria-pressed", "true");
-  await expect(dialog.getByText("Nothing to preview yet.")).toBeVisible();
+  // New issues open straight into the description writer.
+  await expect(
+    dialog.getByRole("button", { name: "Write", exact: true }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await expect(
+    dialog.getByRole("textbox", { name: "Description" }),
+  ).toBeVisible();
   await expect(title).toHaveCSS("height", oneLine);
   await page.screenshot({
     path: `test-results/${info.project.name}-issue-layout.png`,
@@ -1641,6 +1646,29 @@ test("issue editor opens without a title caret and fits the title and footer", a
   }
 });
 
+test("new issues open the description writer and saved issues open the preview", async ({
+  page,
+}) => {
+  await signIn(page);
+  const dialog = page.getByRole("dialog");
+  const write = dialog.getByRole("button", { name: "Write", exact: true });
+  const preview = dialog.getByRole("button", { name: "Preview", exact: true });
+  await page.keyboard.press("n");
+  await expect(write).toHaveAttribute("aria-pressed", "true");
+  await expect(
+    dialog.getByRole("textbox", { name: "Description" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  await page.getByRole("button", { name: /Explore keyboard-first/ }).click();
+  await expect(preview).toHaveAttribute("aria-pressed", "true");
+  await expect(
+    dialog.getByRole("textbox", { name: "Description" }),
+  ).toBeHidden();
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  await page.keyboard.press("n");
+  await expect(write).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+});
 test("issue modal copies the reference and updates Markdown and sub-issue progress in the draft", async ({
   page,
   baseURL,

@@ -158,7 +158,8 @@ export function IssueEditor({
     [storageError, setStorageError] = useState(""),
     [ready, setReady] = useState(false),
     [recovered, setRecovered] = useState(false),
-    [preview, setPreview] = useState(true),
+    // A new issue starts ready to type; saved issues open as rendered Markdown.
+    [preview, setPreview] = useState(initial.id != null),
     [deleting, setDeleting] = useState(false),
     [confirm, setConfirm] = useState("");
   const [copied, setCopied] = useState<"reference" | "markdown" | null>(null);
