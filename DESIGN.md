@@ -330,7 +330,9 @@ and description content where their existing components do.
   four board lanes at their 180-point minimum beside the sidebar. Board cards
   shrink their subtask track and truncate long label chips rather than widen.
 - Sidebar width: 244. Keep workspace switching and creation actions at the top,
-  navigation/projects in the middle, and account identity/settings at the bottom.
+  navigation/projects in the middle, and account identity/settings at the bottom
+  under one hairline. As on the web there is no shortcut hint strip; `N` and `⌘F`
+  live in the keyboard reference.
   Show the signed-in username on one line, vertically centered beside its avatar,
   with its uppercase initial in the avatar and no subtitle. Truncate
   long usernames with a full-name tooltip, reserving room for the Settings button.
@@ -342,8 +344,9 @@ and description content where their existing components do.
   26-point monograms, the current workspace highlighted with an accent check,
   and Create workspace last, after a separator. There is no separate create button.
 - Shared header height: 48. Sidebar and main-content header baselines/borders align.
-  The main-content header shows workspace/project breadcrumbs. The Projects view
-  also provides the New project action. A shared 25-point reload icon button sits
+  The main-content header shows workspace/project breadcrumbs. Like the web
+  header, Board, List and Today lead with a primary “+ New issue” action and the
+  Projects view with “+ New project”; Settings has none. A shared 25-point reload icon button sits
   at the far right of this header, after New project in the Projects view. It uses
   the shared muted icon treatment and “Reload data” tooltip. A 15-point spinner
   replaces it during manual reload. Leave the header stable during automatic
@@ -552,8 +555,11 @@ suggestions. Estimate is an editable field. Cycle is a property menu listing
 No cycle, then the workspace's cycles by start date with an Upcoming (muted),
 Active (amber) or Completed (green) caption. A saved value that matches no
 cycle stays selected and unchanged until another choice is made. The footer has Cancel,
-Save or Create issue, and labeled Delete issue and Copy
-agent prompt actions. Delete issue opens a confirmation below the document and
+Save or Create issue, and on the left the web's icon-only actions: a 32-point
+danger-colored Delete issue trash button and a 32-point Copy agent prompt button.
+Both name themselves in tooltips and accessibility labels; the copy result shows
+as short status text beside its icon ("Prompt copied" for three seconds, or
+"Retry copy"). Delete issue opens a confirmation below the document and
 requires the exact issue reference.
 
 Use the existing offline Markdown renderer. Preserve source text, inline style,

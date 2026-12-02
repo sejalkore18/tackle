@@ -766,13 +766,22 @@ fn header_borders_align_and_native_controls_have_space_in_windowed_mode() {
 }
 
 #[test]
-fn topbar_omits_issue_creation_and_keeps_project_creation_available() {
-    let (mut app, ctx, dir) = fixture("topbar_creation");
+fn topbar_creation_action_follows_the_view() {
+    // Like the web header: issue views offer New issue, Projects offers New project.
     for view in [View::Board, View::List, View::Today] {
+        let (mut app, ctx, dir) = fixture("topbar_issue_creation");
         app.view = view;
-        frame(&mut app, &ctx, vec![]);
-        assert!(ctx.read_response(Id::new("header_action")).is_none());
+        click_control(&mut app, &ctx, Id::new("header_action"));
+        assert!(
+            matches!(&app.dialog, Some(Dialog::Issue { is_new: true, .. })),
+            "header action did not open a new issue"
+        );
+        std::fs::remove_dir_all(dir).unwrap();
     }
+    let (mut app, ctx, dir) = fixture("topbar_creation");
+    app.view = View::Settings;
+    frame(&mut app, &ctx, vec![]);
+    assert!(ctx.read_response(Id::new("header_action")).is_none());
     app.view = View::Projects;
     click_control(&mut app, &ctx, Id::new("header_action"));
     assert!(matches!(app.dialog, Some(Dialog::Project { .. })));

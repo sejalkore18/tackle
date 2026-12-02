@@ -677,7 +677,7 @@ impl IssueEditor<'_> {
 
     fn footer(&mut self, ui: &mut egui::Ui, actions: &mut Actions) {
         row(ui, FOOTER_HEIGHT, 24.0, 24.0, |ui| {
-            ui.spacing_mut().item_spacing.x = 8.0;
+            ui.spacing_mut().item_spacing.x = 6.0;
             if !self.is_new
                 && ui
                     .add_enabled_ui(!self.read_only, |ui| delete_button(ui).clicked())
@@ -713,30 +713,28 @@ impl IssueEditor<'_> {
     }
 }
 
+/// The web editor's icon-only delete action, drawn in the danger color.
 fn delete_button(ui: &mut egui::Ui) -> egui::Response {
     let colors = crate::theme::palette(ui.ctx());
-    let (rect, _) = ui.allocate_exact_size(Vec2::new(105.0, 32.0), egui::Sense::hover());
+    let (rect, _) = ui.allocate_exact_size(Vec2::splat(32.0), egui::Sense::hover());
     let response = ui.interact(rect, Id::new("issue_delete"), egui::Sense::click());
-    let color = if response.hovered() {
-        colors.text
+    if response.hovered() {
+        ui.painter().rect_filled(rect, 7, colors.hover);
+    }
+    let color = if ui.is_enabled() {
+        colors.danger
     } else {
-        colors.muted
+        colors.subtle
     };
-    let icon =
-        egui::Rect::from_center_size(rect.left_center() + Vec2::new(10.0, 0.0), Vec2::splat(13.0));
+    let icon = egui::Rect::from_center_size(rect.center(), Vec2::splat(15.0));
     design::draw(ui.painter(), icon, Icon::Trash, color);
-    ui.painter().text(
-        rect.left_center() + Vec2::new(24.0, 0.0),
-        egui::Align2::LEFT_CENTER,
-        "Delete issue",
-        FontId::proportional(11.5),
-        color,
-    );
     response.widget_info(|| {
         egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), "Delete issue")
     });
     keyboard::focus(ui, &response);
-    response.on_hover_cursor(egui::CursorIcon::PointingHand)
+    response
+        .on_hover_text("Delete issue")
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
 fn project_dot(ui: &mut egui::Ui, color: Color32) {

@@ -1332,43 +1332,8 @@ impl Tackle {
                                 });
                             });
                         });
-                    ui.separator();
-                    Frame::new()
-                        .inner_margin(Margin::symmetric(16, 10))
-                        .show(ui, |ui| {
-                            ui.horizontal(|ui| {
-                                design::mono_pill(ui, "N", colors.muted);
-                                if ui
-                                    .add(
-                                        egui::Button::new(
-                                            RichText::new("New issue")
-                                                .size(11.0)
-                                                .color(colors.muted),
-                                        )
-                                        .frame(false),
-                                    )
-                                    .clicked()
-                                {
-                                    self.new_issue(self.new_issue_status());
-                                }
-                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                    if ui
-                                        .add(
-                                            egui::Button::new(
-                                                RichText::new("Search")
-                                                    .size(11.0)
-                                                    .color(colors.muted),
-                                            )
-                                            .frame(false),
-                                        )
-                                        .clicked()
-                                    {
-                                        self.focus_search = true;
-                                    }
-                                    design::mono_pill(ui, "⌘F", colors.muted);
-                                });
-                            });
-                        });
+                    // Like the web sidebar, the account row sits under one hairline; the
+                    // N / ⌘F shortcuts stay in the keyboard reference rather than a hint strip.
                     ui.separator();
                 });
             });
@@ -1484,6 +1449,14 @@ impl Tackle {
                         if response.clicked() {
                             self.account_refresh.request_full();
                             ui.ctx().request_repaint();
+                        }
+                    }
+                    // Like the web header, issue views lead with a primary New issue.
+                    if matches!(self.view, View::Board | View::List | View::Today) {
+                        let action = primary(ui, "+  New issue");
+                        ui.interact(action.rect, Id::new("header_action"), egui::Sense::hover());
+                        if action.clicked() {
+                            self.new_issue(self.new_issue_status());
                         }
                     }
                     if self.view == View::Projects {
