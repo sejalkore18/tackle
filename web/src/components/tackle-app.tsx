@@ -579,6 +579,15 @@ export function TackleApp() {
     },
     [workspace, busy, readOnly, page],
   );
+  const toggleSidebar = useCallback(() => {
+    const collapsed = !sidebarCollapsed;
+    setSidebarCollapsed(collapsed);
+    try {
+      localStorage.setItem(sidebarPreference, String(collapsed));
+    } catch {
+      /* The current layout remains usable without storage. */
+    }
+  }, [sidebarCollapsed]);
   useEffect(() => {
     const handle = (e: KeyboardEvent) => {
       // Filter panels are modal too; their keys belong to the panel.
@@ -606,11 +615,24 @@ export function TackleApp() {
         e.preventDefault();
         setView(e.key === "1" ? "board" : "list");
       }
+      // Text fields keep ⌘B, leaving it free for a future Bold shortcut. The
+      // phone drawer opens from its button only.
+      if (
+        (e.metaKey || e.ctrlKey) &&
+        !e.altKey &&
+        !e.shiftKey &&
+        e.key.toLowerCase() === "b" &&
+        !typing &&
+        !mobile
+      ) {
+        e.preventDefault();
+        toggleSidebar();
+      }
       if (e.key === "Escape") setDrawerOpen(false);
     };
     window.addEventListener("keydown", handle);
     return () => window.removeEventListener("keydown", handle);
-  }, [username, isEditing, addIssue]);
+  }, [username, isEditing, addIssue, mobile, toggleSidebar]);
   const commitConfirmed = async (
     operation: Mutation,
     requestId = crypto.randomUUID(),
@@ -1208,13 +1230,7 @@ export function TackleApp() {
                 setDrawerOpen(true);
                 return;
               }
-              const collapsed = !sidebarCollapsed;
-              setSidebarCollapsed(collapsed);
-              try {
-                localStorage.setItem(sidebarPreference, String(collapsed));
-              } catch {
-                /* The current layout remains usable without storage. */
-              }
+              toggleSidebar();
             }}
           >
             <Icon name="sidebar" />

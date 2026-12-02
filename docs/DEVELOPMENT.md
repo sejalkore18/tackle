@@ -95,6 +95,7 @@ returns focus to the control that opened it.
 | `⌘1` / `⌘2` | Board / List |
 | `⌘3` / `⌘4` | Today / Projects |
 | `⌘,` / `⌘/` | Settings / keyboard reference |
+| `⌘B` | Show / hide the sidebar (outside text fields) |
 | `Tab` / `⇧Tab` | Next / previous control; stays in the active modal |
 | `Return` / `Space` | Activate a focused button, issue, or menu choice |
 | Arrow keys | Move focus spatially; `↑` / `↓` traverse property menu choices |

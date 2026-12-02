@@ -2327,6 +2327,12 @@ impl Tackle {
             if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Slash)) {
                 self.show_dialog(Dialog::Shortcuts);
             }
+            // Text fields keep ⌘B, leaving it free for a future Bold shortcut.
+            if !ctx.wants_keyboard_input()
+                && ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::B))
+            {
+                self.sidebar_open = !self.sidebar_open;
+            }
             if self.dialog.is_none() && matches!(self.view, View::Board | View::List | View::Today)
             {
                 let issues = self.filtered_issues();

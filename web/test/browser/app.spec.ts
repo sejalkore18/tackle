@@ -815,6 +815,35 @@ test("desktop issue toolbar fits as the viewport and sidebar change", async ({
   await expand.click();
   await expect(sidebar).toBeVisible();
 });
+test("Command-B toggles the desktop sidebar outside text fields and dialogs", async ({
+  page,
+}, info) => {
+  test.skip(info.project.name !== "desktop");
+  await signIn(page);
+  const sidebar = page.locator("#workspace-navigation");
+  await expect(sidebar).toBeVisible();
+  await page.keyboard.press("ControlOrMeta+b");
+  await expect(sidebar).toBeHidden();
+  await page.reload();
+  await expect(sidebar).toBeHidden();
+  await page.keyboard.press("ControlOrMeta+b");
+  await expect(sidebar).toBeVisible();
+
+  const search = page.getByRole("textbox", {
+    name: "Search issues",
+    exact: true,
+  });
+  await search.focus();
+  await page.keyboard.press("ControlOrMeta+b");
+  await expect(sidebar).toBeVisible();
+  await search.blur();
+
+  await page.keyboard.press("n");
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.keyboard.press("ControlOrMeta+b");
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(sidebar).toBeVisible();
+});
 test("aligned navigation and bounded feedback keep modal actions reachable", async ({
   page,
   context,
