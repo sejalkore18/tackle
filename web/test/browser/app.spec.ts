@@ -1351,6 +1351,12 @@ test("workspace screens keep navigation and content readable", async ({
   });
 
   await openFixtureWorkspace(page, baseURL!);
+  await expect(
+    page.locator(".app-header").getByRole("button", {
+      name: "New issue",
+      exact: true,
+    }),
+  ).toHaveCount(0);
   if (phone) {
     const board = page.locator(".board");
     const column = board.locator(".board-column").first();

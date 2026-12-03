@@ -3884,8 +3884,6 @@ kbd {
   .header-actions {
     gap: 4px;
   }
-  /* Icon-only New issue is a 44-pixel square; New project keeps its label.
-     Both keep the shared ultraviolet under-glow and top lip. */
   .header-actions .primary {
     min-width: 44px;
     height: 44px;
@@ -3894,9 +3892,6 @@ kbd {
   .header-actions .primary svg {
     width: 18px;
     height: 18px;
-  }
-  .header-actions .primary span {
-    display: none;
   }
   .toolbar {
     --toolbar-gutter: max(16px, env(safe-area-inset-left));

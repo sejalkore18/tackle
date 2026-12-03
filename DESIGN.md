@@ -874,13 +874,13 @@ its space to the active view. The browser remembers the desktop layout.
 On narrow screens, navigation uses a dismissible drawer, touch controls have
 larger hit regions, and board columns scroll horizontally inside the board.
 The phone header shows the page or project name at 16 pixels with a 13-pixel ID
-tag and 44-pixel actions; New issue is a 44-pixel primary square that keeps the
-shared under-glow and top lip, and New project keeps its label. The board toolbar
-uses 16-pixel gutters and 12 pixels between rows: a 44-pixel Board/List switch
-with 15-pixel labels, a 13-pixel issue count and bordered 44-pixel filter
-buttons; labels scroll edge to edge as 36-pixel pills inside 44-pixel hit areas;
-search and the priority and assignee selects are 44 pixels high with 16-pixel
-text, and the selects use the shared chevron instead of native arrows.
+tag and 44-pixel actions. New project keeps its label on the Projects page.
+Create issues from the workspace navigation or the board lane controls. The
+board toolbar uses 16-pixel gutters and 12 pixels between rows, with a 44-pixel
+Board/List switch, 15-pixel labels, a 13-pixel issue count, and bordered
+44-pixel filter buttons. Labels scroll edge to edge as 36-pixel pills inside
+44-pixel hit areas. Search and the priority and assignee selects are 44 pixels
+high with 16-pixel text. The selects use the shared chevron.
 Issue editors become full-screen, and project and workspace forms open as
 bottom sheets sized to their content. Each has a scrollable body between the
 title and persistent actions. Keep the close and footer controls at least 44
