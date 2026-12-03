@@ -9,6 +9,7 @@ const NAVIGATION: &[ShortcutRow] = &[
     ("Today", &["⌘3"]),
     ("Projects", &["⌘4"]),
     ("Settings", &["⌘,"]),
+    ("Show / hide sidebar", &["⌘B"]),
     ("Keyboard shortcuts", &["⌘/"]),
 ];
 const CREATE: &[ShortcutRow] = &[

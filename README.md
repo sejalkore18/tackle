@@ -70,8 +70,8 @@ Data, including pictures, lives in `~/Library/Application Support/app.Tackle.Tac
 ## Shortcuts
 
 Use `⌘N` for a new issue, `⌘F` to search, `⌘1`–`⌘4` to switch views, and
-`⌘Return` to save a dialog. Open Settings with `⌘,` or the full keyboard reference
-with `⌘/`. Inside an issue editor, `⌘1`–`⌘9` focus fields instead of switching views.
+`⌘Return` to save a dialog. Show or hide the sidebar with `⌘B` (outside text fields).
+Open Settings with `⌘,` or the full keyboard reference with `⌘/`. Inside an issue editor, `⌘1`–`⌘9` focus fields instead of switching views.
 
 ## Development
 

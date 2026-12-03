@@ -287,6 +287,28 @@ fn keyboard_creates_issue_edits_properties_and_saves_without_activating_focused_
 }
 
 #[test]
+fn command_b_toggles_the_sidebar_outside_text_fields_and_dialogs() {
+    let (mut app, ctx, dir) = fixture("sidebar_shortcut");
+    frame(&mut app, &ctx, vec![]);
+    press(&mut app, &ctx, egui::Key::B, egui::Modifiers::COMMAND);
+    assert!(!app.sidebar_open);
+    press(&mut app, &ctx, egui::Key::B, egui::Modifiers::COMMAND);
+    assert!(app.sidebar_open);
+
+    press(&mut app, &ctx, egui::Key::F, egui::Modifiers::COMMAND);
+    assert!(ctx.memory(|memory| memory.has_focus(Id::new("search"))));
+    press(&mut app, &ctx, egui::Key::B, egui::Modifiers::COMMAND);
+    assert!(app.sidebar_open);
+
+    ctx.memory_mut(|memory| memory.surrender_focus(Id::new("search")));
+    press(&mut app, &ctx, egui::Key::N, egui::Modifiers::COMMAND);
+    assert!(matches!(app.dialog, Some(Dialog::Issue { .. })));
+    press(&mut app, &ctx, egui::Key::B, egui::Modifiers::COMMAND);
+    assert!(app.sidebar_open);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn keyboard_search_uses_command_f_and_plain_n_does_not_interrupt_typing() {
     let (mut app, ctx, dir) = fixture("keyboard_search");
     frame(&mut app, &ctx, vec![]);
