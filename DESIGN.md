@@ -832,6 +832,9 @@ adaptations within this visual language.
 
 Use regular, medium, and semibold IBM Plex Sans for the same text roles as
 native. Use regular IBM Plex Mono for identifiers, counts, shortcuts, and code.
+On desktop web, scale larger type to 90% of its base size and keep 13-pixel
+body text at a 12-pixel minimum. Small labels and metadata retain their base
+sizes. Touch layouts keep their own type scale.
 Markdown headings and bold text use semibold. The offline reconnect page uses
 the same bundled regular and semibold faces, cached by the service worker.
 
