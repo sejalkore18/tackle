@@ -216,7 +216,7 @@ struct Cached {
     source: String,
     blocks: Vec<Block>,
 }
-pub fn show(ui: &mut egui::Ui, source: &str) {
+pub fn show(ui: &mut egui::Ui, source: &str) -> bool {
     let colors = crate::theme::palette(ui.ctx());
     let cache_id = Id::new("issue_markdown_document");
     let cached = ui
@@ -234,7 +234,8 @@ pub fn show(ui: &mut egui::Ui, source: &str) {
             cached
         }
     };
-    let preview = ui.vertical(|ui| {
+    let mut edit_requested = false;
+    ui.vertical(|ui| {
         ui.spacing_mut().item_spacing.y = 6.0;
         if cached.blocks.is_empty() {
             ui.label(
@@ -245,21 +246,17 @@ pub fn show(ui: &mut egui::Ui, source: &str) {
         }
         for (index, block) in cached.blocks.iter().enumerate() {
             ui.push_id(index, |ui| match block {
-                Block::Line(line) => render_line(ui, line),
+                Block::Line(line) => render_line(ui, line, &mut edit_requested),
                 Block::Rule => {
                     ui.separator();
                 }
-                Block::Table(table) => render_table(ui, table),
+                Block::Table(table) => render_table(ui, table, &mut edit_requested),
             });
         }
     });
-    ui.interact(
-        preview.response.rect,
-        Id::new("issue_markdown_preview"),
-        egui::Sense::hover(),
-    );
+    edit_requested
 }
-fn render_line(ui: &mut egui::Ui, line: &Line) {
+fn render_line(ui: &mut egui::Ui, line: &Line, edit_requested: &mut bool) {
     let colors = crate::theme::palette(ui.ctx());
     if let Kind::Code(language) = &line.kind {
         let text = line
@@ -328,7 +325,7 @@ fn render_line(ui: &mut egui::Ui, line: &Line) {
         let width = ui.available_width();
         ui.vertical(|ui| {
             ui.set_width(width);
-            runs(ui, &line.runs, size, heading, width);
+            *edit_requested |= runs(ui, &line.runs, size, heading, width);
         });
     });
     if line.quote > 0 {
@@ -392,7 +389,7 @@ fn marker_view(ui: &mut egui::Ui, marker: &Marker) {
         }
     }
 }
-fn render_table(ui: &mut egui::Ui, table: &Table) {
+fn render_table(ui: &mut egui::Ui, table: &Table, edit_requested: &mut bool) {
     let colors = crate::theme::palette(ui.ctx());
     let columns = table
         .header
@@ -426,7 +423,8 @@ fn render_table(ui: &mut egui::Ui, table: &Table) {
                                         Vec2::new(cell_width, 0.0),
                                         Layout::top_down(Align::Min),
                                         |ui| {
-                                            runs(ui, cell, 12.5, row_index == 0, cell_width);
+                                            *edit_requested |=
+                                                runs(ui, cell, 12.5, row_index == 0, cell_width);
                                         },
                                     );
                                 }
@@ -436,7 +434,7 @@ fn render_table(ui: &mut egui::Ui, table: &Table) {
                 });
         });
 }
-fn runs(ui: &mut egui::Ui, parts: &[Run], size: f32, bold: bool, width: f32) {
+fn runs(ui: &mut egui::Ui, parts: &[Run], size: f32, bold: bool, width: f32) -> bool {
     let colors = crate::theme::palette(ui.ctx());
     let mut job = egui::text::LayoutJob::default();
     job.wrap.max_width = width;
@@ -509,8 +507,11 @@ fn runs(ui: &mut egui::Ui, parts: &[Run], size: f32, bold: bool, width: f32) {
                     ui.ctx().open_url(egui::OpenUrl::new_tab(url.trim()));
                 }
             }
+            return false;
         }
     }
+    // Lines with links receive their own clicks. Forward clicks on the surrounding text.
+    response.clicked_by(egui::PointerButton::Primary)
 }
 fn allowed_link(url: &str) -> bool {
     url.trim().split_once(':').is_some_and(|(scheme, _)| {

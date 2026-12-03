@@ -151,6 +151,7 @@ test("native-style views and themes fit desktop and mobile widths", async ({
   page,
   baseURL,
 }, info) => {
+  const isPhone = info.project.name === "iphone";
   const requests: string[] = [];
   page.on("request", (request) => {
     const url = new URL(request.url());
@@ -174,6 +175,18 @@ test("native-style views and themes fit desktop and mobile widths", async ({
   await expect(page.locator("html")).toHaveJSProperty(
     "scrollWidth",
     await page.locator("html").evaluate((el) => el.clientWidth),
+  );
+  const boardCard = page.getByRole("button", {
+    name: /Explore keyboard-first/,
+  });
+  await expect(boardCard.locator(".card-title")).toHaveCSS(
+    "font-size",
+    isPhone ? "16px" : "12.15px",
+  );
+  await expect(boardCard.locator(".id-tag")).toHaveCSS("font-size", "10.5px");
+  await expect(boardCard.locator(".label-chip")).toHaveCSS(
+    "font-size",
+    isPhone ? "13px" : "11px",
   );
   await page.screenshot({
     path: `test-results/${info.project.name}-board.png`,
@@ -274,21 +287,20 @@ test("native-style views and themes fit desktop and mobile widths", async ({
     /^PlexMono,/,
   );
   const description = await openDescriptionWriter(dialog);
-  const isPhone = info.project.name === "iphone";
   await expect(description).toHaveCSS("font-family", /^Plex,/);
-  await expect(description).toHaveCSS("font-size", isPhone ? "16px" : "14px");
+  await expect(description).toHaveCSS("font-size", isPhone ? "16px" : "12.6px");
   await description.fill("### Heading\n\n#### Details\n\n**Text** and `code`");
   await dialog.getByRole("button", { name: "Preview", exact: true }).click();
   const markdown = dialog.locator(".markdown");
   await expect(markdown.locator("p")).toHaveCSS(
     "font-size",
-    isPhone ? "16px" : "13.5px",
+    isPhone ? "16px" : "12.15px",
   );
   const heading = markdown.getByRole("heading", { level: 3 });
   const details = markdown.getByRole("heading", { level: 4 });
   await expect(heading).toHaveCSS("font-weight", "600");
   await expect(details).toHaveCSS("font-weight", "600");
-  await expect(details).toHaveCSS("font-size", isPhone ? "13.5px" : "15px");
+  await expect(details).toHaveCSS("font-size", "13.5px");
   await expect(markdown.locator("strong")).toHaveCSS("font-weight", "600");
   await expect(markdown.locator("code")).toHaveCSS("font-family", /^PlexMono,/);
   await page.screenshot({
@@ -1351,6 +1363,12 @@ test("workspace screens keep navigation and content readable", async ({
   });
 
   await openFixtureWorkspace(page, baseURL!);
+  await expect(
+    page.locator(".app-header").getByRole("button", {
+      name: "New issue",
+      exact: true,
+    }),
+  ).toHaveCount(0);
   if (phone) {
     const board = page.locator(".board");
     const column = board.locator(".board-column").first();
@@ -1507,8 +1525,10 @@ test("issue editor opens without a title caret and fits the title and footer", a
   await expect(dialog).toHaveAccessibleName("New issue");
   await expect(dialog).toBeFocused();
   await expect(dialog).toHaveCSS("outline-style", "none");
-  await expect(preview).toHaveAttribute("aria-pressed", "true");
-  await expect(dialog.getByText("Nothing to preview yet.")).toBeVisible();
+  await expect(preview).toHaveAttribute("aria-pressed", "false");
+  await expect(
+    dialog.getByRole("textbox", { name: "Description" }),
+  ).toBeVisible();
   await expect(title).toHaveCSS("height", oneLine);
   await page.screenshot({
     path: `test-results/${info.project.name}-issue-layout.png`,
@@ -1554,7 +1574,7 @@ test("issue editor opens without a title caret and fits the title and footer", a
   const step =
     "Reconnect to a race from the same browser and verify that progress, timing, and position are restored.\n";
   await description.fill(
-    `### Reproduction\n${step.repeat(18)}\n### Acceptance criteria\n- An expired session still receives the usual rejection.`,
+    `### Reproduction\n${step.repeat(22)}\n### Acceptance criteria\n- An expired session still receives the usual rejection.`,
   );
   expect((await description.boundingBox())!.height).toBeGreaterThan(500);
   await expect(description).toHaveCSS("overflow-y", "hidden");
@@ -1564,7 +1584,7 @@ test("issue editor opens without a title caret and fits the title and footer", a
     await expect(inspector).toHaveCSS("font-size", "11.5px");
     await expect(
       dialog.locator(".issue-property > span:first-child").first(),
-    ).toHaveCSS("font-size", "13px");
+    ).toHaveCSS("font-size", "12px");
     const inspectorTop = (await inspector.boundingBox())!.y;
     await dialog.locator(".editor-document").evaluate((element) => {
       element.scrollTop = 250;
@@ -1639,6 +1659,43 @@ test("issue editor opens without a title caret and fits the title and footer", a
       path: "test-results/desktop-new-issue-wrapped-subtask.png",
     });
   }
+});
+
+test("clicking description preview focuses the Markdown source and preserves links", async ({
+  page,
+}, info) => {
+  await signIn(page, "test-user-views");
+  await page.getByRole("button", { name: /Explore keyboard-first/ }).click();
+  const dialog = page.getByRole("dialog");
+  const preview = dialog.locator(".markdown");
+  const source = dialog.getByRole("textbox", { name: "Description" });
+  const clickPreview = async (target: Locator) => {
+    if (info.project.name === "iphone") await target.tap();
+    else await target.click();
+  };
+  await clickPreview(preview);
+  await expect(source).toBeFocused();
+  const markdown = "Some **notes** and a [link](/preview-link).";
+  await source.fill(markdown);
+  await dialog.getByRole("button", { name: "Preview", exact: true }).click();
+
+  await page
+    .context()
+    .route("**/preview-link", (route) =>
+      route.fulfill({ body: "Link target" }),
+    );
+  const popup = page.waitForEvent("popup");
+  await clickPreview(preview.getByRole("link", { name: "link", exact: true }));
+  await (await popup).close();
+  await expect(preview).toBeVisible();
+
+  await clickPreview(preview.getByText("notes", { exact: true }));
+  await expect(source).toBeFocused();
+  await expect(source).toHaveValue(markdown);
+  await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+  await page.getByRole("button", { name: /Explore keyboard-first/ }).click();
+  await expect(preview).toBeVisible();
+  await expect(preview.getByText("notes", { exact: true })).toHaveCount(0);
 });
 
 test("issue modal copies the reference and updates Markdown and sub-issue progress in the draft", async ({

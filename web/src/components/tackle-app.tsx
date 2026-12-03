@@ -1262,7 +1262,7 @@ export function TackleApp() {
                     ? "Saving…"
                     : saved || "Workspace connected"}
             </span>
-            {page === "projects" ? (
+            {page === "projects" && (
               <button
                 className="primary"
                 disabled={!workspace || busy || readOnly}
@@ -1270,18 +1270,6 @@ export function TackleApp() {
               >
                 <Icon name="plus" /> New project
               </button>
-            ) : (
-              page !== "settings" && (
-                <button
-                  className="primary"
-                  disabled={!workspace || busy || readOnly}
-                  onClick={() => addIssue()}
-                  aria-label="New issue"
-                >
-                  <Icon name="plus" />
-                  <span>New issue</span>
-                </button>
-              )
             )}
             <button
               className="icon-button"

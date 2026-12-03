@@ -9,6 +9,7 @@ import {
   type ReactNode,
   type UIEvent,
 } from "react";
+import { flushSync } from "react-dom";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { z } from "zod";
@@ -158,7 +159,7 @@ export function IssueEditor({
     [storageError, setStorageError] = useState(""),
     [ready, setReady] = useState(false),
     [recovered, setRecovered] = useState(false),
-    [preview, setPreview] = useState(true),
+    [preview, setPreview] = useState(initial.id !== undefined),
     [deleting, setDeleting] = useState(false),
     [confirm, setConfirm] = useState("");
   const [copied, setCopied] = useState<"reference" | "markdown" | null>(null);
@@ -649,7 +650,27 @@ export function IssueEditor({
                     />
                   </>
                 ) : (
-                  <div className="markdown">
+                  <div
+                    className="markdown"
+                    onClick={(event) => {
+                      if (
+                        event.defaultPrevented ||
+                        (event.target instanceof Element &&
+                          event.target.closest("a[href]"))
+                      )
+                        return;
+                      const selection = window.getSelection();
+                      if (
+                        selection &&
+                        !selection.isCollapsed &&
+                        event.currentTarget.contains(selection.anchorNode)
+                      )
+                        return;
+                      // Mount and focus within the click so iOS can open the keyboard.
+                      flushSync(() => setPreview(false));
+                      description.current?.focus();
+                    }}
+                  >
                     <Markdown
                       remarkPlugins={[remarkGfm]}
                       components={{

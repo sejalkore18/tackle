@@ -519,9 +519,10 @@ The issue header shows the project, the copyable reference for saved issues,
 and the title when it has scrolled out of the document. The document contains
 the wrapping title, description, pictures, and Sub-issues. Description has a
 Focus control, Write/Preview buttons, and a Markdown card with live word and
-character counts. The dialog opens in Preview with no field focused. Write
-shows the formatting toolbar. Formatting returns focus to the description and
-supports undo.
+character counts. New issues open in Write and saved issues open in Preview,
+with no field focused. Clicking the preview body opens Write and focuses the
+description. Markdown links retain their usual action. Write shows the formatting
+toolbar. Formatting returns focus to the description and supports undo.
 
 Sub-issues share a bordered card with dividers, a completed/total count, and a
 progress bar. Each row has a checkbox, a wrapping title, and edit and remove
@@ -831,6 +832,9 @@ adaptations within this visual language.
 
 Use regular, medium, and semibold IBM Plex Sans for the same text roles as
 native. Use regular IBM Plex Mono for identifiers, counts, shortcuts, and code.
+On desktop web, scale larger type to 90% of its base size and keep 13-pixel
+body text at a 12-pixel minimum. Small labels and metadata retain their base
+sizes. Touch layouts keep their own type scale.
 Markdown headings and bold text use semibold. The offline reconnect page uses
 the same bundled regular and semibold faces, cached by the service worker.
 
@@ -873,20 +877,21 @@ its space to the active view. The browser remembers the desktop layout.
 On narrow screens, navigation uses a dismissible drawer, touch controls have
 larger hit regions, and board columns scroll horizontally inside the board.
 The phone header shows the page or project name at 16 pixels with a 13-pixel ID
-tag and 44-pixel actions; New issue is a 44-pixel primary square that keeps the
-shared under-glow and top lip, and New project keeps its label. The board toolbar
-uses 16-pixel gutters and 12 pixels between rows: a 44-pixel Board/List switch
-with 15-pixel labels, a 13-pixel issue count and bordered 44-pixel filter
-buttons; labels scroll edge to edge as 36-pixel pills inside 44-pixel hit areas;
-search and the priority and assignee selects are 44 pixels high with 16-pixel
-text, and the selects use the shared chevron instead of native arrows.
+tag and 44-pixel actions. New project keeps its label on the Projects page.
+Create issues from the workspace navigation or the board lane controls. The
+board toolbar uses 16-pixel gutters and 12 pixels between rows, with a 44-pixel
+Board/List switch, 15-pixel labels, a 13-pixel issue count, and bordered
+44-pixel filter buttons. Labels scroll edge to edge as 36-pixel pills inside
+44-pixel hit areas. Search and the priority and assignee selects are 44 pixels
+high with 16-pixel text. The selects use the shared chevron.
 Issue editors become full-screen, and project and workspace forms open as
 bottom sheets sized to their content. Each has a scrollable body between the
 title and persistent actions. Keep the close and footer controls at least 44
 CSS pixels high and use 16-pixel form text on phones by default. Use safe-area
 padding and the visual viewport when the on-screen keyboard reduces the
 available space.
-Issue dialogs open in Description Preview with focus on the dialog itself.
+New issue dialogs open in Description Write, and saved issue dialogs open in
+Preview. Initial focus is on the dialog itself.
 The dialog container has no focus outline. Tab moves to the first action
 and shows its focus indicator. The title grows and shrinks with its wrapped
 text and uses a straight accent underline on focus.

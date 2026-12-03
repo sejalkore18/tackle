@@ -33,6 +33,8 @@
   color-scheme: dark;
   --font-ui: Plex, JetBrains, system-ui, sans-serif;
   --font-code: PlexMono, JetBrains, monospace;
+  --font-scale: 1;
+  --font-size-body: max(12px, calc(13px * var(--font-scale)));
   --bg: #0b0a10;
   --sidebar: #08070c;
   --card: #14121c;
@@ -64,6 +66,12 @@
   --primary-hover: #7254f6;
   --primary-pressed: #5d3fe0;
   --ease: cubic-bezier(0.16, 1, 0.3, 1);
+}
+@media (width > 900px) and (pointer: fine) {
+  :root {
+    /* Compact desktop text at browser default zoom. Keep small labels at their existing sizes. */
+    --font-scale: 0.9;
+  }
 }
 :root[data-theme="light"] {
   --bg: #11131a;
@@ -117,7 +125,7 @@ body {
   background: var(--bg);
   color: var(--text);
   font-family: var(--font-ui);
-  font-size: 13px;
+  font-size: var(--font-size-body);
   font-synthesis: style;
   -webkit-font-smoothing: antialiased;
   /* Keep the fixed mobile type scale when iOS rotates to landscape. */
@@ -207,7 +215,7 @@ label input,
 label textarea,
 label select {
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--font-size-body);
 }
 h1,
 h2,
@@ -216,12 +224,12 @@ p {
   margin: 0;
 }
 h1 {
-  font-size: 24px;
+  font-size: calc(24px * var(--font-scale));
   line-height: 1.4;
   font-weight: 600;
 }
 h2 {
-  font-size: 14px;
+  font-size: calc(14px * var(--font-scale));
   font-weight: 600;
 }
 h3 {
@@ -403,7 +411,7 @@ kbd {
   border-bottom: 1px solid var(--border);
 }
 .brand strong {
-  font-size: 14.5px;
+  font-size: calc(14.5px * var(--font-scale));
   font-weight: 600;
 }
 .brand .platform-tag {
@@ -458,7 +466,7 @@ kbd {
     var(--workspace-color, var(--accent)) 14%,
     var(--card)
   );
-  font-size: 14px;
+  font-size: calc(14px * var(--font-scale));
   font-weight: 600;
 }
 .workspace-label {
@@ -469,7 +477,7 @@ kbd {
   gap: 1px;
 }
 .workspace-name {
-  font-size: 13px;
+  font-size: var(--font-size-body);
   font-weight: 500;
   white-space: nowrap;
   overflow: hidden;
@@ -1578,7 +1586,7 @@ kbd {
   padding: 8px 4px 10px;
 }
 .group-heading h2 {
-  font-size: 13.5px;
+  font-size: calc(13.5px * var(--font-scale));
   white-space: nowrap;
   font-weight: 600;
 }
@@ -1656,7 +1664,7 @@ kbd {
 }
 .card-title {
   display: block;
-  font-size: 13.5px;
+  font-size: calc(13.5px * var(--font-scale));
   line-height: 1.5;
   font-weight: 500;
   margin-top: 11px;
@@ -1918,7 +1926,7 @@ kbd {
 .issue-row .card-title {
   margin: 0;
   min-width: 0;
-  font-size: 13.5px;
+  font-size: calc(13.5px * var(--font-scale));
   font-weight: 400;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1955,7 +1963,7 @@ kbd {
   margin-bottom: 24px;
 }
 .workspace-page-heading h1 {
-  font-size: clamp(25px, 3vw, 32px);
+  font-size: calc(clamp(25px, 3vw, 32px) * var(--font-scale));
   line-height: 1.2;
 }
 .workspace-page-heading p {
@@ -2005,7 +2013,7 @@ kbd {
 }
 .project-card-title strong {
   min-width: 0;
-  font-size: 15px;
+  font-size: calc(15px * var(--font-scale));
   line-height: 1.35;
   overflow-wrap: anywhere;
 }
@@ -2021,7 +2029,7 @@ kbd {
 }
 .project-description {
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--font-size-body);
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
@@ -2129,7 +2137,7 @@ kbd {
   background: var(--well);
 }
 .settings-card p {
-  font-size: 13px;
+  font-size: var(--font-size-body);
   overflow-wrap: anywhere;
 }
 .settings-section > .notice,
@@ -2295,7 +2303,7 @@ kbd {
 }
 .empty-state h1 {
   color: var(--text);
-  font-size: 22px;
+  font-size: calc(22px * var(--font-scale));
 }
 .empty-state p {
   max-width: 340px;
@@ -2349,7 +2357,7 @@ kbd {
   flex-shrink: 0;
 }
 .dialog-header h2 {
-  font-size: 15px;
+  font-size: calc(15px * var(--font-scale));
   font-weight: 600;
   overflow-wrap: anywhere;
 }
@@ -2497,7 +2505,7 @@ kbd {
 }
 .issue-title-field {
   position: relative;
-  font-size: 24px;
+  font-size: calc(24px * var(--font-scale));
   line-height: 30px;
   font-weight: 600;
 }
@@ -2644,7 +2652,7 @@ kbd {
   --field-padding: 16px;
   min-height: 160px;
   line-height: 1.65;
-  font-size: 14px;
+  font-size: calc(14px * var(--font-scale));
 }
 .growing-textarea textarea:focus {
   outline: none;
@@ -2677,8 +2685,12 @@ kbd {
   min-height: 160px;
   padding: 16px;
   overflow-wrap: anywhere;
-  font-size: 13.5px;
+  font-size: calc(13.5px * var(--font-scale));
   line-height: 1.7;
+  cursor: text;
+}
+.markdown a[href] {
+  cursor: pointer;
 }
 .markdown p {
   margin-bottom: 12px;
@@ -2688,22 +2700,22 @@ kbd {
   font-weight: 600;
 }
 .markdown h1 {
-  font-size: 21px;
+  font-size: calc(21px * var(--font-scale));
 }
 .markdown h2 {
-  font-size: 18px;
+  font-size: calc(18px * var(--font-scale));
 }
 .markdown h3 {
-  font-size: 16px;
+  font-size: calc(16px * var(--font-scale));
 }
 .markdown h4 {
-  font-size: 15px;
+  font-size: calc(15px * var(--font-scale));
 }
 .markdown h5 {
-  font-size: 14px;
+  font-size: calc(14px * var(--font-scale));
 }
 .markdown h6 {
-  font-size: 13.5px;
+  font-size: calc(13.5px * var(--font-scale));
 }
 .markdown ul,
 .markdown ol {
@@ -2770,7 +2782,7 @@ kbd {
   gap: 8px;
   min-height: 44px;
   border-radius: 7px;
-  font-size: 13px;
+  font-size: var(--font-size-body);
 }
 .issue-property-value {
   position: relative;
@@ -2878,7 +2890,7 @@ kbd {
   min-height: 36px;
   padding: 5px 0;
   margin: 8px 0 18px;
-  font-size: 13px;
+  font-size: var(--font-size-body);
   cursor: pointer;
 }
 .issue-starred > span {
@@ -2983,7 +2995,7 @@ kbd {
 .subtask-title {
   --field-padding: 4px 0;
   flex: 1;
-  font-size: 14px;
+  font-size: calc(14px * var(--font-scale));
   line-height: 1.5;
 }
 .subtask-title textarea:focus {
@@ -3023,7 +3035,7 @@ kbd {
   padding-inline: 12px;
   background: transparent;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--font-size-body);
 }
 .add-subtask:only-child {
   border-radius: 11px;
@@ -3184,7 +3196,7 @@ kbd {
   min-width: 0;
 }
 .update-notice-text strong {
-  font-size: 13px;
+  font-size: var(--font-size-body);
   font-weight: 600;
   line-height: 18px;
 }
@@ -3513,7 +3525,7 @@ kbd {
   flex-shrink: 0;
   gap: 12px;
   font-weight: 600;
-  font-size: 24px;
+  font-size: calc(24px * var(--font-scale));
 }
 .welcome-brand > span:first-child {
   display: grid;
@@ -3555,13 +3567,13 @@ kbd {
   pointer-events: none;
 }
 .welcome-card h1 {
-  font-size: 24px;
+  font-size: calc(24px * var(--font-scale));
   line-height: 1.25;
 }
 .welcome-card > p {
   margin-top: 6px;
   margin-bottom: 26px;
-  font-size: 14px;
+  font-size: calc(14px * var(--font-scale));
 }
 .welcome-card form {
   display: flex;
@@ -3569,7 +3581,7 @@ kbd {
   gap: 18px;
 }
 .welcome-card label {
-  font-size: 13px;
+  font-size: var(--font-size-body);
   font-weight: 600;
   color: var(--text);
 }
@@ -3595,7 +3607,7 @@ kbd {
   height: 48px;
   padding-inline-start: 40px;
   border-radius: 10px;
-  font-size: 14px;
+  font-size: calc(14px * var(--font-scale));
   box-shadow: inset 0 2px 4px #0004;
 }
 .auth-field input:focus {
@@ -3625,7 +3637,7 @@ kbd {
   margin-top: 6px;
   min-height: 48px;
   border-radius: 10px;
-  font-size: 14px;
+  font-size: calc(14px * var(--font-scale));
   font-weight: 600;
   box-shadow:
     inset 0 1px #ffffff24,
@@ -3649,7 +3661,7 @@ kbd {
   width: 100%;
   margin: 14px auto -8px;
   min-height: 44px;
-  font-size: 13px;
+  font-size: var(--font-size-body);
   font-weight: 600;
   color: var(--accent);
 }
@@ -3880,8 +3892,6 @@ kbd {
   .header-actions {
     gap: 4px;
   }
-  /* Icon-only New issue is a 44-pixel square; New project keeps its label.
-     Both keep the shared ultraviolet under-glow and top lip. */
   .header-actions .primary {
     min-width: 44px;
     height: 44px;
@@ -3890,9 +3900,6 @@ kbd {
   .header-actions .primary svg {
     width: 18px;
     height: 18px;
-  }
-  .header-actions .primary span {
-    display: none;
   }
   .toolbar {
     --toolbar-gutter: max(16px, env(safe-area-inset-left));
