@@ -948,8 +948,20 @@ test("issue drafts cancel locally, persist across reload, and save the original 
   );
   await expect(subtask).toHaveValue(editedSubtask);
   await page.getByLabel("Status", { exact: true }).selectOption("InReview");
-  await page.getByRole("button", { name: "Save", exact: true }).click();
+  // The primary action is a plain label; ⌘↵ / Ctrl+Enter still saves.
+  const save = page.getByRole("button", { name: "Save", exact: true });
+  await expect(save).toHaveText("Save");
+  await expect(save.locator("kbd")).toHaveCount(0);
+  if (info.project.name === "iphone") await save.click();
+  else await page.keyboard.press("ControlOrMeta+Enter");
   await expect(page.getByRole("dialog")).not.toBeVisible();
+  await page.keyboard.press("n");
+  const create = page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Create issue", exact: true });
+  await expect(create).toHaveText("Create issue");
+  await expect(create.locator("kbd")).toHaveCount(0);
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
   await page.getByRole("button", { name: /Explore keyboard-first/ }).click();
   await expect(page.getByLabel("Status", { exact: true })).toHaveValue(
     "InReview",

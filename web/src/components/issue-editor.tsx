@@ -1169,7 +1169,6 @@ export function IssueEditor({
               disabled={busy || !ready || conflict || readOnly}
             >
               {busy ? "Saving…" : current ? "Save" : "Create issue"}
-              <kbd aria-hidden="true">⌘↵</kbd>
             </button>
           </div>
         </footer>
