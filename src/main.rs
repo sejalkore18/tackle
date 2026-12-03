@@ -1850,7 +1850,11 @@ impl Tackle {
             }
         }
         let is_issue = matches!(&dialog, Dialog::Issue { .. });
-        let issue_size = self.issue_editor.size(ctx.content_rect().size());
+        let now = ctx.input(|input| input.time);
+        let issue_size = self.issue_editor.size(ctx.content_rect().size(), now);
+        if is_issue && self.issue_editor.resizing(now) {
+            ctx.request_repaint();
+        }
         let modal_width = match &dialog {
             Dialog::Issue { .. } => issue_size.x,
             Dialog::Project { .. } => 660.0,
@@ -1862,7 +1866,23 @@ impl Tackle {
             | Dialog::CopyProject { .. }
             | Dialog::DeleteProject { .. } => 480.0,
         };
-        let response = egui::Modal::new(Id::new("editor"))
+        let mut modal = egui::Modal::new(Id::new("editor"));
+        if is_issue {
+            // egui centers an anchored Area with the previous frame's size, so a
+            // resizing editor would lag one frame off-center. Its outer size
+            // (content plus the 1-point stroke) is known, so center it directly.
+            let outer = issue_size + Vec2::splat(2.0);
+            // Modal::default_area minus its anchor, which would override fixed_pos.
+            modal = modal.area(
+                egui::Area::new(Id::new("editor"))
+                    .kind(egui::UiKind::Modal)
+                    .sense(egui::Sense::hover())
+                    .order(egui::Order::Foreground)
+                    .interactable(true)
+                    .fixed_pos(ctx.content_rect().center() - outer / 2.0),
+            );
+        }
+        let response = modal
             .backdrop_color(Color32::from_rgba_unmultiplied(3, 4, 8, 180))
             .frame(
                 Frame::new()
@@ -2633,7 +2653,15 @@ impl Tackle {
         if let Some(path) = std::env::var_os("TACKLE_SNAPSHOT_TO") {
             self.snapshot_frames += 1;
             let sequence = std::env::var_os("TACKLE_SNAPSHOT_SEQUENCE").is_some();
-            if (sequence && self.snapshot_frames <= 75) || (!sequence && self.snapshot_frames == 12)
+            // The Focus resize is timed, so its still waits until the motion settles.
+            let still_frame =
+                if std::env::var("TACKLE_SNAPSHOT_SCENE").as_deref() == Ok("issue-focus") {
+                    30
+                } else {
+                    12
+                };
+            if (sequence && self.snapshot_frames <= 75)
+                || (!sequence && self.snapshot_frames == still_frame)
             {
                 ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(egui::UserData::new(
                     self.snapshot_frames,
@@ -2855,6 +2883,11 @@ impl eframe::App for Tackle {
                 } else {
                     Id::new(control)
                 };
+                if dropdown_scene == "issue-focus" {
+                    // Simulated 60 fps time keeps the timed resize deterministic
+                    // even when capturing every frame slows rendering down.
+                    input.time = Some(self.snapshot_frames as f64 / 60.0);
+                }
                 if let Some(row) = ctx.read_response(control_id) {
                     let pos = if dropdown_scene == "status-dropdown" {
                         row.rect.left_center() + Vec2::new(8.0, 0.0)

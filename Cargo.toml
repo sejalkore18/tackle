@@ -35,7 +35,7 @@ strip = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "=0.6.5"
-objc2-app-kit = { version = "=0.3.2", default-features = false, features = ["NSEvent", "NSWindow", "NSButton", "NSControl", "NSView", "NSResponder", "block2"] }
+objc2-app-kit = { version = "=0.3.2", default-features = false, features = ["NSEvent", "NSWindow", "NSButton", "NSControl", "NSView", "NSResponder", "NSAccessibility", "NSWorkspace", "block2"] }
 block2 = "=0.6.2"
 
 raw-window-handle = "=0.6.2"

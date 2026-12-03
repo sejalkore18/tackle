@@ -410,7 +410,8 @@ is 800 points). Do not shrink issue titles to preserve every secondary field.
 The issue modal follows the [web issue editor](web/src/components/issue-editor.tsx).
 It is at most 1060 points wide with 48 points of viewport clearance and uses up
 to 90% of the viewport height, capped at 860 points. Focus expands the dialog
-to 96% of the viewport. The 56-point header and 64-point footer stay visible.
+to 96% of the viewport, easing about its center (and resizing instantly when the
+system asks for reduced motion). The 56-point header and 64-point footer stay visible.
 The document and Properties panel scroll independently. The inspector uses up
 to 36% of the dialog width, capped at 320 points, with 20-point padding. The
 document has 32-point padding. Validation notices sit above the footer.
@@ -721,6 +722,7 @@ regeneration and lossless recompression commands.
 | Source-card opacity | 0.35 |
 | Floating drag-preview opacity | 0.85 |
 | Destination marker | 2-point accent insertion line with end dots |
+| Issue editor Focus resize | 180 ms; card easing; instant with reduced motion |
 | Brief launch splash | 250 ms in normal builds |
 
 Use monotonic UI time and the existing transition helpers. Interrupted transitions
@@ -728,7 +730,8 @@ continue from the current pose, rather than jumping back to a starting pose.
 Preserve full-card previews, destination highlights, cancellation on Escape/focus
 loss/outside drop, and the return to the saved slot if persistence fails. A painted
 animation must not commit data. Snapshot builds disable egui's general style
-animation for deterministic capture; card motion has dedicated sequence capture.
+animation for deterministic capture; card motion and the `issue-focus` resize have
+dedicated sequence capture.
 
 ## 8. Keyboard, focus and accessibility conventions
 
