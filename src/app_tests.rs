@@ -239,7 +239,7 @@ fn keyboard_creates_issue_edits_properties_and_saves_without_activating_focused_
     frame(&mut app, &ctx, vec![]);
     press(&mut app, &ctx, egui::Key::N, egui::Modifiers::COMMAND);
     assert!(!ctx.memory(|memory| memory.has_focus(Id::new("issue_title"))));
-    assert!(app.picture_editor.markdown_preview);
+    assert!(!app.picture_editor.markdown_preview);
     press(&mut app, &ctx, egui::Key::Num1, egui::Modifiers::COMMAND);
     assert!(ctx.memory(|memory| memory.has_focus(Id::new("issue_title"))));
     frame(
@@ -1156,7 +1156,11 @@ fn issue_editor_keeps_content_and_properties_visible_at_small_window_sizes() {
             let title = ctx.read_response(Id::new("issue_title")).unwrap().rect;
             assert!(!ctx.memory(|memory| memory.has_focus(Id::new("issue_title"))));
             let description = ctx
-                .read_response(Id::new("issue_markdown_preview"))
+                .read_response(Id::new(if is_new {
+                    "issue_description"
+                } else {
+                    "issue_markdown_preview"
+                }))
                 .unwrap()
                 .rect;
             let assignee = ctx
@@ -1330,14 +1334,24 @@ fn markdown_preview_switches_without_changing_or_saving_the_draft() {
             original.description
         );
     }
-    click_control(&mut app, &ctx, Id::new("issue_description_write"));
+    click_control(&mut app, &ctx, Id::new("issue_markdown_preview"));
+    assert!(!app.picture_editor.markdown_preview);
+    assert!(ctx.memory(|memory| memory.has_focus(Id::new("issue_description"))));
+    assert_eq!(
+        app.repo.load().unwrap().unwrap().issues[0].description,
+        original.description
+    );
     save_dialog(&mut app, &ctx);
     assert_eq!(
         app.repo.load().unwrap().unwrap().issues[0].description,
         source
     );
     app.new_issue(Status::Backlog);
-    assert!(app.picture_editor.markdown_preview);
+    assert!(!app.picture_editor.markdown_preview);
+    click_control(&mut app, &ctx, Id::new("issue_description_preview"));
+    click_control(&mut app, &ctx, Id::new("issue_markdown_preview"));
+    assert!(!app.picture_editor.markdown_preview);
+    assert!(ctx.memory(|memory| memory.has_focus(Id::new("issue_description"))));
     std::fs::remove_dir_all(dir).unwrap();
 }
 

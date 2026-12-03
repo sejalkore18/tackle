@@ -381,47 +381,72 @@ impl Editor {
         }
         true
     }
-    pub fn description(&self, ui: &mut egui::Ui, source: &mut String) {
+    pub fn description(&mut self, ui: &mut egui::Ui, source: &mut String) {
         let colors = crate::theme::palette(ui.ctx());
         let width = ui.available_width();
+        if self.markdown_preview {
+            let preview = ui.scope_builder(
+                egui::UiBuilder::new()
+                    .id("issue_markdown_preview")
+                    .sense(egui::Sense::click()),
+                |ui| {
+                    Frame::new()
+                        .inner_margin(16)
+                        .show(ui, |ui| {
+                            ui.set_width(width - 32.0);
+                            ui.set_min_height(128.0);
+                            super::markdown_preview::show(ui, source)
+                        })
+                        .inner
+                },
+            );
+            let response = preview.response.on_hover_cursor(egui::CursorIcon::Text);
+            response.widget_info(|| {
+                egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Edit description")
+            });
+            super::keyboard::focus(ui, &response);
+            if response.clicked() || preview.inner {
+                self.markdown_preview = false;
+                ui.memory_mut(|memory| memory.request_focus(Id::new("issue_description")));
+                ui.ctx().request_repaint();
+            }
+            return;
+        }
+
         Frame::new().inner_margin(16).show(ui, |ui| {
             ui.set_width(width - 32.0);
             ui.set_min_height(128.0);
-            if self.markdown_preview {
-                super::markdown_preview::show(ui, source);
-            } else {
-                // Keep text legible across intermediate selected rows in egui 0.33.
-                ui.visuals_mut().selection.stroke.color = colors.text;
-                let mut layouter = |ui: &egui::Ui, text: &dyn egui::TextBuffer, width: f32| {
-                    let format = egui::TextFormat {
-                        font_id: FontId::proportional(14.0),
-                        color: colors.text,
-                        line_height: Some(23.0),
-                        ..Default::default()
-                    };
-                    let mut job =
-                        egui::text::LayoutJob::single_section(text.as_str().to_owned(), format);
-                    job.wrap.max_width = width;
-                    ui.fonts_mut(|fonts| fonts.layout_job(job))
+            // Keep text legible across intermediate selected rows in egui 0.33.
+            ui.visuals_mut().selection.stroke.color = colors.text;
+            let mut layouter = |ui: &egui::Ui, text: &dyn egui::TextBuffer, width: f32| {
+                let format = egui::TextFormat {
+                    font_id: FontId::proportional(14.0),
+                    color: colors.text,
+                    line_height: Some(23.0),
+                    ..Default::default()
                 };
-                let response = ui.add(crate::design::text_field(
-                    egui::TextEdit::multiline(source)
-                        .lock_focus(false)
-                        .id(Id::new("issue_description"))
-                        .font(FontId::proportional(14.0))
-                        .layouter(&mut layouter)
-                        .desired_width(ui.available_width())
-                        .min_size(Vec2::new(0.0, 128.0))
-                        .hint_text(
-                            RichText::new("Add context, technical notes, or a little more detail…")
-                                .color(colors.subtle),
-                        )
-                        .frame(false)
-                        .margin(Vec2::ZERO),
-                ));
-                if response.gained_focus() {
-                    response.scroll_to_me(None);
-                }
+                let mut job =
+                    egui::text::LayoutJob::single_section(text.as_str().to_owned(), format);
+                job.wrap.max_width = width;
+                ui.fonts_mut(|fonts| fonts.layout_job(job))
+            };
+            let response = ui.add(crate::design::text_field(
+                egui::TextEdit::multiline(source)
+                    .lock_focus(false)
+                    .id(Id::new("issue_description"))
+                    .font(FontId::proportional(14.0))
+                    .layouter(&mut layouter)
+                    .desired_width(ui.available_width())
+                    .min_size(Vec2::new(0.0, 128.0))
+                    .hint_text(
+                        RichText::new("Add context, technical notes, or a little more detail…")
+                            .color(colors.subtle),
+                    )
+                    .frame(false)
+                    .margin(Vec2::ZERO),
+            ));
+            if response.gained_focus() {
+                response.scroll_to_me(None);
             }
         });
     }

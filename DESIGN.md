@@ -519,9 +519,10 @@ The issue header shows the project, the copyable reference for saved issues,
 and the title when it has scrolled out of the document. The document contains
 the wrapping title, description, pictures, and Sub-issues. Description has a
 Focus control, Write/Preview buttons, and a Markdown card with live word and
-character counts. The dialog opens in Preview with no field focused. Write
-shows the formatting toolbar. Formatting returns focus to the description and
-supports undo.
+character counts. New issues open in Write and saved issues open in Preview,
+with no field focused. Clicking the preview body opens Write and focuses the
+description. Markdown links retain their usual action. Write shows the formatting
+toolbar. Formatting returns focus to the description and supports undo.
 
 Sub-issues share a bordered card with dividers, a completed/total count, and a
 progress bar. Each row has a checkbox, a wrapping title, and edit and remove
@@ -886,7 +887,8 @@ title and persistent actions. Keep the close and footer controls at least 44
 CSS pixels high and use 16-pixel form text on phones by default. Use safe-area
 padding and the visual viewport when the on-screen keyboard reduces the
 available space.
-Issue dialogs open in Description Preview with focus on the dialog itself.
+New issue dialogs open in Description Write, and saved issue dialogs open in
+Preview. Initial focus is on the dialog itself.
 The dialog container has no focus outline. Tab moves to the first action
 and shows its focus indicator. The title grows and shrinks with its wrapped
 text and uses a straight accent underline on focus.

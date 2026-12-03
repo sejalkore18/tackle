@@ -1507,8 +1507,10 @@ test("issue editor opens without a title caret and fits the title and footer", a
   await expect(dialog).toHaveAccessibleName("New issue");
   await expect(dialog).toBeFocused();
   await expect(dialog).toHaveCSS("outline-style", "none");
-  await expect(preview).toHaveAttribute("aria-pressed", "true");
-  await expect(dialog.getByText("Nothing to preview yet.")).toBeVisible();
+  await expect(preview).toHaveAttribute("aria-pressed", "false");
+  await expect(
+    dialog.getByRole("textbox", { name: "Description" }),
+  ).toBeVisible();
   await expect(title).toHaveCSS("height", oneLine);
   await page.screenshot({
     path: `test-results/${info.project.name}-issue-layout.png`,
@@ -1639,6 +1641,43 @@ test("issue editor opens without a title caret and fits the title and footer", a
       path: "test-results/desktop-new-issue-wrapped-subtask.png",
     });
   }
+});
+
+test("clicking description preview focuses the Markdown source and preserves links", async ({
+  page,
+}, info) => {
+  await signIn(page, "test-user-views");
+  await page.getByRole("button", { name: /Explore keyboard-first/ }).click();
+  const dialog = page.getByRole("dialog");
+  const preview = dialog.locator(".markdown");
+  const source = dialog.getByRole("textbox", { name: "Description" });
+  const clickPreview = async (target: Locator) => {
+    if (info.project.name === "iphone") await target.tap();
+    else await target.click();
+  };
+  await clickPreview(preview);
+  await expect(source).toBeFocused();
+  const markdown = "Some **notes** and a [link](/preview-link).";
+  await source.fill(markdown);
+  await dialog.getByRole("button", { name: "Preview", exact: true }).click();
+
+  await page
+    .context()
+    .route("**/preview-link", (route) =>
+      route.fulfill({ body: "Link target" }),
+    );
+  const popup = page.waitForEvent("popup");
+  await clickPreview(preview.getByRole("link", { name: "link", exact: true }));
+  await (await popup).close();
+  await expect(preview).toBeVisible();
+
+  await clickPreview(preview.getByText("notes", { exact: true }));
+  await expect(source).toBeFocused();
+  await expect(source).toHaveValue(markdown);
+  await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+  await page.getByRole("button", { name: /Explore keyboard-first/ }).click();
+  await expect(preview).toBeVisible();
+  await expect(preview.getByText("notes", { exact: true })).toHaveCount(0);
 });
 
 test("issue modal copies the reference and updates Markdown and sub-issue progress in the draft", async ({
