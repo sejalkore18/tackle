@@ -103,7 +103,9 @@ user asks for it.
 - Add an environment suffix (`-dev`, `-prod`) only for a hotfix to that environment.
 - Existing `codex/` branches keep their names; use the new format for new work.
 
-Before completing a code change, run:
+Before completing a code change, run the checks for every area it touches. For the
+native app (`src/`, `tests/`, `assets/`, `scripts/`, `build.rs`, `Cargo.toml`,
+`Cargo.lock`):
 
 ```sh
 cargo fmt --check
@@ -112,6 +114,18 @@ cargo test --locked
 cargo test --locked --all-features
 bash scripts/bundle-macos.sh
 ```
+
+In a stack of dependent draft PRs, the full-LTO release bundle may run once, on the
+top branch of the stack (which contains every earlier change), before any PR in the
+stack leaves draft.
+Run it on the earlier branch itself when that branch changes `Cargo.toml`,
+`Cargo.lock`, `build.rs`, `assets/`, `scripts/bundle-macos.sh`, or
+`src/window_chrome.rs`. A bundle failure on the top branch is fixed on the branch
+that caused it, and later branches are rebased onto the fix.
+
+For `web/`, run `npm run typecheck`, `npm run format:check`, and `npm test`. For
+`tackle-mcp/`, run `npm run build` and `npm test`, plus `npm run test:mongodb` when
+the change touches MongoDB access.
 
 Use meaningful regression tests for behavior changed by a refactor: persistence
 failure must leave memory and disk intact, legacy data must round-trip, and UI
