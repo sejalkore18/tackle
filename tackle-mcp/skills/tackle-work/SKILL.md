@@ -55,7 +55,7 @@ Use group mode for `--brief <path>`. A dispatcher wrote the brief, and the brief
 
 ### Start
 
-1. Read the brief. Take the workspace ID, project key, ticket order, and worktree path from it. Pass `--workspace` only if it matches the brief.
+1. Read the brief. Take the workspace ID, project key, ticket order, and worktree path from it. Pass `--workspace` only if it matches the brief. Start each ticket from the brief's per-ticket notes (likely files and findings from preparation) instead of exploring the repository from scratch, and widen the search only when they turn out to be wrong or incomplete. Read DESIGN.md only for tickets that change UI.
 2. Confirm that the current directory is the brief's worktree and that it has no uncommitted changes. If either check fails, append the problem to the log and stop. The worktree's ignored build caches (`target/`, `node_modules/`) were cloned or kept on purpose: never delete them or run `git clean -x`. If a check fails because Node dependencies are missing or out of date, run `npm ci` in that package once and retry.
 3. Run `git fetch origin`. Append `Worker started` to the log.
 

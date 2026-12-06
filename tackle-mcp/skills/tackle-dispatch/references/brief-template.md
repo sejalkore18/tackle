@@ -8,6 +8,7 @@ The dispatcher writes one brief per group to `.tackle/batches/<group>.md` in the
 - Workspace: <workspace name> (<workspace ID>)
 - Project: <project name> (<project key>)
 - Agent: <Claude Code | Codex | Antigravity>
+- Model: <Sonnet | default, for Claude Code; "n/a" for other agents>
 - Worker session: <Claude Code session ID, or "started by user" for other agents>
 - Worktree: <absolute worktree slot path, e.g. /path/to/<repository>-worktrees/slot-1>
 - Brief: <absolute path of this file>
@@ -18,7 +19,11 @@ The dispatcher writes one brief per group to `.tackle/batches/<group>.md` in the
 Work these in order:
 
 1. <KEY-N> <title> (<label>, <priority>)
+   - Likely files: `<path>`, `<path>`
+   - Notes: <findings from preparation: the function or component involved, a related test, a pitfall; "none" if nothing beyond the ticket>
 2. <KEY-N> <title> (<label>, <priority>)
+   - Likely files: `<path>`
+   - Notes: <...>
 
 ## Dispatch reasoning
 

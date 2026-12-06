@@ -75,7 +75,7 @@ the backlog through parallel workers. Start it from the main checkout with
 them, and on `dispatch` (or automatically with `--auto`) starts one worker
 session per group in its own worktree, seeded with copy-on-write clones of the
 main checkout's build caches and removed once the group's tickets are Done. Reply `dispatch, B to codex` to route a
-group elsewhere, `hold B` to wait, or `stop the loop` to stop. It never merges:
+group elsewhere, `B on opus` to override the worker model, `hold B` to wait, or `stop the loop` to stop. It never merges:
 after you merge, it marks tickets Done and retargets the stack. Briefs live in
 `.tackle/batches/` and watcher state in `.tackle/dispatcher.md` (both gitignored).
 
