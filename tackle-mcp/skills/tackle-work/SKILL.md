@@ -55,13 +55,13 @@ Use group mode for `--brief <path>`. A dispatcher wrote the brief, and the brief
 ### Start
 
 1. Read the brief. Take the workspace ID, project key, ticket order, and worktree path from it. Pass `--workspace` only if it matches the brief.
-2. Confirm that the current directory is the brief's worktree and that it has no uncommitted changes. If either check fails, append the problem to the log and stop.
+2. Confirm that the current directory is the brief's worktree and that it has no uncommitted changes. If either check fails, append the problem to the log and stop. The worktree's ignored build caches (`target/`, `node_modules/`) were cloned or kept on purpose: never delete them or run `git clean -x`. If a check fails because Node dependencies are missing or out of date, run `npm ci` in that package once and retry.
 3. Run `git fetch origin`. Append `Worker started` to the log.
 
 ### For each ticket, in order
 
 1. Apply the single-issue flow above: prepare, check readiness, and claim. If the ticket isn't ready, has left Backlog, or the claim fails, log the reason and continue with the next ticket.
-2. **Branch.** Name it `<type>/<key>-<short-description>` in lowercase kebab-case. Take the type from the label: `feature` → `feat`, `bug` → `fix`, `refactor` → `refactor`, `chore` → `chore`, `research` → `docs`, and `chore` when there is no label. Base the first ticket on `origin/main`, and each later ticket on the branch of the last ticket that was submitted for review. Append `<KEY-N> claimed (<branch>)` to the log.
+2. **Branch.** Name it `<type>/<key>-<short-description>` in lowercase kebab-case. Take the type from the label: `feature` → `feat`, `bug` → `fix`, `refactor` → `refactor`, `chore` → `chore`, `research` → `docs`, and `chore` when there is no label. Create it with `git switch -c <branch> <base>`, where the base is `origin/main` for the first ticket and the branch of the last ticket submitted for review for each later one. Append `<KEY-N> claimed (<branch>)` to the log.
 3. Implement and verify it as described in "Complete the claimed issue", including every check the repository's AGENTS.md requires.
 4. **Ship**, after the checks pass and before `submit_ai_issue_for_review`:
    - Commit with a Conventional Commit message based on the ticket title, following the repository's commit rules. Push the branch.

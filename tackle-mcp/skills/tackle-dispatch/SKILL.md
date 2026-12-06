@@ -40,7 +40,7 @@ For each ticket in an active brief that has a PR in its progress log, read the P
 - **A failure unrelated to the change:** treat a check as unrelated only when it also fails on PRs that don't touch its area and its message names an access or configuration problem (for example, a Vercel deployment blocked because the author lacks project access). Report it once per group and don't send it to the worker.
 - **Merged by the user:** fetch the ticket with `get_issue`. If it is still **In Review**, call `update_issue` with its `issueId`, its `revision` unchanged, and `status: Done`. Then check the next PR in that group's stack. If GitHub has not retargeted it, retarget it with `gh pr edit <number> --base main`. If the stack then needs a rebase or has conflicts, send that to the worker session. Don't force-push from the dispatcher.
 - **Closed without merging:** leave the ticket's status unchanged and report it under "Needs attention".
-- **Group complete:** once every ticket in a brief is **In Review**, **Done**, or blocked, append `Group complete` to the brief's log. Once every ticket is **Done**, move the brief to `.tackle/batches/done/` and remove its worktree with `git worktree remove` if the worktree is clean.
+- **Group complete:** once every ticket in a brief is **In Review**, **Done**, or blocked, append `Group complete` to the brief's log. Once every ticket is **Done**, move the brief to `.tackle/batches/done/`, and remove its worktree (see [Worktree pool](#worktree-pool)).
 
 ## Group tickets
 
@@ -72,14 +72,25 @@ Send a push notification for a new proposal. If the previous proposal is still u
 
 ## Dispatch a group
 
-Run at most three active groups at a time. Keep any extra groups in the next proposal.
+Run at most three active groups at a time, one per worktree slot. Keep any extra groups in the next proposal.
 
-1. Run `git fetch origin`. Create a worktree for the group at `../<repository name>-worktrees/<group>` with `git worktree add --detach <path> origin/main`. Workers create their own branches.
+1. Run `git fetch origin` and take a slot from the [worktree pool](#worktree-pool). Workers create their own branches.
 2. Write the brief to `.tackle/batches/<group>.md` from [the brief template](references/brief-template.md). Use absolute paths for the brief and the worktree. Fill in the dispatch reasoning: why these tickets are grouped and, in auto mode, why each auto-dispatch check passed.
 3. Start the worker:
    - **Claude Code** (default): start a new session in the worktree, titled after the group, with this prompt: `/tackle-work --brief <absolute brief path>`. If the app refuses to start it, keep the brief and worktree and put the group in a proposal.
    - **Codex or Antigravity:** don't start anything. Report the worktree path and give the user this prompt to paste into that agent: `$tackle-work --brief <absolute brief path>` (Codex) or `/tackle-work --brief <absolute brief path>` (Antigravity).
 4. Record the worker session ID in the brief, and append `Dispatched to <agent>` to its log. The worker writes to the brief outside its worktree, so it may ask once for permission to edit that path.
+
+## Worktree pool
+
+Each group runs in a worktree slot that is created with warm build caches and removed once the group's work is done. A plain new worktree starts with an empty Cargo `target/` and no `node_modules`, and the first check then rebuilds everything.
+
+- **Slots** are `../<repository name>-worktrees/slot-1`, `slot-2`, and `slot-3`. A slot is busy while a brief outside `done/` names it as its worktree. Otherwise it is free.
+- **A free slot that still exists** was left behind because it wasn't clean, or by an interrupted run. If its `git status --porcelain` output is empty, reuse it: run `git -C <slot> switch --detach origin/main` and keep its ignored caches (never run `git clean -x` in a slot). If it has uncommitted or untracked changes, leave it untouched, report it under "Needs attention", and try the next slot.
+- **Create a missing slot** with `git worktree add --detach <slot> origin/main`. Then seed its caches from the main checkout with APFS copy-on-write clones, which are near-instant and use no extra disk until files change: for each of `target`, `web/node_modules`, and `tackle-mcp/node_modules` that exists in the main checkout, run `cp -cR <main>/<dir> <slot>/<dir>`. If `cp -c` fails (for example, on a non-APFS volume), skip seeding rather than making a full copy, and note it in the report.
+- **No free slot** means the group waits in the next proposal.
+- **Clean up when the work is done:** when a group's brief moves to `done/`, remove its worktree with `git worktree remove <path>`, which also deletes its ignored caches. Git refuses when the worktree has uncommitted or untracked changes. Then leave it in place, report it under "Needs attention", and never force the removal. Removing a worktree keeps its branches, so blocked tickets' local branches survive. Afterwards, run `git worktree prune`, and delete `../<repository name>-worktrees` with `rmdir` if it is empty. Recreating a slot later costs little, because its caches are cloned again from the main checkout.
+- **Older briefs** may name a per-group worktree that isn't a slot. Keep using it for that group, and clean it up the same way.
 
 ## Auto mode
 
@@ -89,7 +100,7 @@ In auto mode, dispatch a group without asking only if every check passes:
 - Every dependency is verified, and none points to an unmerged ticket outside the group.
 - The group shares no estimated files with a running group.
 - The grouping rests on shared files or a dependency chain, not on a label alone.
-- Dispatching it stays within the three-active-group limit.
+- Dispatching it stays within the three-active-group limit, and a worktree slot is free.
 
 Put any group that fails a check in a proposal. Agent overrides come only from the user, so auto mode always dispatches to Claude Code.
 

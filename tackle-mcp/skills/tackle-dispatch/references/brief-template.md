@@ -9,7 +9,7 @@ The dispatcher writes one brief per group to `.tackle/batches/<group>.md` in the
 - Project: <project name> (<project key>)
 - Agent: <Claude Code | Codex | Antigravity>
 - Worker session: <Claude Code session ID, or "started by user" for other agents>
-- Worktree: <absolute worktree path>
+- Worktree: <absolute worktree slot path, e.g. /path/to/<repository>-worktrees/slot-1>
 - Brief: <absolute path of this file>
 - Dispatched: <YYYY-MM-DD HH:MM local time>, <manual | auto>
 
