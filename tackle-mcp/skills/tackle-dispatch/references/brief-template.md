@@ -19,9 +19,11 @@ The dispatcher writes one brief per group to `.tackle/batches/<group>.md` in the
 Work these in order:
 
 1. <KEY-N> <title> (<label>, <priority>)
+   - Revision: <opaque revision of the prepared ticket>
    - Likely files: `<path>`, `<path>`
    - Notes: <findings from preparation: the function or component involved, a related test, a pitfall; "none" if nothing beyond the ticket>
 2. <KEY-N> <title> (<label>, <priority>)
+   - Revision: <...>
    - Likely files: `<path>`
    - Notes: <...>
 
