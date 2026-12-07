@@ -414,6 +414,15 @@ impl Tackle {
                         confirm_delete: false,
                     });
                 }
+                Ok("markdown-table") => {
+                    let mut draft = app.state.issues[1].clone();
+                    draft.description = "Backtest, 13 May – 6 Dec 2026, $1,000 start.\n\n| | Optimal profile |\n| --- | --- |\n| Realised | +$834–1,088 |\n| Realised under stress (fees ×2, stricter fills, maintenance ×1.5) | +$713–934 |\n| Realised by month (May–Nov) | +$32–45 / +$97–101 / +$52–86 / +$96–144 / +$106–139 / +$169–172 / +$283–401 |\n| Max drawdown | 30–33% |\n| Liquidations | 0 |\n\n| Metric | Value |\n| :-- | --: |\n| [Peak exposure](https://example.com) | 255–315% |\n| Planning return | 4–6%/month |".into();
+                    app.show_dialog(Dialog::Issue {
+                        draft,
+                        is_new: false,
+                        confirm_delete: false,
+                    });
+                }
                 Ok("modal-long") => {
                     Arc::make_mut(&mut app.state).projects[0].name =
                         "Platform infrastructure and developer experience".into();
