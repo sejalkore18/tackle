@@ -536,7 +536,10 @@ Active (amber) or Completed (green) caption. A saved value that matches no
 cycle stays selected and unchanged until another choice is made. The footer has Cancel,
 Save or Create issue, and labeled Delete issue and Copy
 agent prompt actions. Delete issue opens a confirmation below the document and
-requires the exact issue reference.
+requires the exact issue reference. It uses the project deletion dialog's
+treatment: trash badge, title and impact line, a labelled full-width input whose
+muted placeholder is the reference, and right-aligned Cancel deletion and Delete
+issue buttons. The web issue editor uses the same panel.
 
 Use the existing offline Markdown renderer. Preserve source text, inline style,
 code, task-list and table behavior. Images retain aspect ratio, wrap into available

@@ -641,55 +641,81 @@ impl IssueEditor<'_> {
                 top: 0,
                 bottom: 12,
             })
-            .inner_margin(12)
+            .inner_margin(16)
             .fill(mix(colors.card, colors.danger, 0.035))
             .stroke(Stroke::new(
                 1.0_f32,
-                mix(colors.border, colors.danger, 0.22),
+                mix(colors.border, colors.danger, 0.15),
             ))
             .corner_radius(8)
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                ui.label(
-                    RichText::new(format!(
-                        "Permanently delete this issue? Type {reference} to confirm."
-                    ))
-                    .size(11.5)
-                    .color(colors.muted),
-                );
-                ui.add_space(10.0);
+                ui.spacing_mut().item_spacing = Vec2::ZERO;
+                // Matches the project and workspace deletion dialogs in settings.rs.
                 ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 10.0;
-                    let input = ui.add(crate::design::text_field(
+                    let (badge, _) =
+                        ui.allocate_exact_size(Vec2::splat(32.0), egui::Sense::hover());
+                    ui.painter()
+                        .rect_filled(badge, 8, mix(colors.card, colors.danger, 0.12));
+                    design::draw(ui.painter(), badge.shrink(8.0), Icon::Trash, colors.danger);
+                    ui.add_space(12.0);
+                    ui.vertical(|ui| {
+                        ui.spacing_mut().item_spacing.y = 3.0;
+                        ui.label(RichText::new("Delete this issue?").font(design::semibold(14.0)));
+                        ui.label(
+                            RichText::new(format!(
+                                "{reference} and its pictures are removed permanently."
+                            ))
+                            .size(11.0)
+                            .color(colors.muted),
+                        );
+                    });
+                });
+                ui.add_space(14.0);
+                ui.label(RichText::new(format!("Type {reference} to confirm")).size(11.0));
+                ui.add_space(8.0);
+                let input = ui.add_sized(
+                    [ui.available_width(), 38.0],
+                    crate::design::text_field(
                         egui::TextEdit::singleline(&mut self.state.delete_reference)
                             .id(Id::new("issue_delete_reference"))
-                            .desired_width((ui.available_width() - 252.0).max(72.0))
-                            .hint_text("Confirm issue reference"),
-                    ));
-                    if focus {
-                        input.request_focus();
-                    }
-                    if ui.button("Cancel deletion").clicked() {
-                        self.cancel_deletion(ui);
-                    }
-                    let confirmed = !self.read_only && self.state.delete_reference == reference;
-                    if ui
-                        .add_enabled_ui(confirmed, |ui| {
-                            let response = ui.add(
-                                egui::Button::new("Delete issue")
-                                    .fill(Color32::from_rgb(170, 65, 77)),
-                            );
-                            ui.interact(
-                                response.rect,
-                                Id::new("issue_confirm_delete"),
-                                egui::Sense::hover(),
-                            );
-                            response.clicked()
-                        })
-                        .inner
-                    {
-                        actions.delete = true;
-                    }
+                            .font(FontId::proportional(12.0))
+                            .hint_text(RichText::new(reference).color(colors.muted))
+                            .margin(Vec2::new(11.0, 10.0)),
+                    ),
+                );
+                if focus {
+                    input.request_focus();
+                }
+                ui.add_space(14.0);
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 8.0;
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        let confirmed = !self.read_only && self.state.delete_reference == reference;
+                        let response = ui.add_enabled(
+                            confirmed,
+                            egui::Button::new(RichText::new("Delete issue").color(Color32::WHITE))
+                                .fill(Color32::from_rgb(166, 62, 78))
+                                .min_size(Vec2::new(120.0, 32.0)),
+                        );
+                        ui.interact(
+                            response.rect,
+                            Id::new("issue_confirm_delete"),
+                            egui::Sense::hover(),
+                        );
+                        if response.clicked() {
+                            actions.delete = true;
+                        }
+                        if ui
+                            .add(
+                                egui::Button::new("Cancel deletion")
+                                    .min_size(Vec2::new(64.0, 32.0)),
+                            )
+                            .clicked()
+                        {
+                            self.cancel_deletion(ui);
+                        }
+                    });
                 });
             });
         if focus {

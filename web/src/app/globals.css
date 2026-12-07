@@ -3393,6 +3393,76 @@ kbd {
 .delete-confirmation strong {
   color: var(--text);
 }
+/* Mirrors the native panel and the project deletion dialog. */
+.delete-confirmation.issue-delete {
+  flex-direction: column;
+  align-items: stretch;
+  flex-wrap: nowrap;
+  gap: 14px;
+  padding: 16px;
+  border-color: color-mix(in srgb, var(--border) 85%, var(--danger));
+}
+.issue-delete-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.issue-delete-badge {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--card) 88%, var(--danger));
+  color: var(--danger);
+}
+.issue-delete h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+.issue-delete h3:focus-visible {
+  outline: none;
+}
+.delete-confirmation.issue-delete .issue-delete-header p {
+  width: auto;
+  margin-top: 3px;
+  font-size: 11px;
+}
+.issue-delete-field {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--text);
+}
+.issue-delete-field strong {
+  font-weight: 600;
+}
+.delete-confirmation.issue-delete input {
+  flex: none;
+  width: 100%;
+  min-height: 38px;
+  padding: 10px 11px;
+  font-size: 12px;
+}
+.delete-confirmation.issue-delete input::placeholder {
+  color: var(--muted);
+}
+.issue-delete-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.issue-delete-actions button {
+  min-height: 32px;
+  padding-inline: 14px;
+}
+.issue-delete-actions .danger-button {
+  min-width: 120px;
+  justify-content: center;
+}
 .settings-card .settings-delete {
   margin: 12px 0 0;
 }

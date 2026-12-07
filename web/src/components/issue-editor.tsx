@@ -182,7 +182,7 @@ export function IssueEditor({
   const description = useRef<HTMLTextAreaElement>(null);
   const titleField = useRef<HTMLDivElement>(null);
   const addedSubtask = useRef<number | null>(null);
-  const deletePrompt = useRef<HTMLParagraphElement>(null);
+  const deletePrompt = useRef<HTMLHeadingElement>(null);
   const deleteTrigger = useRef<HTMLButtonElement>(null);
   const finished = useRef(false);
   const preserveRecovery = useRef(false);
@@ -921,48 +921,68 @@ export function IssueEditor({
               </section>
             </section>
             {deleting && current && (
-              <div className="delete-confirmation">
-                <p ref={deletePrompt} tabIndex={-1}>
-                  Permanently delete this issue? Type{" "}
-                  <strong>{issueReference}</strong> to confirm.
-                </p>
-                <input
-                  aria-label="Confirm issue reference"
-                  value={confirm}
-                  onChange={(e) => setConfirm(e.target.value)}
-                  disabled={busy}
-                  autoCapitalize="characters"
-                  autoComplete="off"
-                  spellCheck={false}
-                />
-                <button type="button" onClick={cancelDeletion} disabled={busy}>
-                  Cancel deletion
-                </button>
-                <button
-                  type="button"
-                  className="danger-button"
-                  disabled={busy || confirm !== issueReference}
-                  onClick={async () => {
-                    setBusy(true);
-                    try {
-                      await onDelete(current.id, revision);
-                      finished.current = true;
+              <div className="delete-confirmation issue-delete">
+                <div className="issue-delete-header">
+                  <span className="issue-delete-badge" aria-hidden="true">
+                    <Icon name="trash" size={16} />
+                  </span>
+                  <div>
+                    <h3 ref={deletePrompt} tabIndex={-1}>
+                      Delete this issue?
+                    </h3>
+                    <p>
+                      {issueReference} and its pictures are removed permanently.
+                    </p>
+                  </div>
+                </div>
+                <label className="issue-delete-field">
+                  <span>
+                    Type <strong>{issueReference}</strong> to confirm
+                  </span>
+                  <input
+                    value={confirm}
+                    onChange={(e) => setConfirm(e.target.value)}
+                    disabled={busy}
+                    placeholder={issueReference ?? undefined}
+                    autoCapitalize="characters"
+                    autoComplete="off"
+                    spellCheck={false}
+                  />
+                </label>
+                <div className="issue-delete-actions">
+                  <button
+                    type="button"
+                    onClick={cancelDeletion}
+                    disabled={busy}
+                  >
+                    Cancel deletion
+                  </button>
+                  <button
+                    type="button"
+                    className="danger-button"
+                    disabled={busy || confirm !== issueReference}
+                    onClick={async () => {
+                      setBusy(true);
                       try {
-                        if (!preserveRecovery.current)
-                          localStorage.removeItem(key);
-                      } catch {
-                        /* The confirmed deletion remains successful. */
+                        await onDelete(current.id, revision);
+                        finished.current = true;
+                        try {
+                          if (!preserveRecovery.current)
+                            localStorage.removeItem(key);
+                        } catch {
+                          /* The confirmed deletion remains successful. */
+                        }
+                        onClose();
+                      } catch (e) {
+                        setError((e as Error).message);
+                      } finally {
+                        setBusy(false);
                       }
-                      onClose();
-                    } catch (e) {
-                      setError((e as Error).message);
-                    } finally {
-                      setBusy(false);
-                    }
-                  }}
-                >
-                  Delete issue
-                </button>
+                    }}
+                  >
+                    Delete issue
+                  </button>
+                </div>
               </div>
             )}
           </div>
