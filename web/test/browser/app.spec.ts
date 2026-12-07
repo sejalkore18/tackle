@@ -289,7 +289,9 @@ test("native-style views and themes fit desktop and mobile widths", async ({
   const description = await openDescriptionWriter(dialog);
   await expect(description).toHaveCSS("font-family", /^Plex,/);
   await expect(description).toHaveCSS("font-size", isPhone ? "16px" : "12.6px");
-  await description.fill("### Heading\n\n#### Details\n\n**Text** and `code`");
+  await description.fill(
+    "### Heading\n\n#### Details\n\n**Text** and `code`\n\n| Metric | Value |\n| :-- | --: |\n| Max drawdown | 30–33% |",
+  );
   await dialog.getByRole("button", { name: "Preview", exact: true }).click();
   const markdown = dialog.locator(".markdown");
   await expect(markdown.locator("p")).toHaveCSS(
@@ -303,6 +305,26 @@ test("native-style views and themes fit desktop and mobile widths", async ({
   await expect(details).toHaveCSS("font-size", "13.5px");
   await expect(markdown.locator("strong")).toHaveCSS("font-weight", "600");
   await expect(markdown.locator("code")).toHaveCSS("font-family", /^PlexMono,/);
+  const table = markdown.locator(".markdown-table table");
+  const tableWidth = await table.evaluate(
+    (element) => element.getBoundingClientRect().width,
+  );
+  const frameWidth = await markdown
+    .locator(".markdown-table")
+    .evaluate((element) => element.clientWidth);
+  expect(Math.abs(tableWidth - frameWidth)).toBeLessThan(1);
+  await expect(table.locator("th").first()).not.toHaveCSS(
+    "background-color",
+    "rgba(0, 0, 0, 0)",
+  );
+  await expect(table.locator("tbody td").first()).toHaveCSS(
+    "font-weight",
+    "600",
+  );
+  await expect(table.locator("tbody td").last()).toHaveCSS(
+    "text-align",
+    "right",
+  );
   await page.screenshot({
     path: `test-results/${info.project.name}-markdown-light.png`,
   });

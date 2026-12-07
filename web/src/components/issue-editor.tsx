@@ -679,6 +679,11 @@ export function IssueEditor({
                             [External image: {alt || "image"}]
                           </span>
                         ),
+                        table: ({ children }) => (
+                          <div className="markdown-table">
+                            <table>{children}</table>
+                          </div>
+                        ),
                         a: ({ children, href }) => (
                           <a
                             href={href}

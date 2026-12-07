@@ -2745,16 +2745,32 @@ kbd {
 .markdown code {
   font-size: min(1em, 12.5px);
 }
+.markdown-table {
+  margin-bottom: 12px;
+  overflow-x: auto;
+}
 .markdown table {
-  display: block;
-  overflow: auto;
+  width: 100%;
   border-collapse: collapse;
   font-size: 12.5px;
+  line-height: 1.4;
+  overflow-wrap: normal;
 }
 .markdown td,
 .markdown th {
-  border: 1px solid var(--border);
-  padding: 6px;
+  min-width: 72px;
+  padding: 7px 10px;
+  border: 1px solid color-mix(in srgb, var(--border), var(--text) 6%);
+  vertical-align: top;
+  text-align: start;
+}
+.markdown thead th {
+  background: color-mix(in srgb, var(--bg), var(--text) 6%);
+  font-weight: 600;
+}
+.markdown tbody td:first-child:not(:only-child) {
+  background: color-mix(in srgb, var(--bg), var(--text) 3%);
+  font-weight: 600;
 }
 .markdown blockquote {
   border-left: 2px solid var(--accent);

@@ -1,7 +1,7 @@
 //! Offline CommonMark preview. Source text stays in the issue draft; preview never rewrites it.
 use super::{design, mix};
-use eframe::egui::{self, Align, FontId, Frame, Id, Layout, Margin, RichText, Stroke, Vec2};
-use pulldown_cmark::{CodeBlockKind, Event, Options, Parser, Tag, TagEnd};
+use eframe::egui::{self, Align, FontId, Frame, Id, Pos2, Rect, RichText, Stroke, Vec2};
+use pulldown_cmark::{Alignment, CodeBlockKind, Event, Options, Parser, Tag, TagEnd};
 use std::{ops::Range, sync::Arc};
 
 #[derive(Clone, Default)]
@@ -39,6 +39,7 @@ struct Line {
 }
 #[derive(Default)]
 struct Table {
+    alignments: Vec<Alignment>,
     header: Vec<Vec<Run>>,
     rows: Vec<Vec<Vec<Run>>>,
     row: Vec<Vec<Run>>,
@@ -180,9 +181,12 @@ fn parse(source: &str) -> Vec<Block> {
                 b.flush();
                 b.blocks.push(Block::Rule);
             }
-            Event::Start(Tag::Table(_)) => {
+            Event::Start(Tag::Table(alignments)) => {
                 b.flush();
-                b.table = Some(Table::default());
+                b.table = Some(Table {
+                    alignments,
+                    ..Table::default()
+                });
             }
             Event::Start(Tag::TableCell) => b.line.runs.clear(),
             Event::End(TagEnd::TableCell) => {
@@ -389,56 +393,202 @@ fn marker_view(ui: &mut egui::Ui, marker: &Marker) {
         }
     }
 }
+/// A wrapped table cell: its text, link ranges, and horizontal alignment.
+type LaidOutCell = (Arc<egui::Galley>, Links, Align);
+const TABLE_CELL_PADDING: Vec2 = Vec2::new(10.0, 7.0);
+const TABLE_MIN_COLUMN: f32 = 72.0;
+const TABLE_TEXT_SIZE: f32 = 12.5;
+
+/// Notion-style grid: every cell is bordered, the header row and first column are
+/// shaded, and row heights come from this frame's wrapped text so rows never overlap.
 fn render_table(ui: &mut egui::Ui, table: &Table, edit_requested: &mut bool) {
     let colors = crate::theme::palette(ui.ctx());
-    let columns = table
-        .header
-        .len()
-        .max(table.rows.iter().map(Vec::len).max().unwrap_or(1))
-        .max(1);
-    let width = ui.available_width();
-    let cell_width = ((width - 24.0) / columns as f32 - 12.0).clamp(90.0, 220.0);
-    Frame::new()
-        .stroke(Stroke::new(1.0_f32, colors.border))
-        .corner_radius(6)
-        .inner_margin(Margin::same(8))
+    let rows: Vec<&Vec<Vec<Run>>> = std::iter::once(&table.header)
+        .chain(table.rows.iter())
+        .filter(|row| !row.is_empty())
+        .collect();
+    let columns = rows.iter().map(|row| row.len()).max().unwrap_or(0);
+    if columns == 0 {
+        return;
+    }
+    let has_header = !table.header.is_empty();
+    let header_column = columns > 1;
+    let bold =
+        |row: usize, column: usize| (has_header && row == 0) || (header_column && column == 0);
+    let natural: Vec<f32> = (0..columns)
+        .map(|column| {
+            rows.iter()
+                .enumerate()
+                .filter_map(|(index, row)| {
+                    let cell = row.get(column)?;
+                    let (job, _) = runs_job(
+                        ui,
+                        cell,
+                        TABLE_TEXT_SIZE,
+                        bold(index, column),
+                        f32::INFINITY,
+                        Align::LEFT,
+                    );
+                    Some(ui.painter().layout_job(job).size().x)
+                })
+                .fold(0.0, f32::max)
+                + TABLE_CELL_PADDING.x * 2.0
+                + 1.0
+        })
+        .collect();
+    let widths = fit_columns(&natural, ui.available_width().max(1.0), TABLE_MIN_COLUMN);
+    let total_width: f32 = widths.iter().sum();
+    let laid_out: Vec<Vec<LaidOutCell>> = rows
+        .iter()
+        .enumerate()
+        .map(|(index, row)| {
+            (0..columns)
+                .map(|column| {
+                    let align = match table.alignments.get(column) {
+                        Some(Alignment::Center) => Align::Center,
+                        Some(Alignment::Right) => Align::RIGHT,
+                        _ => Align::LEFT,
+                    };
+                    let cell = row.get(column).map(Vec::as_slice).unwrap_or_default();
+                    let wrap = (widths[column] - TABLE_CELL_PADDING.x * 2.0).max(1.0);
+                    let (job, links) =
+                        runs_job(ui, cell, TABLE_TEXT_SIZE, bold(index, column), wrap, align);
+                    (ui.painter().layout_job(job), links, align)
+                })
+                .collect()
+        })
+        .collect();
+    let heights: Vec<f32> = laid_out
+        .iter()
+        .map(|row| {
+            row.iter()
+                .map(|(galley, _, _)| galley.size().y)
+                .fold(0.0, f32::max)
+                + TABLE_CELL_PADDING.y * 2.0
+        })
+        .collect();
+    let total_height: f32 = heights.iter().sum();
+    egui::ScrollArea::horizontal()
+        .id_salt("markdown_table")
+        .auto_shrink([false, true])
         .show(ui, |ui| {
-            ui.set_width((width - 18.0).max(1.0));
-            egui::ScrollArea::horizontal()
-                .auto_shrink([false, true])
-                .show(ui, |ui| {
-                    egui::Grid::new("markdown_table")
-                        .num_columns(columns)
-                        .spacing(Vec2::new(12.0, 8.0))
-                        .show(ui, |ui| {
-                            for (row_index, row) in std::iter::once(&table.header)
-                                .chain(table.rows.iter())
-                                .enumerate()
-                            {
-                                if row.is_empty() {
-                                    continue;
-                                }
-                                for cell in row {
-                                    ui.allocate_ui_with_layout(
-                                        Vec2::new(cell_width, 0.0),
-                                        Layout::top_down(Align::Min),
-                                        |ui| {
-                                            *edit_requested |=
-                                                runs(ui, cell, 12.5, row_index == 0, cell_width);
-                                        },
-                                    );
-                                }
-                                ui.end_row();
-                            }
-                        });
-                });
+            let (table_rect, _) =
+                ui.allocate_exact_size(Vec2::new(total_width, total_height), egui::Sense::hover());
+            let header_fill = mix(colors.bg, colors.text, 0.06);
+            let column_fill = mix(colors.bg, colors.text, 0.03);
+            let line = Stroke::new(1.0_f32, mix(colors.border, colors.text, 0.06));
+            let mut y = table_rect.top();
+            for (row_index, row) in laid_out.into_iter().enumerate() {
+                let mut x = table_rect.left();
+                for (column, (galley, links, align)) in row.into_iter().enumerate() {
+                    let cell = Rect::from_min_size(
+                        Pos2::new(x, y),
+                        Vec2::new(widths[column], heights[row_index]),
+                    );
+                    let fill = if has_header && row_index == 0 {
+                        Some(header_fill)
+                    } else if header_column && column == 0 {
+                        Some(column_fill)
+                    } else {
+                        None
+                    };
+                    if let Some(fill) = fill {
+                        ui.painter().rect_filled(cell, 0, fill);
+                    }
+                    let anchor_x = match align {
+                        Align::Center => cell.center().x,
+                        Align::RIGHT => cell.right() - TABLE_CELL_PADDING.x,
+                        Align::LEFT => cell.left() + TABLE_CELL_PADDING.x,
+                    };
+                    let origin = Pos2::new(anchor_x, cell.top() + TABLE_CELL_PADDING.y);
+                    let response = ui.interact(
+                        cell,
+                        ui.id().with(("markdown_table_cell", row_index, column)),
+                        egui::Sense::click(),
+                    );
+                    ui.painter().galley(origin, galley.clone(), colors.text);
+                    *edit_requested |= text_interaction(ui, &response, origin, &galley, &links);
+                    x += widths[column];
+                }
+                y += heights[row_index];
+            }
+            let painter = ui.painter();
+            let mut y = table_rect.top();
+            for height in std::iter::once(0.0).chain(heights.iter().copied()) {
+                y += height;
+                painter.hline(table_rect.x_range(), y, line);
+            }
+            let mut x = table_rect.left();
+            for width in std::iter::once(0.0).chain(widths.iter().copied()) {
+                x += width;
+                painter.vline(x, table_rect.y_range(), line);
+            }
         });
 }
+/// Fits natural column widths into `available`: narrow columns keep their width,
+/// wide ones share what remains, and spare space widens every column in proportion.
+/// Columns never go below `min`, so a table that cannot fit scrolls horizontally.
+fn fit_columns(natural: &[f32], available: f32, min: f32) -> Vec<f32> {
+    let natural: Vec<f32> = natural.iter().map(|width| width.max(min)).collect();
+    let sum: f32 = natural.iter().sum();
+    if sum <= available {
+        let scale = available / sum.max(1.0);
+        return natural.iter().map(|width| width * scale).collect();
+    }
+    let mut widths: Vec<Option<f32>> = vec![None; natural.len()];
+    let mut remaining = available;
+    loop {
+        let open = widths.iter().filter(|width| width.is_none()).count();
+        if open == 0 {
+            break;
+        }
+        let share = remaining / open as f32;
+        let mut settled = false;
+        for (width, natural) in widths.iter_mut().zip(&natural) {
+            if width.is_none() && *natural <= share {
+                *width = Some(*natural);
+                remaining -= natural;
+                settled = true;
+            }
+        }
+        if !settled {
+            for width in widths.iter_mut().filter(|width| width.is_none()) {
+                *width = Some(share.max(min));
+            }
+            break;
+        }
+    }
+    widths.into_iter().map(Option::unwrap_or_default).collect()
+}
 fn runs(ui: &mut egui::Ui, parts: &[Run], size: f32, bold: bool, width: f32) -> bool {
+    let (job, links) = runs_job(ui, parts, size, bold, width, Align::LEFT);
+    let galley = ui.painter().layout_job(job);
+    let (rect, response) = ui.allocate_exact_size(
+        galley.size(),
+        if links.is_empty() {
+            egui::Sense::hover()
+        } else {
+            egui::Sense::click()
+        },
+    );
+    let colors = crate::theme::palette(ui.ctx());
+    ui.painter().galley(rect.min, galley.clone(), colors.text);
+    text_interaction(ui, &response, rect.min, &galley, &links)
+}
+type Links = Vec<(Range<usize>, String)>;
+fn runs_job(
+    ui: &egui::Ui,
+    parts: &[Run],
+    size: f32,
+    bold: bool,
+    width: f32,
+    halign: Align,
+) -> (egui::text::LayoutJob, Links) {
     let colors = crate::theme::palette(ui.ctx());
     let mut job = egui::text::LayoutJob::default();
     job.wrap.max_width = width;
-    let mut links: Vec<(Range<usize>, &str)> = Vec::new();
+    job.halign = halign;
+    let mut links = Vec::new();
     let mut characters = 0;
     for run in parts {
         let font = if run.style.code {
@@ -476,31 +626,33 @@ fn runs(ui: &mut egui::Ui, parts: &[Run], size: f32, bold: bool, width: f32) -> 
             ..Default::default()
         };
         let end = characters + run.text.chars().count();
-        if let Some(url) = run.style.link.as_deref() {
-            links.push((characters..end, url));
+        if let Some(url) = &run.style.link {
+            links.push((characters..end, url.clone()));
         }
         job.append(&run.text, 0.0, format);
         characters = end;
     }
-    let galley = ui.painter().layout_job(job);
-    let (rect, response) = ui.allocate_exact_size(
-        galley.size(),
-        if links.is_empty() {
-            egui::Sense::hover()
-        } else {
-            egui::Sense::click()
-        },
-    );
-    ui.painter().galley(rect.min, galley.clone(), colors.text);
+    (job, links)
+}
+/// Opens allowed links under the pointer and reports a primary click elsewhere on
+/// the text, which the editor treats as a request to edit.
+fn text_interaction(
+    ui: &egui::Ui,
+    response: &egui::Response,
+    origin: Pos2,
+    galley: &egui::Galley,
+    links: &Links,
+) -> bool {
     if response.hovered()
         && let Some(pointer) = response.hover_pos()
+        && galley.rect.translate(origin.to_vec2()).contains(pointer)
     {
-        let cursor = galley.cursor_from_pos(pointer - rect.min);
+        let cursor = galley.cursor_from_pos(pointer - origin);
         if let Some((_, url)) = links
             .iter()
             .find(|(range, _)| range.contains(&cursor.index))
         {
-            let response = response.on_hover_text(*url);
+            let response = response.clone().on_hover_text(url.as_str());
             if allowed_link(url) {
                 let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
                 if response.clicked() {
@@ -596,5 +748,34 @@ mod tests {
         assert!(allowed_link("mailto:team@example.com"));
         assert!(!allowed_link("javascript:alert(1)"));
         assert!(!allowed_link("file:///tmp/private"));
+    }
+    #[test]
+    fn tables_keep_column_alignment_from_the_separator_row() {
+        let blocks =
+            parse("| Metric | Value | Note |\n| :-- | --: | :-: |\n| Max drawdown | 30% | ok |\n");
+        let Block::Table(table) = &blocks[0] else {
+            panic!("Expected a table")
+        };
+        assert_eq!(
+            table.alignments,
+            [Alignment::Left, Alignment::Right, Alignment::Center]
+        );
+    }
+    #[test]
+    fn table_columns_fill_the_width_and_share_space_with_long_text() {
+        let fill = fit_columns(&[100.0, 100.0], 400.0, 72.0);
+        assert_eq!(fill, [200.0, 200.0]);
+
+        // The short column keeps its natural width; the long one wraps in the rest.
+        let shared = fit_columns(&[120.0, 900.0], 600.0, 72.0);
+        assert_eq!(shared, [120.0, 480.0]);
+
+        // Two long columns split evenly instead of one taking everything.
+        let even = fit_columns(&[700.0, 900.0], 600.0, 72.0);
+        assert_eq!(even, [300.0, 300.0]);
+
+        // Too many columns for the width keep their minimum and scroll instead.
+        let narrow = fit_columns(&[300.0; 5], 200.0, 72.0);
+        assert!(narrow.iter().all(|width| *width == 72.0));
     }
 }

@@ -543,6 +543,15 @@ code, task-list and table behavior. Images retain aspect ratio, wrap into availa
 space, and open a larger preview. Copy exports the full-resolution image; the
 thumbnail's display dimensions must not affect saved or copied data.
 
+Markdown tables are a bordered grid with square corners: 1-pixel lines between
+every cell, 10 × 7 cell padding, 12.5-point text, a shaded semibold header row,
+and, for tables with two or more columns, a lightly shaded semibold first column.
+Columns fill the preview width. Narrow columns keep their natural width, and long
+columns share the rest and wrap, so each row grows to fit its tallest cell. Columns
+never drop below 72 points; a table that still cannot fit scrolls horizontally.
+Separator-row alignment (`:--`, `:-:`, `--:`) aligns cell text. The web app uses
+the same treatment.
+
 ### Account welcome
 
 Launch opens the remembered account's validated local cache when a saved session
