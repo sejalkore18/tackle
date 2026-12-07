@@ -2012,7 +2012,7 @@ test("narrow dialogs keep actions visible when the visual viewport shrinks", asy
   await dialog
     .getByRole("button", { name: "Delete issue", exact: true })
     .click();
-  const confirmation = dialog.getByLabel("Confirm issue reference");
+  const confirmation = dialog.getByLabel(/^Type PLT-\d+ to confirm$/);
   await expect(confirmation).toBeInViewport();
   await confirmation.fill("PLT-1");
   await dialog.getByRole("button", { name: "Cancel deletion" }).click();
